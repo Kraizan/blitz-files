@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Light theme. -->
+    <bool name="light_bars">true</bool>
+    <color name="background">#E9EDF2</color>
+    <color name="panel">#FFFFFF</color>
+    <color name="field">#FFFFFF</color>
+    <color name="sheet">#FFFFFF</color>
+    <color name="ink">#0D1936</color>
+    <color name="ink_soft">#49566C</color>
+    <color name="strong">#152650</color>
+    <color name="on_strong">#FFFFFF</color>
+    <!-- The free bar, and the type and recent tiles. The ground is `background`. -->
+    <color name="free_fill">#F0B851</color>
+    <color name="free_outline">#00000000</color>
+    <color name="free_text">#0D1936</color>
+    <color name="free_total">#0D1936</color>
+    <color name="tile">#FFFFFF</color>
+    <color name="tile_text">#0D1936</color>
+    <color name="tile_count">#49566C</color>
+    <color name="free_low_fill">#C2181D</color>
+    <color name="free_low_outline">#00000000</color>
+    <color name="free_low_text">#FFFFFF</color>
+    <color name="free_low_total">#FFFFFF</color>
+    <color name="place_fill">#FFFFFF</color>
+    <color name="place_line">#00000000</color>
+    <color name="tonal">#DCE2EC</color>
+    <color name="well">#E9EDF2</color>
+    <color name="fill_on">#122555</color>
+    <color name="on_fill_on">#FFFFFF</color>
+    <color name="off">#D3D9E3</color>
+    <color name="on_message">#FFFFFF</color>
+    <color name="message_track">#3A4668</color>
+    <color name="message_progress">#FFC216</color>
+    <color name="press">#1F0D1936</color>
+    <color name="scrim">#A80A1020</color>
+    <color name="danger">#C2181D</color>
+    <color name="on_danger">#FFFFFF</color>
+    <color name="selected">#122555</color>
+    <color name="on_selected">#FFFFFF</color>
+    <color name="tick_box">#FFC216</color>
+    <color name="tick">#0D1936</color>
+    <color name="match">#FFC216</color>
+    <color name="on_match">#0D1936</color>
+    <color name="spark">#FFC216</color>
+    <color name="on_spark">#0D1936</color>
+    <!-- A kind's fill, what is on it, and its colour on the ground. -->
+    <color name="fill_video">#6519A3</color>
+    <color name="on_video">#FFFFFF</color>
+    <color name="mark_video">#6C1AAE</color>
+    <color name="fill_image">#046D5F</color>
+    <color name="on_image">#FFFFFF</color>
+    <color name="mark_image">#006154</color>
+    <color name="fill_doc">#105FD9</color>
+    <color name="on_doc">#FFFFFF</color>
+    <color name="mark_doc">#0049B3</color>
+    <color name="fill_audio">#CE4700</color>
+    <color name="on_audio">#FFFFFF</color>
+    <color name="mark_audio">#8A3300</color>
+    <color name="fill_apps">#008318</color>
+    <color name="on_apps">#FFFFFF</color>
+    <color name="mark_apps">#336000</color>
+    <color name="fill_other">#202D47</color>
+    <color name="on_other">#FFFFFF</color>
+    <color name="mark_other">#485269</color>
+    <color name="fill_pdf">#D0103A</color>
+    <color name="on_pdf">#FFFFFF</color>
+    <color name="mark_pdf">#9D0126</color>
+    <color name="fill_sheet">#0E7490</color>
+    <color name="on_sheet">#FFFFFF</color>
+    <color name="mark_sheet">#005F5D</color>
+    <color name="fill_zip">#B81673</color>
+    <color name="on_zip">#FFFFFF</color>
+    <color name="mark_zip">#940060</color>
+    <color name="play_disc">#0D0D11</color>
+    <color name="play_mark">#FFFFFF</color>
+    <color name="launcher">#0D0D11</color>
+    <color name="launcher_violet">#6A35F0</color>
+    <color name="launcher_yellow">#FFC61A</color>
+    <!-- The viewer: dark in both themes, its bars at about 80% so that white always reads. -->
+    <color name="viewer_ground">#0D0D11</color>
+    <color name="viewer_bar">#CC0D0D11</color>
+    <color name="viewer_ink">#FFFFFF</color>
+    <color name="viewer_ink_soft">#B3B0A8</color>
+    <color name="viewer_press">#33FFFFFF</color>
+    <!-- The PDF viewer is dark in both themes. -->
+    <color name="pdf_ground">#0D0D11</color>
+    <color name="pdf_paper">#FFFFFF</color>
+    <color name="pdf_text">#FFFFFF</color>
+    <color name="pdf_text_soft">#B9BFCC</color>
+    <color name="pdf_field">#23273A</color>
+    <color name="pdf_button">#FFC216</color>
+    <color name="pdf_on_button">#0D1936</color>
+    <color name="pdf_handle">#8C93A5</color>
+    <color name="pdf_handle_held">#FFC216</color>
+    <color name="pdf_bubble">#152650</color>
+    <color name="pdf_on_bubble">#FFFFFF</color>
+    <!-- Round a page in a list, so that white paper shows on light ground. -->
+    <color name="pdf_edge">#40606878</color>
+    <!-- The mini player. -->
+    <color name="player">#DCE2EC</color>
+</resources>

@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="utf-8"?>
+<app.blitzfiles.view.audio.SidesLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:layoutDirection="ltr" android:clipChildren="false">
+    <app.blitzfiles.view.audio.CoverView android:id="@+id/player_cover"
+        android:layout_width="match_parent" android:layout_height="wrap_content" />
+    <LinearLayout
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="vertical" android:gravity="center_horizontal"
+        android:clipChildren="false">
+        <TextView android:id="@+id/player_title"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:textSize="20sp" android:textColor="@color/ink" android:fontFamily="sans-serif-medium" android:maxLines="2" android:ellipsize="end" android:paddingTop="12dp" android:accessibilityHeading="true" />
+        <TextView android:id="@+id/player_sub"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:textSize="13sp" android:textColor="@color/ink_soft" android:maxLines="2" android:ellipsize="end" android:paddingTop="4dp" android:accessibilityLiveRegion="polite" />
+        <TextView android:id="@+id/player_of"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:textSize="12sp" android:textColor="@color/ink_soft" android:fontFeatureSettings="tnum" android:paddingTop="4dp" />
+        <androidx.media3.ui.DefaultTimeBar android:id="@id/exo_progress"
+            android:layout_width="match_parent" android:layout_height="48dp"
+            android:layout_marginStart="-8dp" android:layout_marginEnd="-8dp"
+            app:scrubber_dragged_size="16dp"
+            app:bar_height="4dp" app:touch_target_height="48dp"
+            app:played_color="@color/spark" app:scrubber_color="@color/ink"
+            app:unplayed_color="@color/off" app:buffered_color="@color/off" />
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content">
+            <TextView android:id="@id/exo_position"
+                android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+                android:textSize="12sp" android:textColor="@color/ink_soft" android:fontFeatureSettings="tnum" />
+            <TextView android:id="@id/exo_duration"
+                android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:textSize="12sp" android:textColor="@color/ink_soft" android:fontFeatureSettings="tnum" />
+        </LinearLayout>
+        <LinearLayout android:id="@+id/player_main"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:gravity="center_vertical" android:paddingTop="8dp">
+            <ImageButton android:id="@id/exo_shuffle"
+            android:contentDescription="@string/media_shuffle"
+            android:layout_width="48dp" android:layout_height="48dp"
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:scaleType="center" android:tint="@color/ink" />
+            <Space android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1" />
+            <ImageButton android:id="@id/exo_prev"
+            android:contentDescription="@string/previous_track"
+            android:layout_width="48dp" android:layout_height="48dp"
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:scaleType="center" android:tint="@color/ink" />
+            <Space android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1" />
+            <ImageButton android:id="@id/exo_play_pause"
+            android:contentDescription="@string/media_play"
+            android:layout_width="64dp" android:layout_height="64dp"
+            android:foreground="?android:attr/selectableItemBackgroundBorderless"
+            android:scaleType="center" android:tint="@color/on_spark" />
+            <Space android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1" />
+            <ImageButton android:id="@id/exo_next"
+            android:contentDescription="@string/next_track"
+            android:layout_width="48dp" android:layout_height="48dp"
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:scaleType="center" android:tint="@color/ink" />
+            <Space android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1" />
+            <ImageButton android:id="@id/exo_repeat_toggle"
+            android:contentDescription="@string/media_repeat"
+            android:layout_width="48dp" android:layout_height="48dp"
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:scaleType="center" android:tint="@color/ink" />
+        </LinearLayout>
+        <LinearLayout android:id="@+id/player_more"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:gravity="center_vertical" android:paddingTop="8dp">
+            <ImageButton android:id="@id/exo_rew"
+            android:contentDescription="@string/media_back_ten"
+            android:layout_width="48dp" android:layout_height="48dp"
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:scaleType="center" android:tint="@color/ink" />
+            <TextView android:id="@+id/player_speed"
+                android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:minWidth="64dp" android:minHeight="48dp" android:gravity="center"
+                android:layout_marginStart="16dp" android:layout_marginEnd="16dp"
+                android:background="?android:attr/selectableItemBackground"
+                android:focusable="true" android:clickable="true"
+                android:textSize="14sp" android:textColor="@color/ink" android:fontFamily="sans-serif-medium" />
+            <ImageButton android:id="@id/exo_ffwd"
+            android:contentDescription="@string/media_on_ten"
+            android:layout_width="48dp" android:layout_height="48dp"
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:scaleType="center" android:tint="@color/ink" />
+        </LinearLayout>
+    </LinearLayout>
+</app.blitzfiles.view.audio.SidesLayout>

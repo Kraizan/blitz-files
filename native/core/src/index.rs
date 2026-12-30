@@ -1,0 +1,814 @@
+//! Whole-storage name index: parallel walk, cache file, and search.
+
+use crate::list::{scan_dir, Entries, SCAN_BUFFER};
+use crate::packed::{self, EntryType, Reader};
+use crate::sort::fold_into;
+use memchr::memmem::Finder;
+use std::collections::{BinaryHeap, HashMap};
+use std::ffi::OsStr;
+use std::os::unix::ffi::OsStrExt;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Condvar, Mutex};
+
+const MAGIC: &[u8; 8] = b"BLITZIX3";
+/// Parent of the entries directly under the root.
+const ROOT: u32 = u32::MAX;
+/// Ends every folded name. It can't occur in a filename, so a scan over the whole arena can't
+/// match across two names.
+const SEP: u8 = b'/';
+const MAX_WORDS: usize = 16;
+/// Below this many entries a single thread is faster than starting more.
+const PARALLEL_MIN: usize = 60_000;
+
+/// Flat arrays, one slot per entry. A folder's children are contiguous and follow the folder.
+/// Entries under the root come first, then `parent` never decreases.
+#[derive(Default)]
+pub struct Index {
+    root: Vec<u8>,
+    names: Vec<u8>,
+    name_off: Vec<u32>,
+    folded: Vec<u8>,
+    folded_off: Vec<u32>,
+    parent: Vec<u32>,
+    kind: Vec<u8>,
+}
+
+/// One folder's contents as read by a walker thread.
+#[derive(Default)]
+struct Scan {
+    names: Vec<u8>,
+    ends: Vec<u32>,
+    kinds: Vec<u8>,
+    /// Scan slot of each subfolder, in entry order.
+    subdirs: Vec<u32>,
+}
+
+struct Queue {
+    work: Vec<(u32, Vec<u8>)>,
+    /// Folders queued or being read. The walk is finished when this reaches zero.
+    pending: usize,
+    next_slot: u32,
+    /// First unexpected error, if any. Walkers stop once it is set.
+    error: i32,
+}
+
+impl Index {
+    fn new(root: &[u8]) -> Self {
+        Index { root: root.to_vec(), name_off: vec![0], folded_off: vec![0], ..Default::default() }
+    }
+
+    pub fn len(&self) -> usize {
+        self.kind.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.kind.is_empty()
+    }
+
+    fn push(&mut self, name: &[u8], kind: u8, parent: u32) {
+        self.names.extend_from_slice(name);
+        self.name_off.push(self.names.len() as u32);
+        fold_into(name, &mut self.folded);
+        self.folded.push(SEP);
+        self.folded_off.push(self.folded.len() as u32);
+        self.kind.push(kind);
+        self.parent.push(parent);
+    }
+
+    /// Walks `root` without following symlinks. Unreadable folders are indexed as empty.
+    pub fn build(root: &[u8], threads: usize) -> Result<Index, i32> {
+        let android = [root, b"/Android"].concat();
+        let mut buf = vec![0u8; SCAN_BUFFER];
+        let mut first = Entries::default();
+        // Only the root can hold the bin. Storage ignores letter case.
+        let first = read_folder(root, &android, &[crate::BIN_NAME, crate::OLD_BIN_NAME], &mut buf, &mut first)?;
+        let queue = Mutex::new(Queue { work: Vec::new(), pending: 0, next_slot: 1, error: 0 });
+        let ready = Condvar::new();
+        let first = enqueue(&queue, &ready, root, first);
+
+        let mut scans: Vec<(u32, Scan)> = vec![(0, first)];
+        std::thread::scope(|scope| {
+            let walkers: Vec<_> = (0..threads.clamp(1, 16))
+                .map(|_| scope.spawn(|| walk(&queue, &ready, &android)))
+                .collect();
+            for walker in walkers {
+                match walker.join() {
+                    Ok(done) => scans.extend(done),
+                    Err(_) => fail(&queue, &ready, libc::EIO),
+                }
+            }
+        });
+        let err = lock(&queue).error;
+        if err != 0 {
+            return Err(err);
+        }
+        scans.sort_unstable_by_key(|(slot, _)| *slot);
+
+        // Breadth-first, so parents get lower ids and siblings stay together.
+        let mut index = Index::new(root);
+        let mut order = std::collections::VecDeque::from([(0u32, ROOT)]);
+        while let Some((slot, parent)) = order.pop_front() {
+            let at = scans.binary_search_by_key(&slot, |(s, _)| *s).map_err(|_| libc::EIO)?;
+            let scan = std::mem::take(&mut scans[at].1);
+            let (mut start, mut subdirs) = (0usize, scan.subdirs.iter());
+            for (&end, &kind) in scan.ends.iter().zip(&scan.kinds) {
+                if kind == EntryType::Directory as u8 {
+                    if let Some(&child) = subdirs.next() {
+                        order.push_back((child, index.len() as u32));
+                    }
+                }
+                index.push(&scan.names[start..end as usize], kind, parent);
+                start = end as usize;
+            }
+            if index.folded.len() > i32::MAX as usize || index.names.len() > i32::MAX as usize {
+                return Err(libc::EOVERFLOW);
+            }
+        }
+        Ok(index)
+    }
+
+    /// Writes to a temporary file next to `file`, then renames it into place.
+    pub fn save(&self, file: &[u8]) -> Result<(), i32> {
+        use std::io::Write;
+        let mut out = Vec::with_capacity(
+            64 + self.root.len() + self.names.len() + self.folded.len() + self.len() * 13,
+        );
+        out.extend_from_slice(MAGIC);
+        for n in [self.root.len(), self.len(), self.names.len(), self.folded.len()] {
+            out.extend_from_slice(&(n as u32).to_le_bytes());
+        }
+        out.extend_from_slice(&self.root);
+        for array in [&self.name_off, &self.folded_off, &self.parent] {
+            out.extend(array.iter().flat_map(|v| v.to_le_bytes()));
+        }
+        out.extend_from_slice(&self.kind);
+        out.extend_from_slice(&self.names);
+        out.extend_from_slice(&self.folded);
+
+        let temp = [file, b".tmp"].concat();
+        let (temp, file) = (OsStr::from_bytes(&temp), OsStr::from_bytes(file));
+        let write = || -> std::io::Result<()> {
+            let mut f = std::fs::File::create(temp)?;
+            f.write_all(&out)?;
+            f.sync_all()?;
+            std::fs::rename(temp, file)
+        };
+        write().map_err(|e| e.raw_os_error().unwrap_or(libc::EIO))
+    }
+
+    /// Loads a cache file, rejecting anything inconsistent.
+    pub fn load(file: &[u8], root: &[u8]) -> Result<Index, i32> {
+        let data = std::fs::read(OsStr::from_bytes(file))
+            .map_err(|e| e.raw_os_error().unwrap_or(libc::EIO))?;
+        parse(&data).filter(|index| index.root == root).ok_or(libc::EINVAL)
+    }
+
+    fn name(&self, i: usize) -> &[u8] {
+        &self.names[self.name_off[i] as usize..self.name_off[i + 1] as usize]
+    }
+
+    fn folded_name(&self, i: usize) -> &[u8] {
+        &self.folded[self.folded_off[i] as usize..self.folded_off[i + 1] as usize - 1]
+    }
+
+    fn path(&self, id: u32) -> Vec<u8> {
+        let mut chain = Vec::new();
+        let mut at = id;
+        while at != ROOT {
+            chain.push(at as usize);
+            at = self.parent[at as usize];
+        }
+        let mut path = self.root.clone();
+        for i in chain.into_iter().rev() {
+            path.push(b'/');
+            path.extend_from_slice(self.name(i));
+        }
+        path
+    }
+
+    /// Full paths of the best matches. Every word must occur in the entry's name or in a folder
+    /// above it, in any order, and at least one in its own name.
+    pub fn search(&self, query: &[u8], limit: usize, cancel: &AtomicBool) -> Vec<u8> {
+        self.run(query, limit, cancel, |_| true)
+    }
+
+    /// [`Index::search`] among the entries `filter` keeps, so that `limit` counts only those. With
+    /// no words, the newest of them by `filter.dated`, or nothing without it.
+    pub fn search_filtered(
+        &self, query: &[u8], limit: usize, filter: &Filter, cancel: &AtomicBool,
+    ) -> Vec<u8> {
+        let within = (!filter.sources.is_empty()).then(|| self.within(filter.sources));
+        let timed = filter.dated.map(|ids| {
+            let mut timed = vec![false; self.len()];
+            for &id in ids {
+                if let Some(slot) = timed.get_mut(id as usize) {
+                    *slot = true;
+                }
+            }
+            timed
+        });
+        let allow = |i: usize| {
+            within.as_ref().is_none_or(|w| w[i])
+                && timed.as_ref().is_none_or(|t| t[i])
+                && (filter.types == 0 || {
+                    let kind = if self.kind[i] == EntryType::Directory as u8 {
+                        TYPE_FOLDER
+                    } else {
+                        type_of(self.folded_name(i))
+                    };
+                    filter.types & kind != 0
+                })
+        };
+        if query.iter().any(|&b| !b.is_ascii_whitespace() && b != SEP) {
+            return self.run(query, limit, cancel, allow);
+        }
+        let newest = filter.dated.unwrap_or_default().iter().copied();
+        self.pack_ids(newest.filter(|&id| (id as usize) < self.len() && allow(id as usize)).take(limit))
+    }
+
+    /// Whether each entry is somewhere inside one of `folders`.
+    fn within(&self, folders: &[&[u8]]) -> Vec<bool> {
+        let ids: Vec<u32> = folders.iter().filter_map(|path| self.folder(path)).collect();
+        let mut inside = vec![false; self.len()];
+        if ids.is_empty() {
+            return inside;
+        }
+        // Parents come first, so one pass reaches everything below.
+        for i in 0..inside.len() {
+            let parent = self.parent[i];
+            inside[i] = ids.contains(&parent) || (parent != ROOT && inside[parent as usize]);
+        }
+        inside
+    }
+
+    /// The entries at the full paths in a packed list, in its order. Paths the index lacks are
+    /// left out. Each folder's children are read once, however many of them are asked for.
+    pub fn locate(&self, paths: &[u8]) -> Vec<u32> {
+        let Some(paths) = Reader::new(paths) else { return Vec::new() };
+        let mut folders: HashMap<&[u8], Option<HashMap<&[u8], u32>>> = HashMap::new();
+        (0..paths.count())
+            .filter_map(|i| {
+                let path = paths.name(i)?;
+                let slash = path.iter().rposition(|&b| b == b'/')?;
+                let (dir, name) = (&path[..slash], &path[slash + 1..]);
+                let children = folders.entry(dir).or_insert_with(|| {
+                    let folder = if dir == self.root { ROOT } else { self.folder(dir)? };
+                    Some(self.children(folder).map(|c| (self.name(c), c as u32)).collect())
+                });
+                children.as_ref()?.get(name).copied()
+            })
+            .collect()
+    }
+
+    /// The id of the folder at `path`, if it is below the root and indexed.
+    fn folder(&self, path: &[u8]) -> Option<u32> {
+        let rest = path.strip_prefix(self.root.as_slice())?.strip_prefix(b"/")?;
+        let mut folder = ROOT;
+        // No entry has an empty name, so doubled and trailing slashes find nothing.
+        for part in rest.split(|&b| b == b'/') {
+            let found = self
+                .children(folder)
+                // Folders sort first.
+                .take_while(|&i| self.kind[i] == EntryType::Directory as u8)
+                .find(|&i| self.name(i) == part)?;
+            folder = found as u32;
+        }
+        Some(folder)
+    }
+
+    fn pack_ids(&self, ids: impl Iterator<Item = u32>) -> Vec<u8> {
+        let found: Vec<(Vec<u8>, u8)> =
+            ids.map(|id| (self.path(id), self.kind[id as usize])).collect();
+        packed::pack(found.iter().map(|(path, kind)| (path.as_slice(), *kind)))
+    }
+
+    /// Ranks the matches of `query` among the entries `allow` passes.
+    fn run(
+        &self, query: &[u8], limit: usize, cancel: &AtomicBool,
+        allow: impl Fn(usize) -> bool + Sync,
+    ) -> Vec<u8> {
+        let mut folded = Vec::new();
+        fold_into(query, &mut folded);
+        let words: Vec<&[u8]> = folded
+            .split(|b| b.is_ascii_whitespace() || *b == SEP)
+            .filter(|w| !w.is_empty())
+            .take(MAX_WORDS)
+            .collect();
+        if words.is_empty() || limit == 0 || self.is_empty() {
+            return packed::empty();
+        }
+        let finders: Vec<Finder> = words.iter().map(|w| Finder::new(w)).collect();
+        let full = ((1u32 << words.len()) - 1) as u16;
+
+        // Bit w of own[i] is set when word w occurs in entry i's own name.
+        let mut own = vec![0u16; self.len()];
+        let threads = if self.len() < PARALLEL_MIN {
+            1
+        } else {
+            std::thread::available_parallelism().map_or(1, |n| n.get()).min(4)
+        };
+        let chunk = self.len().div_ceil(threads);
+        let parts = own.chunks_mut(chunk).enumerate();
+        let mut top = in_parallel(limit, parts, |(c, part): (usize, &mut [u16])| {
+            self.mark(c * chunk, part, &finders, cancel);
+            // With one word, nothing depends on other chunks, so rank here as well.
+            let mut top = Top::new(limit);
+            if words.len() == 1 && !cancel.load(Ordering::Relaxed) {
+                self.rank(&mut top, c * chunk, part, part, full, &words, &allow);
+            }
+            top
+        });
+        if cancel.load(Ordering::Relaxed) {
+            return packed::empty();
+        }
+
+        if words.len() > 1 {
+            // Parents come first, so one forward pass carries folder matches down to files.
+            let mut all = own.clone();
+            for i in 0..all.len() {
+                if self.parent[i] != ROOT {
+                    all[i] |= all[self.parent[i] as usize];
+                }
+            }
+            if cancel.load(Ordering::Relaxed) {
+                return packed::empty();
+            }
+            let parts = own.chunks(chunk).zip(all.chunks(chunk)).enumerate();
+            top = in_parallel(limit, parts, |(c, (own, all)): (usize, (&[u16], &[u16]))| {
+                let mut top = Top::new(limit);
+                self.rank(&mut top, c * chunk, own, all, full, &words, &allow);
+                top
+            });
+            if cancel.load(Ordering::Relaxed) {
+                return packed::empty();
+            }
+        }
+
+        self.pack_ids(top.heap.into_sorted_vec().into_iter().map(|(_, _, _, id)| id))
+    }
+
+    /// Offers the matches among the entries from `start`. `all` adds the folders' words to `own`.
+    #[allow(clippy::too_many_arguments)]
+    fn rank(
+        &self, top: &mut Top, start: usize, own: &[u16], all: &[u16], full: u16, words: &[&[u8]],
+        allow: &impl Fn(usize) -> bool,
+    ) {
+        for (k, (&own, &all)) in own.iter().zip(all).enumerate() {
+            if own != 0 && all == full && allow(start + k) {
+                self.offer(top, start + k, own, words);
+            }
+        }
+    }
+
+    /// Sets the word bits for the entries `start..start + own.len()`.
+    fn mark(&self, start: usize, own: &mut [u16], finders: &[Finder], cancel: &AtomicBool) {
+        let offsets = &self.folded_off[start..=start + own.len()];
+        let end = offsets[own.len()] as usize;
+        for (w, finder) in finders.iter().enumerate() {
+            let single = (finder.needle().len() == 1).then(|| finder.needle()[0]);
+            let (mut at, mut i, mut hits) = (offsets[0] as usize, 0usize, 0u32);
+            while at < end {
+                let rest = &self.folded[at..end];
+                let hit = match single {
+                    Some(byte) => memchr::memchr(byte, rest),
+                    None => finder.find(rest),
+                };
+                let Some(hit) = hit else { break };
+                let pos = at + hit;
+                while offsets[i + 1] as usize <= pos {
+                    i += 1;
+                }
+                own[i] |= 1 << w;
+                at = offsets[i + 1] as usize;
+                hits += 1;
+                if hits % 4096 == 0 && cancel.load(Ordering::Relaxed) {
+                    return;
+                }
+            }
+        }
+    }
+
+    // Left to itself, the compiler calls this out of line from `rank`, which costs a few percent.
+    #[inline(always)]
+    fn offer(&self, top: &mut Top, i: usize, own: u16, words: &[&[u8]]) {
+        let name = self.folded_name(i);
+        let missing = (words.len() as u32 - own.count_ones()) as u8;
+        let len = name.len() as u32;
+        if !top.accepts((missing, 0, len, i as u32)) {
+            return;
+        }
+        // Find the best placement across all words that match.
+        let mut place = u8::MAX;
+        for (w, word) in words.iter().enumerate() {
+            if own & (1 << w) != 0 {
+                place = place.min(placement(name, word));
+                if place == 0 {
+                    break;
+                }
+            }
+        }
+        top.offer((missing, place, len, i as u32));
+    }
+
+    fn children(&self, folder: u32) -> std::ops::Range<usize> {
+        // Adding one wraps ROOT to zero, which leaves the whole array ascending.
+        let key = folder.wrapping_add(1);
+        let from = self.parent.partition_point(|p| p.wrapping_add(1) < key);
+        let len = self.parent[from..].partition_point(|&p| p == folder);
+        from..from + len
+    }
+
+    /// The same bytes list_dir would give for the folder, or None if the index can't say.
+    pub fn list(&self, path: &[u8], show_hidden: bool) -> Option<Vec<u8>> {
+        let rest = path.strip_prefix(self.root.as_slice())?;
+        // The walk leaves data and obb out of Android, so this listing would never match storage.
+        if rest == b"/Android" {
+            return None;
+        }
+        let folder = if rest.is_empty() { ROOT } else { self.folder(path)? };
+        let entries = self
+            .children(folder)
+            .map(|i| (self.name(i), self.kind[i]))
+            .filter(move |(name, _)| show_hidden || name.first() != Some(&b'.'));
+        Some(packed::pack(entries))
+    }
+}
+
+/// Lower is better: words found only in folders, placement in the name, name length, id.
+type Rank = (u8, u8, u32, u32);
+
+/// Bits of [`Filter::types`]. The extensions are the ones the app draws each icon for.
+pub const TYPE_IMAGE: u32 = 1;
+pub const TYPE_VIDEO: u32 = 2;
+pub const TYPE_AUDIO: u32 = 4;
+pub const TYPE_DOCUMENT: u32 = 8;
+pub const TYPE_APP: u32 = 16;
+pub const TYPE_FOLDER: u32 = 32;
+/// PDFs and spreadsheets are documents too, so asking for both lists each once.
+pub const TYPE_PDF: u32 = 64;
+pub const TYPE_SHEET: u32 = 128;
+
+/// What a filtered search keeps. An entry has to pass each part that is set, and within a part any
+/// one choice is enough.
+#[derive(Default)]
+pub struct Filter<'a> {
+    /// TYPE_ bits, or 0 for every type.
+    pub types: u32,
+    /// Folders to search inside, or empty for everywhere. A folder the index lacks holds nothing.
+    pub sources: &'a [&'a [u8]],
+    /// Only these entries, newest first, as [`Index::locate`] gives them. It is where the index,
+    /// which holds no file times, gets them from.
+    pub dated: Option<&'a [u32]>,
+}
+
+fn type_of(name: &[u8]) -> u32 {
+    let Some(dot) = name.iter().rposition(|&b| b == b'.') else { return 0 };
+    match &name[dot + 1..] {
+        b"jpg" | b"jpeg" | b"png" | b"gif" | b"webp" | b"heic" | b"bmp" => TYPE_IMAGE,
+        b"mp4" | b"mkv" | b"webm" | b"avi" | b"mov" | b"3gp" => TYPE_VIDEO,
+        b"mp3" | b"wav" | b"aac" | b"flac" | b"m4a" | b"ogg" | b"opus" => TYPE_AUDIO,
+        b"pdf" => TYPE_DOCUMENT | TYPE_PDF,
+        b"xls" | b"xlsx" | b"csv" | b"ods" => TYPE_DOCUMENT | TYPE_SHEET,
+        b"doc" | b"docx" | b"txt" | b"ppt" | b"pptx" | b"odt" | b"md" => TYPE_DOCUMENT,
+        b"apk" => TYPE_APP,
+        _ => 0,
+    }
+}
+
+struct Top {
+    heap: BinaryHeap<Rank>,
+    limit: usize,
+}
+
+impl Top {
+    fn new(limit: usize) -> Self {
+        Top { heap: BinaryHeap::new(), limit }
+    }
+
+    fn accepts(&self, rank: Rank) -> bool {
+        self.heap.len() < self.limit || self.heap.peek().is_some_and(|worst| rank < *worst)
+    }
+
+    fn offer(&mut self, rank: Rank) {
+        if self.accepts(rank) {
+            if self.heap.len() == self.limit {
+                self.heap.pop();
+            }
+            self.heap.push(rank);
+        }
+    }
+
+    fn merge(&mut self, other: Top) {
+        for rank in other.heap {
+            self.offer(rank);
+        }
+    }
+}
+
+/// Runs `run` on every part, the first on this thread, and merges what they found.
+fn in_parallel<T: Send>(limit: usize, mut parts: impl Iterator<Item = T>, run: impl Fn(T) -> Top + Sync) -> Top {
+    let mut top = Top::new(limit);
+    std::thread::scope(|scope| {
+        let run = &run;
+        let first = parts.next();
+        let handles: Vec<_> = parts.map(|part| scope.spawn(move || run(part))).collect();
+        if let Some(part) = first {
+            top.merge(run(part));
+        }
+        for handle in handles {
+            match handle.join() {
+                Ok(other) => top.merge(other),
+                // Better an error than results with a chunk missing.
+                Err(panic) => std::panic::resume_unwind(panic),
+            }
+        }
+    });
+    top
+}
+
+/// 0 the whole name (with or without extension), 1 its start, 2 the start of a word, 3 inside one.
+fn placement(name: &[u8], word: &[u8]) -> u8 {
+    if name.starts_with(word) {
+        let rest = &name[word.len()..];
+        let whole = rest.is_empty() || (rest[0] == b'.' && !rest[1..].contains(&b'.'));
+        return if whole { 0 } else { 1 };
+    }
+    let starts_word = memchr::memmem::find_iter(name, word)
+        .any(|at| at > 0 && name[at - 1].is_ascii() && !name[at - 1].is_ascii_alphanumeric());
+    if starts_word { 2 } else { 3 }
+}
+
+fn is_expected_error(err: i32) -> bool {
+    matches!(err, libc::ENOENT | libc::ENOTDIR | libc::EACCES | libc::EPERM | libc::ENAMETOOLONG)
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn read_folder(
+    path: &[u8], android: &[u8], leave_out: &[&str], buf: &mut [u8], entries: &mut Entries,
+) -> Result<Scan, i32> {
+    entries.clear();
+    let in_android = path == android;
+    scan_dir(path, buf, |name, kind| {
+        // Android doesn't let apps read these two, even with All files access.
+        if in_android && (name == b"data" || name == b"obb") {
+            return;
+        }
+        if leave_out.iter().any(|out| name.eq_ignore_ascii_case(out.as_bytes())) {
+            return;
+        }
+        entries.push(name, kind);
+    })?;
+    // Sorted here, on the walker threads, so that listing from the index never sorts.
+    entries.sort();
+    let mut scan = Scan::default();
+    for (name, kind) in entries.iter() {
+        scan.names.extend_from_slice(name);
+        scan.ends.push(scan.names.len() as u32);
+        scan.kinds.push(kind);
+    }
+    Ok(scan)
+}
+
+/// Queues the subfolders of `scan` and records which slot each one will fill.
+fn enqueue(queue: &Mutex<Queue>, ready: &Condvar, path: &[u8], mut scan: Scan) -> Scan {
+    let mut found = Vec::new();
+    let mut start = 0usize;
+    for (&end, &kind) in scan.ends.iter().zip(&scan.kinds) {
+        if kind == EntryType::Directory as u8 {
+            found.push([path, b"/", &scan.names[start..end as usize]].concat());
+        }
+        start = end as usize;
+    }
+    if !found.is_empty() {
+        let mut q = lock(queue);
+        q.pending += found.len();
+        for child in found {
+            let slot = q.next_slot;
+            q.next_slot += 1;
+            scan.subdirs.push(slot);
+            q.work.push((slot, child));
+        }
+        drop(q);
+        ready.notify_all();
+    }
+    scan
+}
+
+/// Records `err` and wakes every waiting walker so that it can stop.
+fn fail(queue: &Mutex<Queue>, ready: &Condvar, err: i32) {
+    let mut q = lock(queue);
+    if q.error == 0 {
+        q.error = err;
+    }
+    drop(q);
+    ready.notify_all();
+}
+
+/// A panicking walker never finishes its folder, which would leave the others waiting forever.
+struct FailOnPanic<'a>(&'a Mutex<Queue>, &'a Condvar);
+
+impl Drop for FailOnPanic<'_> {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            fail(self.0, self.1, libc::EIO);
+        }
+    }
+}
+
+fn walk(queue: &Mutex<Queue>, ready: &Condvar, android: &[u8]) -> Vec<(u32, Scan)> {
+    let _guard = FailOnPanic(queue, ready);
+    let mut buf = vec![0u8; SCAN_BUFFER];
+    let mut entries = Entries::default();
+    let mut done = Vec::new();
+    loop {
+        let (slot, path) = {
+            let mut q = lock(queue);
+            loop {
+                if q.error != 0 || q.pending == 0 {
+                    return done;
+                }
+                if let Some(work) = q.work.pop() {
+                    break work;
+                }
+                q = ready.wait(q).unwrap_or_else(|e| e.into_inner());
+            }
+        };
+        let scan = match read_folder(&path, android, &[], &mut buf, &mut entries) {
+            Ok(scan) => scan,
+            Err(e) if is_expected_error(e) => Scan::default(),
+            Err(e) => {
+                fail(queue, ready, e);
+                return done;
+            }
+        };
+        done.push((slot, enqueue(queue, ready, &path, scan)));
+        let mut q = lock(queue);
+        q.pending -= 1;
+        if q.pending == 0 {
+            ready.notify_all();
+        }
+    }
+}
+
+fn parse(data: &[u8]) -> Option<Index> {
+    fn take<'a>(data: &mut &'a [u8], len: usize) -> Option<&'a [u8]> {
+        let (head, tail) = (data.get(..len)?, data.get(len..)?);
+        *data = tail;
+        Some(head)
+    }
+    fn u32s(data: &mut &[u8], count: usize) -> Option<Vec<u32>> {
+        let bytes = take(data, count.checked_mul(4)?)?;
+        Some(bytes.chunks_exact(4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect())
+    }
+    let mut data = data;
+    if take(&mut data, 8)? != MAGIC {
+        return None;
+    }
+    let head = u32s(&mut data, 4)?;
+    let [root_len, count, names_len, folded_len] = [head[0], head[1], head[2], head[3]];
+    let count = count as usize;
+    let index = Index {
+        root: take(&mut data, root_len as usize)?.to_vec(),
+        name_off: u32s(&mut data, count.checked_add(1)?)?,
+        folded_off: u32s(&mut data, count + 1)?,
+        parent: u32s(&mut data, count)?,
+        kind: take(&mut data, count)?.to_vec(),
+        names: take(&mut data, names_len as usize)?.to_vec(),
+        folded: take(&mut data, folded_len as usize)?.to_vec(),
+    };
+    let ascending = |o: &[u32], last: u32, gap: u32| {
+        o[0] == 0 && o[count] == last && o.windows(2).all(|w| w[1] >= w[0] && w[1] - w[0] >= gap)
+    };
+    let valid = data.is_empty()
+        && ascending(&index.name_off, names_len, 0)
+        && ascending(&index.folded_off, folded_len, 1)
+        && index.kind.iter().all(|k| *k <= EntryType::Other as u8)
+        && index.parent.iter().enumerate().all(|(i, &p)| p == ROOT || (p as usize) < i)
+        // `list` searches by parent.
+        && index.parent.windows(2).all(|w| w[0].wrapping_add(1) <= w[1].wrapping_add(1));
+    valid.then_some(index)
+}
+
+/// An index of `count` made-up but realistic names, for search benchmarks. Its folders' children
+/// are not contiguous, so it can't be listed or saved.
+pub fn synthetic(count: usize) -> Index {
+    const WORDS: [&str; 24] = [
+        "invoice", "Statement", "holiday", "report", "ticket", "Notes", "scan", "receipt",
+        "project", "photo", "HDFC", "Bank", "insurance", "policy", "resume", "Salary", "Aadhaar",
+        "boarding", "pass", "final", "copy", "budget", "meeting", "Certificate",
+    ];
+    let mut state = 0x9E37_79B9_7F4A_7C15u64;
+    let mut next = |n: usize| {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        (state >> 33) as usize % n
+    };
+    let mut index = Index::new(b"/storage/emulated/0");
+    let mut folder = ROOT;
+    while index.len() < count {
+        if index.len() % 50 == 0 {
+            let parent = if folder == ROOT || next(3) == 0 { ROOT } else { folder };
+            let name = format!("{} {}", WORDS[next(24)], index.len() / 50);
+            folder = index.len() as u32;
+            index.push(name.as_bytes(), EntryType::Directory as u8, parent);
+            continue;
+        }
+        let id = index.len();
+        let name = match next(10) {
+            0..=3 => format!("IMG_2026{:02}{:02}_{:06}.jpg", next(12) + 1, next(28) + 1, id),
+            4..=6 => format!("IMG-2026{:02}{:02}-WA{:04}.jpg", next(12) + 1, next(28) + 1, id % 9999),
+            7 => format!("VID_2026{:02}{:02}_{:06}.mp4", next(12) + 1, next(28) + 1, id),
+            _ => format!("{}_{}_{}.pdf", WORDS[next(24)], WORDS[next(24)], id),
+        };
+        index.push(name.as_bytes(), EntryType::File as u8, folder);
+    }
+    index
+}
+
+/// `count` entries laid out as a walk would, one folder holding `size` files. Returns that
+/// folder's path too. For browse benchmarks.
+pub fn synthetic_browse(count: usize, size: usize) -> (Index, Vec<u8>) {
+    const TOP: usize = 20;
+    let mut index = Index::new(b"/storage/emulated/0");
+    for i in 0..TOP {
+        let name = if i == 0 { "DCIM".to_string() } else { format!("Folder {i}") };
+        index.push(name.as_bytes(), EntryType::Directory as u8, ROOT);
+    }
+    let subfolders = (count.saturating_sub(TOP + size) / 51).max(1);
+    for i in 0..subfolders {
+        let name = if i == 0 { "Camera".to_string() } else { format!("Album {i}") };
+        index.push(name.as_bytes(), EntryType::Directory as u8, (i * TOP / subfolders) as u32);
+    }
+    // Camera is the first subfolder, so its files come before every other folder's.
+    let camera = TOP as u32;
+    let files = count.max(TOP + subfolders + size) - index.len();
+    for i in 0..files {
+        let folder = match i.checked_sub(size) {
+            None => camera,
+            Some(n) => camera + (1 + n / 50).min(subfolders - 1) as u32,
+        };
+        index.push(format!("IMG_20261230_{i:06}.jpg").as_bytes(), EntryType::File as u8, folder);
+    }
+    let path = b"/storage/emulated/0/DCIM/Camera".to_vec();
+    (index, path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// One thread, no pruning, no heap: every match ranked and sorted.
+    fn reference(index: &Index, words: &[&str], limit: usize) -> Vec<u8> {
+        let mut all = vec![0u32; index.len()];
+        let mut matches = Vec::new();
+        for i in 0..index.len() {
+            let name = index.folded_name(i);
+            let found = |w: &&str| name.windows(w.len()).any(|part| part == w.as_bytes());
+            let own: Vec<&&str> = words.iter().filter(|w| found(w)).collect();
+            let bits = words.iter().enumerate().filter(|(_, w)| found(w));
+            all[i] = bits.fold(0, |mask, (w, _)| mask | 1 << w);
+            if index.parent[i] != ROOT {
+                all[i] |= all[index.parent[i] as usize];
+            }
+            if all[i] == (1 << words.len()) - 1 {
+                let place = own.iter().map(|w| placement(name, w.as_bytes())).min();
+                let missing = words.len() - own.len();
+                matches.push((own.is_empty(), missing, place.unwrap_or(3), name.len(), i));
+            }
+        }
+        if matches.iter().any(|m| !m.0) {
+            matches.retain(|m| !m.0);
+        }
+        matches.sort_unstable();
+        let found: Vec<(Vec<u8>, u8)> = matches
+            .iter()
+            .take(limit)
+            .map(|m| (index.path(m.4 as u32), index.kind[m.4]))
+            .collect();
+        packed::pack(found.iter().map(|(path, kind)| (path.as_slice(), *kind)))
+    }
+
+    #[test]
+    fn parallel_multi_word_matches_reference() {
+        let index = synthetic(PARALLEL_MIN * 2 + 7);
+        let live = AtomicBool::new(false);
+        let queries: [&[&str]; 6] = [
+            &["img", "jpg"],
+            &["holiday", "img"],
+            &["report", "pdf"],
+            &["bank", "2026", "wa"],
+            &["1", "jpg"],
+            &["zzz", "jpg"],
+        ];
+        for words in queries {
+            for limit in [1, 200, usize::MAX] {
+                let found = index.search(words.join(" ").as_bytes(), limit, &live);
+                assert!(found == reference(&index, words, limit), "{words:?} limit={limit}");
+            }
+        }
+    }
+}

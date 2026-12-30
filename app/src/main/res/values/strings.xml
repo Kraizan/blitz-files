@@ -1,0 +1,457 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Blitz Files</string>
+    <string name="permission_message">Blitz Files needs access to all files to browse, search and organise them. Your files stay on this phone.</string>
+    <string name="permission_button">Grant access</string>
+    <string name="internal_storage">Internal storage</string>
+    <string name="home">Home</string>
+    <string name="recent">Recent</string>
+    <string name="images">Images</string>
+    <string name="videos">Videos</string>
+    <string name="audio">Audio</string>
+    <string name="documents">Documents</string>
+    <string name="downloads">Downloads</string>
+    <string name="apps">Apps</string>
+    <string name="free_sentence">%1$s free of %2$s.</string>
+    <string name="almost_full">Almost full</string>
+    <string name="other">Other</string>
+    <string name="area_size">%1$s, %2$s</string>
+    <string name="apps_about">Apps, their data and Android itself. These aren\'t files you can open here.</string>
+    <string name="apps_system">Apps &amp; system</string>
+    <string name="other_files">Other files</string>
+    <string name="storage_settings">Storage settings</string>
+    <string name="the_rest">The rest</string>
+    <string name="zip">ZIP</string>
+    <string name="apk_files">APK files</string>
+    <string name="pdfs">PDFs</string>
+    <string name="archives">Archives</string>
+    <string name="see_all">See all</string>
+    <string name="file_types">File types</string>
+    <string name="yesterday">Yesterday</string>
+    <string name="all">All</string>
+    <string name="type_count">%1$s, %2$s</string>
+    <string name="area_files">%1$s, %2$s, %3$s</string>
+    <string name="free_figure">%1$s free</string>
+    <string name="of_total">of %1$s</string>
+    <string name="licences">Licences</string>
+    <string name="font_licence">Dela Gothic One font</string>
+    <string name="cannot_load_category">Couldn\'t load these files. Try again.</string>
+    <string name="indexing">Indexing…</string>
+    <string name="index_failed">Couldn\'t build the search index. Reopen the app to try again.</string>
+    <string name="search_failed">Search failed. Change the text to try again.</string>
+    <string name="no_results">No file or folder matches</string>
+    <string name="empty_folder">Empty folder</string>
+    <string name="empty_folder_line">Files you add or move here will show up.</string>
+    <string name="empty_recent">Nothing new</string>
+    <string name="empty_recent_line">Files you download or create show up here.</string>
+    <string name="empty_deleted">Nothing deleted</string>
+    <string name="empty_deleted_line">Files you delete wait here, so you can put them back.</string>
+    <string name="empty_type_line">New ones show up here on their own.</string>
+    <string name="no_videos">No videos yet</string>
+    <string name="no_images">No images yet</string>
+    <string name="no_audio">No audio yet</string>
+    <string name="no_documents">No documents yet</string>
+    <string name="no_apks">No APK files yet</string>
+    <string name="no_pdfs">No PDFs yet</string>
+    <string name="no_archives">No archives yet</string>
+    <string name="no_other_files">No other files yet</string>
+    <string name="size_in_folder">%1$s \u00b7 %2$s</string>
+    <string name="no_match">No match</string>
+    <string name="no_match_line">Check the spelling, or try fewer words.</string>
+    <string name="no_match_filtered">Nothing fits these filters.</string>
+    <string name="cannot_open_folder">Can\'t open this folder. It may have been moved or deleted.</string>
+    <string name="cannot_open_file">Can\'t open this file</string>
+    <string name="no_app">No app can open this file</string>
+    <string name="bad_name">This file\'s name can\'t be passed to other apps</string>
+    <string name="search_hint">Search files</string>
+    <string name="share">Share</string>
+    <string name="open">Open</string>
+    <string name="menu">Menu</string>
+    <string name="sort_by">Sort by</string>
+    <string name="sort_name">Name</string>
+    <string name="sort_date">Date</string>
+    <string name="sort_size">Size</string>
+    <string name="sort_type">Type</string>
+    <string name="a_to_z">A to Z</string>
+    <string name="z_to_a">Z to A</string>
+    <string name="newest_first">Newest first</string>
+    <string name="oldest_first">Oldest first</string>
+    <string name="largest_first">Largest first</string>
+    <string name="smallest_first">Smallest first</string>
+    <string name="view">View</string>
+    <string name="order">Order</string>
+    <string name="view_list">List</string>
+    <string name="view_grid">Grid</string>
+    <string name="show_hidden">Show hidden files</string>
+    <string name="settings">Settings</string>
+    <string name="theme">Theme</string>
+    <string name="theme_system">System</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
+    <string name="show_time">Show open time</string>
+    <string name="default_sort">Default sort</string>
+    <string name="fast_scroll">Fast scroll</string>
+    <string name="folders">Folders</string>
+    <string name="today">Today</string>
+    <string name="this_week">This week</string>
+    <string name="this_month">This month</string>
+    <string name="this_year">This year</string>
+    <string name="whatsapp">WhatsApp</string>
+    <string name="camera">Camera</string>
+    <string name="screenshots">Screenshots</string>
+    <string name="clear_filters">Clear filters</string>
+    <string name="items_and_time">%1$s · %2$d ms</string>
+    <plurals name="items">
+        <item quantity="one">%1$,d item</item>
+        <item quantity="other">%1$,d items</item>
+    </plurals>
+    <!-- In the order of the ICON_ constants. -->
+    <string-array name="type_names">
+        <item>Folder</item>
+        <item>File</item>
+        <item>Audio</item>
+        <item>Image</item>
+        <item>Video</item>
+        <item>Document</item>
+        <item>App package</item>
+        <item>Archive</item>
+        <item>Document</item>
+        <item>Document</item>
+    </string-array>
+    <!-- In the order of the ICON_ constants: what Details calls each kind. -->
+    <string-array name="detail_types">
+        <item>Folder</item>
+        <item>File</item>
+        <item>Audio</item>
+        <item>Photo</item>
+        <item>Video</item>
+        <item>Document</item>
+        <item>App</item>
+        <item>Archive</item>
+        <item>Document</item>
+        <item>Spreadsheet</item>
+    </string-array>
+    <string name="select">Select</string>
+    <string name="deselect">Deselect</string>
+    <string name="select_all">Select all</string>
+    <string name="clear_selection">Clear selection</string>
+    <string name="copy">Copy</string>
+    <string name="move">Move</string>
+    <string name="delete">Delete</string>
+    <string name="more">More</string>
+    <string name="rename">Rename</string>
+    <string name="details">Details</string>
+    <string name="cancel">Cancel</string>
+    <string name="close">Close</string>
+    <string name="new_folder">New folder</string>
+    <string name="create">Create</string>
+    <string name="copy_here">Copy here</string>
+    <string name="move_here">Move here</string>
+    <string name="restore_here">Restore here</string>
+    <string name="choose_folder">Open a folder to choose it</string>
+    <string name="copy_into_itself">Can\'t copy a folder into itself</string>
+    <string name="move_into_itself">Can\'t move a folder into itself</string>
+    <string name="copying_item">Copying %1$s</string>
+    <string name="moving_item">Moving %1$s</string>
+    <string name="restoring_item">Restoring %1$s</string>
+    <plurals name="copying_items">
+        <item quantity="one">Copying %1$,d item</item>
+        <item quantity="other">Copying %1$,d items</item>
+    </plurals>
+    <plurals name="moving_items">
+        <item quantity="one">Moving %1$,d item</item>
+        <item quantity="other">Moving %1$,d items</item>
+    </plurals>
+    <plurals name="restoring_items">
+        <item quantity="one">Restoring %1$,d item</item>
+        <item quantity="other">Restoring %1$,d items</item>
+    </plurals>
+    <string name="in_folder">in %1$s</string>
+    <string name="already_here">These are already in this folder</string>
+    <string name="has_file">%1$s already has a file with this name. It is %2$s, from %3$s.</string>
+    <string name="has_folder">%1$s already has a folder with this name, from %2$s.</string>
+    <string name="replace_note">Replaced files go to the recycle bin.</string>
+    <string name="skip">Skip</string>
+    <string name="keep_both">Keep both</string>
+    <string name="replace">Replace</string>
+    <string name="busy">Wait for the current operation to finish</string>
+    <string name="no_folder_share">Folders can\'t be shared. Deselect them first.</string>
+    <string name="share_limit">Too many to share at once. The limit is %1$d.</string>
+    <string name="sizing">Adding up sizes…</string>
+    <string name="folders_files_size">%1$s, %2$s \u00b7 %3$s</string>
+    <string name="name_empty">Enter a name</string>
+    <string name="name_dots">A name can\'t be just dots</string>
+    <string name="name_slash">A name can\'t contain /</string>
+    <string name="name_long">This name is too long</string>
+    <string name="name_same">This is the current name</string>
+    <string name="name_taken">Something here already has this name</string>
+    <string name="change_extension">Change the extension?</string>
+    <string name="change_extension_message">From %1$s to %2$s. The file may no longer open.</string>
+    <string name="no_extension">no extension</string>
+    <string name="change">Change</string>
+    <string name="recycle_bin">Recycle bin</string>
+    <string name="restore">Restore</string>
+    <string name="delete_forever">Delete forever</string>
+    <string name="empty_bin">Empty</string>
+    <string name="delete_title">Delete %1$s forever?</string>
+    <string name="delete_forever_message">This can\'t be undone.</string>
+    <string name="loading">Loading…</string>
+    <string name="bin_failed">Couldn\'t read the recycle bin. Open it again.</string>
+    <string name="no_record">No record of where it was</string>
+    <string name="bin_detail">From %1$s · deleted %2$s</string>
+    <string name="choose_a_folder">Choose a folder</string>
+    <string name="nothing_selected">Select something first</string>
+    <string name="leftovers_move">Move to bin</string>
+    <string name="progress">Progress</string>
+    <string name="copying">Copying…</string>
+    <string name="moving">Moving…</string>
+    <string name="trashing">Moving to bin…</string>
+    <string name="restoring">Restoring…</string>
+    <string name="deleting">Deleting forever…</string>
+    <string name="renaming">Renaming…</string>
+    <string name="creating">Creating folder…</string>
+    <string name="stopping">Stopping…</string>
+    <string name="undo">Undo</string>
+    <string name="interrupted_copy">Originals were kept, but the copy may be incomplete: check the destination. Nothing restarts by itself.</string>
+    <string name="interrupted">Each item is either where it was or where it was going: check. Nothing restarts by itself.</string>
+    <string name="did_copy">%1$s copied</string>
+    <string name="did_move">%1$s moved</string>
+    <string name="did_trash">%1$s moved to bin</string>
+    <string name="did_restore">%1$s restored</string>
+    <string name="did_delete">%1$s deleted forever</string>
+    <string name="did_rename">Renamed</string>
+    <string name="did_new_folder">Folder created</string>
+    <string name="none_copy">Nothing was copied</string>
+    <string name="none_move">Nothing was moved</string>
+    <string name="none_trash">Nothing was moved to bin</string>
+    <string name="none_restore">Nothing was restored</string>
+    <string name="none_delete">Nothing was deleted</string>
+    <string name="none_rename">Not renamed</string>
+    <string name="none_new_folder">Folder not created</string>
+    <string name="problem_line">%1$s: %2$s</string>
+    <string name="problem_partial">only partly done. The original was kept: don\'t delete it. Check the copy and the items listed here.</string>
+    <string name="problem_unconfirmed">not confirmed: check this item. Don\'t repeat the action, and don\'t delete any other copy of it.</string>
+    <string name="skip_exists">left out: that name is taken. To do it anyway, repeat and choose Keep both or Replace.</string>
+    <string name="skip_same">it is already there. Nothing to do.</string>
+    <string name="skip_link">links aren\'t copied. The original is where it was.</string>
+    <string name="skip_special">this kind of file can\'t be copied. The original is where it was.</string>
+    <string name="skip_no_record">no record of where it was. Restore it again and choose a folder.</string>
+    <string name="skip_cancelled">not started, because it was cancelled. Select it again to finish.</string>
+    <string name="error_gone">no longer there. Open the folder again.</string>
+    <string name="error_not_allowed">not allowed here. Choose another folder.</string>
+    <string name="error_exists">that name is taken. Choose another name.</string>
+    <string name="error_other_volume">can\'t be done across different storage. Copy it instead.</string>
+    <string name="error_invalid">that name or place isn\'t allowed. Choose another.</string>
+    <string name="error_space">not enough space. Free some space, then try again.</string>
+    <string name="error_name_long">the name is too long. Use a shorter one.</string>
+    <string name="error_changed">the folder changed while this was running. Open it and try again.</string>
+    <string name="error_storage">storage error %1$d. Check the item, then try again.</string>
+    <plurals name="files">
+        <item quantity="one">%1$,d file</item>
+        <item quantity="other">%1$,d files</item>
+    </plurals>
+    <plurals name="folder_count">
+        <item quantity="one">%1$,d folder</item>
+        <item quantity="other">%1$,d folders</item>
+    </plurals>
+    <plurals name="selected">
+        <item quantity="one">%1$,d selected</item>
+        <item quantity="other">%1$,d selected</item>
+    </plurals>
+    <plurals name="selection_gone">
+        <item quantity="one">%1$,d selected item is no longer here</item>
+        <item quantity="other">%1$,d selected items are no longer here</item>
+    </plurals>
+    <plurals name="clashes">
+        <item quantity="one">%1$,d name already exists</item>
+        <item quantity="other">%1$,d names already exist</item>
+    </plurals>
+    <plurals name="no_record_restore">
+        <item quantity="one">%1$,d item has no record of where it was. Choose a folder for it. Any others go back where they were.</item>
+        <item quantity="other">%1$,d items have no record of where they were. Choose a folder for them. Any others go back where they were.</item>
+    </plurals>
+    <string name="leftover_in">Unfinished copy in %1$s</string>
+    <string name="leftover_line">In %1$s \u00b7 %2$s</string>
+    <plurals name="leftover_copies">
+        <item quantity="one">%1$,d unfinished copy</item>
+        <item quantity="other">%1$,d unfinished copies</item>
+    </plurals>
+    <plurals name="original_kept">
+        <item quantity="one">The original was kept</item>
+        <item quantity="other">The originals were kept</item>
+    </plurals>
+    <string name="open_bin">Open recycle bin</string>
+    <string name="copy_cancelled">Copy cancelled</string>
+    <string name="move_cancelled">Move cancelled</string>
+    <string name="cancelled_short">Cancelled</string>
+    <string name="cancelled_copied">Cancelled \u00b7 %1$,d of %2$s copied</string>
+    <string name="cancelled_moved">Cancelled \u00b7 %1$,d of %2$s moved</string>
+    <string name="cancelled_binned">Cancelled \u00b7 %1$,d of %2$s moved to the bin</string>
+    <string name="cancelled_restored">Cancelled \u00b7 %1$,d of %2$s restored</string>
+    <string name="cancelled_deleted">Cancelled \u00b7 %1$,d of %2$s deleted</string>
+    <string name="cancelled_part">Cancelled \u00b7 part of a folder was done</string>
+    <plurals name="partial">
+        <item quantity="one">%1$,d folder copied only in part</item>
+        <item quantity="other">%1$,d folders copied only in part</item>
+    </plurals>
+    <plurals name="unconfirmed">
+        <item quantity="one">%1$,d not confirmed: check this file</item>
+        <item quantity="other">%1$,d not confirmed: check these files</item>
+    </plurals>
+    <plurals name="skipped">
+        <item quantity="one">%1$,d skipped</item>
+        <item quantity="other">%1$,d skipped</item>
+    </plurals>
+    <plurals name="failed">
+        <item quantity="one">%1$,d failed</item>
+        <item quantity="other">%1$,d failed</item>
+    </plurals>
+    <string name="choose_destination">Choose a destination</string>
+    <plurals name="and_more">
+        <item quantity="one">and %1$,d more</item>
+        <item quantity="other">and %1$,d more</item>
+    </plurals>
+    <string name="error_not_ready">storage isn\'t ready. Close the app and open it again.</string>
+    <string name="interrupted_delete">Some items may not have been deleted: check the recycle bin.</string>
+    <string name="interrupted_count">Files finished: about %1$d of %2$d.</string>
+    <string name="stopped_time">Stopped: Android\'s time limit for background work was reached. Originals were kept</string>
+    <string name="stopped_refused">Stopped: Android didn\'t allow it to run in the background. Originals were kept</string>
+    <string name="stopped_title">Stopped by Android</string>
+    <string name="stopped_text">Open Blitz Files to see what finished.</string>
+    <string name="channel_operations">File operations</string>
+    <string name="files_of">Files: %1$d of %2$d</string>
+    <string name="partly_deleted">Partly deleted</string>
+    <string name="partly_deleted_detail">Partly deleted · %1$s</string>
+    <string name="restore_what_is_left">Restore what is left</string>
+    <string name="problem_partly_deleted">partly deleted: some files are gone, the rest are still in the recycle bin. Delete it forever again to finish.</string>
+    <string name="problem_partly_restored">only what was left is restored: some of its files had already been deleted</string>
+    <string name="skip_inside_replaced">left out: replacing would take away another item you are moving. Choose Keep both, or move them separately.</string>
+    <plurals name="restore_incomplete">
+        <item quantity="one">Deleting %1$,d item forever was interrupted, so some of its files are gone for good. Only what is left can be restored.</item>
+        <item quantity="other">Deleting %1$,d of these forever was interrupted, so some of their files are gone for good. Only what is left can be restored.</item>
+    </plurals>
+    <plurals name="partly_deleted">
+        <item quantity="one">%1$,d partly deleted</item>
+        <item quantity="other">%1$,d partly deleted</item>
+    </plurals>
+    <plurals name="partly_restored">
+        <item quantity="one">%1$,d restored only in part</item>
+        <item quantity="other">%1$,d restored only in part</item>
+    </plurals>
+    <string name="cancelled_unfinished">cancelled before it finished. The original is unchanged.</string>
+    <string name="cancelled_copy">Cancelled. Removing the partial copy…</string>
+    <string name="stopping_copy">Stopping. Removing the partial copy…</string>
+    <plurals name="cancelled_unfinished">
+        <item quantity="one">%1$,d cancelled before it finished; its original is unchanged</item>
+        <item quantity="other">%1$,d cancelled before they finished; their originals are unchanged</item>
+    </plurals>
+    <plurals name="cancelled_unstarted">
+        <item quantity="one">%1$,d not started, because it was cancelled</item>
+        <item quantity="other">%1$,d not started, because it was cancelled</item>
+    </plurals>
+    <string name="clear_search">Clear search</string>
+    <string name="close_search">Close search</string>
+    <string name="pdf">PDF</string>
+    <string name="sheets">Sheets</string>
+    <plurals name="matches">
+        <item quantity="one">%1$,d match</item>
+        <item quantity="other">%1$,d matches</item>
+    </plurals>
+    <plurals name="first_matches">
+        <item quantity="one">First %1$,d match</item>
+        <item quantity="other">First %1$,d matches</item>
+    </plurals>
+    <string name="in_all_folders">In all folders</string>
+    <string name="sort_and_view">Sort and view</string>
+    <string name="open_folder">Open folder</string>
+    <string name="copy_path">Copy path</string>
+    <string name="path_copied">Path copied</string>
+    <string name="location">Location</string>
+    <string name="detail_size">Size</string>
+    <string name="detail_type">Type</string>
+    <string name="detail_modified">Modified</string>
+    <string name="detail_dimensions">Dimensions</string>
+    <string name="detail_length">Length</string>
+    <string name="detail_items">Items</string>
+    <string name="dimensions">%1$d \u00d7 %2$d</string>
+    <string name="unknown">\u2014</string>
+    <string name="copying_of">Copying %1$d of %2$d</string>
+    <string name="moving_of">Moving %1$d of %2$d</string>
+    <string name="interrupted_short">An operation was interrupted</string>
+    <string name="interrupted_copy_short">A copy was interrupted</string>
+    <plurals name="files_selected">
+        <item quantity="one">%1$,d file selected</item>
+        <item quantity="other">%1$,d files selected</item>
+    </plurals>
+    <plurals name="items_selected">
+        <item quantity="one">%1$,d item selected</item>
+        <item quantity="other">%1$,d items selected</item>
+    </plurals>
+    <string name="open_in_blitz">Open files in Blitz</string>
+    <string name="open_with">Open with</string>
+    <string name="view_position">%1$d of %2$d</string>
+    <string name="cant_show_photo">This photo can\'t be shown</string>
+    <string name="next_photo">Next photo</string>
+    <string name="previous_photo">Previous photo</string>
+    <string name="zoom">Zoom</string>
+    <string name="show_bars">Show or hide buttons</string>
+    <string name="media_play">Play</string>
+    <string name="media_pause">Pause</string>
+    <string name="media_mute">Mute</string>
+    <string name="media_unmute">Unmute</string>
+    <string name="media_close">Close player</string>
+    <string name="media_player">Audio player</string>
+    <string name="media_video">Video</string>
+    <string name="media_playing">Playing</string>
+    <string name="media_paused">Paused</string>
+    <string name="media_position">Playback position</string>
+    <string name="media_time_of">%1$s of %2$s</string>
+    <string name="media_back">%1$d seconds back</string>
+    <string name="media_on">%1$d seconds on</string>
+    <string name="media_cannot_play">Can\'t play this file</string>
+    <string name="pdf_page_of">Page %1$d of %2$d</string>
+    <string name="pdf_page_handle">Jump to page</string>
+    <string name="pdf_locked">This PDF is password-protected</string>
+    <string name="pdf_password">Password</string>
+    <string name="pdf_unlock">Open PDF</string>
+    <string name="pdf_wrong_password">That password didn’t open it. Try again.</string>
+    <string name="pdf_cant_show">This PDF can’t be shown</string>
+    <string name="pdf_damaged">This PDF can’t be shown. The file is damaged or isn’t a PDF.</string>
+    <string name="pdf_protected">This PDF can’t be shown. It’s password-protected, or uses protection this version of Android can’t open.</string>
+    <string name="pdf_unsupported">This PDF can’t be shown. It uses a kind of protection that isn’t supported.</string>
+    <string name="pdf_unreadable">This file can’t be opened</string>
+    <string name="pdf_empty">This PDF has no pages</string>
+    <string name="cant_play_video">This video can\'t be played</string>
+    <string name="cant_show_file">This file can\'t be shown</string>
+    <!-- The text viewer. %1$s is the count of lines or rows, %2$s the encoding. -->
+    <plurals name="text_lines">
+        <item quantity="one">%1$s line</item>
+        <item quantity="other">%1$s lines</item>
+    </plurals>
+    <plurals name="text_rows">
+        <item quantity="one">%1$s row</item>
+        <item quantity="other">%1$s rows</item>
+    </plurals>
+    <string name="text_info">%1$s · %2$s</string>
+    <string name="text_counting">%1$s… · %2$s</string>
+    <string-array name="text_encodings" translatable="false">
+        <item>UTF-8</item>
+        <item>UTF-16 LE</item>
+        <item>UTF-16 BE</item>
+        <item>Windows-1252</item>
+    </string-array>
+    <string name="text_not_text">This file isn\'t text. Open it with another app.</string>
+    <string name="text_cant_open">Can\'t open this file. It may have been moved or deleted.</string>
+    <string name="text_copy">Copy</string>
+    <string name="text_copied">Copied</string>
+    <string name="text_wrap">Wrap lines</string>
+    <string name="media_speed">Speed %1$s</string>
+    <string name="media_open_player">Open player</string>
+    <string name="text_empty">This file is empty</string>
+    <string name="next_track">Next track</string>
+    <string name="previous_track">Previous track</string>
+    <string name="media_back_ten">Back 10 seconds</string>
+    <string name="media_on_ten">On 10 seconds</string>
+    <string name="media_shuffle">Shuffle</string>
+    <string name="media_repeat">Repeat</string>
+</resources>

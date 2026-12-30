@@ -1,0 +1,196 @@
+package app.blitzfiles.home
+
+import app.blitzfiles.design.Frame
+import app.blitzfiles.design.Space
+import kotlin.math.ceil
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Home's plan and the other layout numbers, on every size of window the app supports. */
+class LayoutTest {
+    /** Windows in dp: phones upright, a cover screen, an unfolded one, a small tablet. */
+    private val upright = listOf(320 to 568, 360 to 640, 360 to 780, 393 to 851, 412 to 915,
+        430 to 932, 344 to 882, 673 to 841, 800 to 1280)
+
+    /** Those, the phones on their side, and each at half height for split screen. */
+    private val windows = (upright + upright.take(6).map { it.second to it.first })
+        .flatMap { listOf(it, it.first to it.second / 2) }
+
+    private val scales = listOf(1f, 1.3f, 2f)
+
+    /** Views as tall as their text would make them. */
+    private class Fake(val density: Float, val scale: Float) : HomeMeasure {
+        private fun dp(value: Int) = (value * density + 0.5f).toInt()
+        private fun sp(value: Float) = ceil(value * scale * density).toInt()
+        override fun name(width: Int) = sp(13f)
+        override fun bar(width: Int, folded: Boolean) =
+            if (folded) sp(20f) + dp(16) else maxOf(dp(52), sp(32f) + dp(8))
+        override fun recentHead() = Heading(sp(11f), dp(18), dp(19))
+        override fun cardText() = dp(4) + sp(16f) + sp(14f)
+        override fun typesHead() = Heading(sp(14f))
+        override fun type(width: Int, least: Int) = maxOf(least, dp(32) + sp(16f) + sp(14f))
+        override fun place(width: Int, least: Int) = maxOf(least, sp(20f) + dp(16))
+    }
+
+    private fun each(check: (Int, Int, Float, Float, Boolean) -> Unit) {
+        for ((width, height) in windows) for (scale in scales) for (density in listOf(1f, 2.625f)) {
+            for (recent in listOf(true, false)) check(width, height, scale, density, recent)
+        }
+    }
+
+    private fun plan(width: Int, height: Int, scale: Float, density: Float, recent: Boolean): HomePlan {
+        // The system's bars and the search field take the rest.
+        val viewport = ((height - 144) * density).toInt()
+        return homePlan((width * density).toInt(), maxOf(0, viewport), density, scale >= 1.5f,
+            recent, Fake(density, scale))
+    }
+
+    @Test
+    fun nothingOnHomeOverlapsOrLeavesIt() = each { width, height, scale, density, recent ->
+        val plan = plan(width, height, scale, density, recent)
+        val wide = (width * density).toInt()
+        val at = "${width}x$height at $scale, density $density, recent $recent"
+        for (box in plan.boxes) {
+            assertTrue("$at: $box outside", box.left >= 0 && box.right <= wide &&
+                box.top >= 0 && box.bottom <= plan.bottom)
+            assertTrue("$at: $box empty", box.width > 0 && box.height > 0)
+        }
+        val boxes = plan.boxes
+        for (i in boxes.indices) for (j in i + 1 until boxes.size) {
+            val a = boxes[i]
+            val b = boxes[j]
+            assertTrue("$at: $a over $b", a.right <= b.left || b.right <= a.left ||
+                a.bottom <= b.top || b.bottom <= a.top)
+        }
+    }
+
+    @Test
+    fun whatIsPressedOnHomeIsBigEnough() = each { width, height, scale, density, recent ->
+        val plan = plan(width, height, scale, density, recent)
+        val least = (Space.TOUCH * density).toInt()
+        val pressed = plan.types + plan.storage + plan.bin + listOfNotNull(plan.seeAll)
+        plan.seeAll?.let { assertTrue("${width}x$height: $it", it.top >= 0) }
+        for (box in pressed) {
+            assertTrue("${width}x$height at $scale: $box", box.width >= least && box.height >= least)
+        }
+    }
+
+    @Test
+    fun tilesAndPlacesKeepThePageEdges() = each { width, height, scale, density, recent ->
+        val plan = plan(width, height, scale, density, recent)
+        val edge = (Space.EDGE * density + 0.5f).toInt()
+        assertEquals(edge, plan.types.minOf { it.left })
+        assertEquals(edge, plan.storage.left)
+        // Columns are whole pixels, so the last may fall short by a few.
+        val end = (width * density).toInt() - edge
+        assertTrue(end - plan.types.maxOf { it.right } in 0..8)
+    }
+
+    @Test
+    fun eightTypesShareARowOnlyWithRoom() = each { width, height, scale, density, recent ->
+        val plan = plan(width, height, scale, density, recent)
+        val row = plan.types.count { it.top == plan.types[0].top }
+        if (row == 8) assertTrue(plan.types[0].width >= (80 * density).toInt())
+        if (width == 800 && scale < 1.5f) assertEquals(8, row)
+    }
+
+    @Test
+    fun aPhoneAtNormalTextShowsAllOfHome() {
+        for ((width, height) in upright.filter { it.second >= 780 }) {
+            val plan = plan(width, height, 1f, 1f, true)
+            assertTrue("${width}x$height: ${plan.bottom}", plan.bottom <= height - 144)
+        }
+    }
+
+    @Test
+    fun theAppsNameTakesAThinStripAndTheMapHasTheRest() {
+        val plan = plan(360, 780, 1f, 1f, true)
+        assertEquals(6, plan.title.top)
+        assertEquals(10, plan.free.top - plan.title.bottom)
+        assertTrue(plan.free.top <= 32)
+        // Room for a tall row over two thin ones of 34.
+        assertEquals(125, plan.map!!.height)
+        assertEquals(82, plan.picture)
+        // With the dock's 8, ten over the search field.
+        assertEquals(636, plan.bottom)
+        assertEquals(634, plan.bin.bottom)
+    }
+
+    /** The gaps over and under Recent and over and under File types, and over the places. */
+    private fun gaps(plan: HomePlan): List<Int?> {
+        val over = plan.map ?: plan.free
+        val recent = plan.recentHead
+        val types = plan.typesHead
+        return listOf(
+            recent?.let { it.top - over.bottom },
+            recent?.let { plan.recent!!.top - it.bottom },
+            types?.let { it.top - (plan.recent ?: over).bottom },
+            types?.let { plan.types[0].top - it.bottom },
+            plan.storage.top - plan.types.maxOf { it.bottom })
+    }
+
+    @Test
+    fun aTallPhoneSpacesHomeByWhatIsSeen() {
+        val plan = plan(360, 780, 1f, 1f, true)
+        assertEquals(listOf(22, 10, 22, 10, 12), gaps(plan))
+        assertTrue(plan.picture in 80..86)
+        assertEquals(listOf(null, null, 22, 10, 12), gaps(plan(360, 780, 1f, 1f, false)))
+    }
+
+    @Test
+    fun everyKindOfWindowKeepsTheSameGaps() {
+        // Wide, large text, and a tablet upright.
+        for ((width, height, scale) in listOf(Triple(915, 800, 1f), Triple(360, 780, 2f),
+            Triple(800, 1280, 1f))) {
+            assertEquals("${width}x$height at $scale", listOf(22, 10, 22, 10, 12),
+                gaps(plan(width, height, scale, 1f, true)))
+        }
+        // Recent beside the map.
+        val beside = plan(780, 500, 1f, 1f, true)
+        assertEquals(beside.map!!.right, beside.recent!!.left)
+        assertEquals(10, beside.recent!!.top - beside.recentHead!!.bottom)
+        assertEquals(12, gaps(beside)[4])
+    }
+
+    @Test
+    fun bothHeadingsGiveWayAlikeWhereHeightIsShort() = each { width, height, scale, density, recent ->
+        if (width >= 600 || scale >= 1.5f) return@each
+        val plan = plan(width, height, scale, density, recent)
+        val (over, under, overTypes, underTypes) = gaps(plan)
+        if (over != null && overTypes != null) {
+            assertEquals("${width}x$height", over, overTypes)
+            assertEquals("${width}x$height", under, underTypes)
+        }
+        assertTrue(plan.picture <= (88 * density + 0.5f).toInt())
+    }
+
+    @Test
+    fun aDockWithNothingInItTakesNoHeight() {
+        // Given what a plain view asks for, it took the screen's: an empty bin was blank.
+        assertEquals(0, Space.dockRow(nothing = true, asks = -2))
+        assertEquals(-2, Space.dockRow(nothing = false, asks = -2))
+    }
+
+    @Test
+    fun whatStopsGrowingStaysCentred() {
+        for ((width, _) in windows) {
+            val side = Space.side(width)
+            assertTrue(width - side * 2 <= Space.WIDEST)
+            assertEquals(width <= Space.WIDEST, side == 0)
+        }
+    }
+
+    @Test
+    fun aSheetsButtonsStayInsideTheNarrowestWindow() {
+        for ((width, _) in windows) for (count in 2..3) {
+            val room = width - Frame.SIDE * 2f
+            for (at in 0 until count) {
+                val part = (room - Frame.PART_GAP * (count - 1)) / count
+                assertTrue(part >= Space.TOUCH)
+                val shape = Frame.partShape(at, count, part, Frame.PART.toFloat(), Frame.PART_GAP.toFloat())
+                assertEquals(4, shape.size)
+            }
+        }
+    }
+}

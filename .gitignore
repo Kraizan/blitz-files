@@ -1,0 +1,62 @@
+# Build outputs
+build/
+.gradle/
+.kotlin/
+target/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Finished apps: these belong in GitHub Releases, not in the history
+*.apk
+*.aab
+*.apks
+*.idsig
+*.so
+output-metadata.json
+
+# Handed out or uploaded by hand: APKs for friends, Play Store files
+/share/
+
+# Working notes and settings for this computer
+/notes/
+/native/.cargo/
+
+# Benchmark runs: only the ones the README quotes are kept
+/compare/results/*
+!/compare/results/*-20261230-045809.*
+!/compare/results/*-20261230-053843.*
+
+# This computer only
+local.properties
+
+# Signing keys and anything secret
+*.keystore
+*.jks
+*.p12
+*.pem
+keystore.properties
+keystores/
+google-services.json
+.env
+.env.*
+
+# Profiling and crash dumps
+*.hprof
+*.perfetto-trace
+hs_err_pid*.log
+replay_pid*.log
+
+# Python
+__pycache__/
+*.pyc
+
+# Editors and OS
+.idea/
+*.iml
+.vscode/
+.claude/
+*.swp
+*~
+.DS_Store
+Thumbs.db

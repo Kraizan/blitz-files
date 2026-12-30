@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="wrap_content">
+    <LinearLayout
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:minHeight="60dp" android:gravity="center_vertical"
+        android:paddingStart="8dp" android:paddingEnd="8dp">
+        <app.blitzfiles.view.audio.CoverView android:id="@+id/player_cover"
+            android:layout_width="44dp" android:layout_height="44dp" />
+        <LinearLayout
+            android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+            android:orientation="vertical" android:paddingStart="8dp">
+            <TextView android:id="@+id/player_title"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:textSize="14sp" android:textColor="@color/ink" android:fontFamily="sans-serif-medium" android:singleLine="true" android:ellipsize="end" />
+            <TextView android:id="@+id/player_sub"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:textSize="12sp" android:textColor="@color/ink_soft" android:singleLine="true" android:ellipsize="end" />
+        </LinearLayout>
+        <ImageButton android:id="@id/exo_play_pause"
+            android:contentDescription="@string/media_play"
+            android:layout_width="48dp" android:layout_height="48dp"
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:scaleType="center" android:tint="@color/ink" />
+        <ImageButton android:id="@id/exo_next"
+            android:contentDescription="@string/next_track"
+            android:layout_width="48dp" android:layout_height="48dp"
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:scaleType="center" android:tint="@color/ink" />
+        <ImageButton android:id="@+id/player_close"
+            android:layout_width="48dp" android:layout_height="48dp"
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:scaleType="center" android:tint="@color/ink" android:src="@drawable/ic_close" android:contentDescription="@string/media_close" />
+    </LinearLayout>
+    <app.blitzfiles.view.audio.LineBar android:id="@id/exo_progress"
+        android:layout_width="match_parent" android:layout_height="2dp"
+        android:layout_gravity="bottom"
+        android:layout_marginEnd="1dp"
+        xmlns:app="http://schemas.android.com/apk/res-auto"
+        app:bar_height="2dp" app:touch_target_height="2dp" app:scrubber_enabled_size="0dp"
+        app:scrubber_disabled_size="0dp" app:scrubber_dragged_size="0dp"
+        app:played_color="@color/spark" app:unplayed_color="@color/off"
+        app:buffered_color="@color/off" />
+</FrameLayout>

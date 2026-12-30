@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- An open folder with a lightning cut out of its front. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="@color/launcher_violet"
+        android:pathData="M30.6,33.33L45.42,33.33L49.32,38.79L74.28,38.79L74.28,48.15L30.6,48.15Z" />
+    <path
+        android:fillColor="@color/launcher_yellow"
+        android:pathData="M33.72,44.25L80.52,44.25L73.5,74.67L27.48,74.67Z" />
+    <path
+        android:fillColor="@color/launcher"
+        android:pathData="M56.43,47.29L46.7,61.08L52.78,61.08L50.76,71.63L61.3,57.03L55.22,57.03L57.65,47.29Z" />
+</vector>

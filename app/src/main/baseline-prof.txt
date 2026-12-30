@@ -1,0 +1,6 @@
+# Our own code: startup, listing, search, binding and drawing.
+HSPLapp/blitzfiles/**->**(**)**
+Lapp/blitzfiles/**;
+# The list.
+HSPLandroidx/recyclerview/widget/**->**(**)**
+Landroidx/recyclerview/widget/**;

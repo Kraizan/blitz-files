@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item name="file_list" type="id" />
+    <item name="search_field" type="id" />
+    <item name="name_field" type="id" />
+    <item name="menu_button" type="id" />
+    <item name="toolbar_title" type="id" />
+    <item name="home" type="id" />
+    <item name="home_recent" type="id" />
+    <item name="home_storage" type="id" />
+    <item name="home_downloads" type="id" />
+    <item name="action_restore" type="id" />
+    <item name="action_delete_forever" type="id" />
+    <item name="action_next" type="id" />
+    <item name="action_previous" type="id" />
+    <item name="action_zoom" type="id" />
+    <item name="media_toggle" type="id" />
+    <item name="media_back" type="id" />
+    <item name="media_on" type="id" />
+</resources>

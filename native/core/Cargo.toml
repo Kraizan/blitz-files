@@ -1,0 +1,12 @@
+[package]
+name = "blitz-core"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+libc = "0.2"
+memchr = "2.7"
+
+[[bin]]
+name = "blitz_bench"
+path = "src/bin/blitz_bench.rs"

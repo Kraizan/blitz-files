@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- media3's controls in Blitz's own layout: its standard ids, our drawables, never hidden. -->
+<androidx.media3.ui.PlayerControlView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    app:controller_layout_id="@layout/player_mini_controls"
+    app:show_timeout="0"
+    app:animation_enabled="false"
+    app:play_icon="@drawable/ic_play"
+    app:pause_icon="@drawable/ic_pause"
+    app:next_icon="@drawable/ic_next"
+    app:previous_icon="@drawable/ic_previous" />
