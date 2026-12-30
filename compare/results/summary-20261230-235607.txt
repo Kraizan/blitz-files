@@ -1,0 +1,23 @@
+PRELIMINARY: these runs show the tool works; they are not the final comparison.
+
+coldStart              blitz    runs=10 failures=0 clock=accessibility
+    ms             median 207.55, min 187.5, max 1275.2
+    total_time_ms  median 125.5, min 118, max 179
+    gap_ms         median 12.15, min 3.7, max 19.7
+    check_ms       median 0, min 0, max 0.7
+coldStart              google   runs=10 failures=0 clock=accessibility
+    ms             median 335.6, min 288.7, max 366.9
+    total_time_ms  median 231.5, min 193, max 251
+    gap_ms         median 21.4, min 8.5, max 42.9
+    check_ms       median 0, min 0, max 0
+coldStart              samsung  runs=10 failures=0 clock=accessibility
+    ms             median 264.45, min 242.8, max 318.4
+    total_time_ms  median 158.5, min 145, max 206
+    gap_ms         median 34.7, min 22.8, max 44.2
+    check_ms       median 0, min 0, max 0
+
+accessibility clock: measurement error (gap_ms) over 30 timings: median 21.4, min 3.7, max 44.2
+Battery 28.9 to 31.7 C
+Versions: blitz 0.2.2, samsung 15.6.03.3, google 1.13615.1043354034.0-release
+Battery before the run: 28.9 C, then 28.9 C after waiting 0 s (target 36.5 C reached)
+Battery at the end: 31.7 C. coldStart 10 round(s) took 59 s.

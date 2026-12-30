@@ -19,7 +19,7 @@ tracking, no internet access, and only 1.7 MB.
 
 | | Blitz Files | Samsung My Files | Files by Google |
 |---|--:|--:|--:|
-| Start the app | **261 ms** | 318 ms | 420 ms |
+| Start the app | **208 ms** | 264 ms | 336 ms |
 | Open a folder with 10,000 files | **39 ms** | 175 ms | 760 ms |
 | Open it again | **37 ms** | 170 ms | 150 ms |
 | Open a small folder | **39 ms** | 143 ms | 179 ms |
@@ -30,7 +30,7 @@ tracking, no internet access, and only 1.7 MB.
 | Find a file by its name | **21 ms** | 232 ms | 44 ms |
 | Find a folder by its name | **17 ms** | 212 ms | 51 ms |
 
-Medians of 5 runs on a Samsung Galaxy S24, with the same files and the same input for each app. In 3 of the
+Medians of 5 runs (10 for app start) on a Samsung Galaxy S24, with the same files and the same input for each app. In 3 of the
 5 file searches, My Files listed other results first and the right file was out of view; its time is from
 the other 2.
 

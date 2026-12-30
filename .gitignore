@@ -27,6 +27,7 @@ output-metadata.json
 !/compare/results/*-20261230-045809.*
 !/compare/results/*-20261230-053843.*
 !/compare/results/*-20261230-234304.*
+!/compare/results/*-20261230-235607.*
 
 # This computer only
 local.properties
