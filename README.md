@@ -34,10 +34,6 @@ Medians of 5 runs on a Samsung Galaxy S24, with the same files and the same inpu
 5 file searches, My Files listed other results first and the right file was out of view; its time is from
 the other 2.
 
-- **Search** was timed with version 0.2.2 from screen recordings at 120 Hz, accurate to about 8 ms.
-- **Everything else** was timed with an early version at 60 Hz, from the moment the finger lifts, accurate to
-  about 40 ms.
-
 [Method and raw data](compare/README.md)
 
 ## Why it's faster

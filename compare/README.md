@@ -124,6 +124,9 @@ accessibility clock and an earlier test set in `BlitzBench` (with a `.nomedia`, 
 files from the other apps) and in `BlitzSearchTest` at the top of shared storage. Their search times
 cannot be compared with new ones.
 
+The published app start, folder and scrolling times are from `*-053843`: an early build of Blitz Files,
+with the screen at 60 Hz.
+
 ## The published search run
 
 `*-20261230-234304`: 5 rounds, Blitz Files 0.2.2, screen held at 120 Hz for the run (`min_refresh_rate`;
