@@ -1,5 +1,6 @@
 package app.blitzfiles.browse
 
+import app.blitzfiles.core.Volumes
 import app.blitzfiles.core.ICON_PDF
 import android.content.Context
 import android.graphics.Path
@@ -26,6 +27,8 @@ import app.blitzfiles.design.Style
 import app.blitzfiles.design.TypeArt
 import app.blitzfiles.design.dp
 import app.blitzfiles.search.Highlight
+import app.blitzfiles.search.NativeSearch
+import app.blitzfiles.search.Origins
 import kotlin.math.ceil
 
 /** A selected or pressed row's fill, held in from the sides and from top and bottom, dp. */
@@ -221,7 +224,15 @@ class RowFactory(
         val nameLayout = same?.nameLayout?.takeIf { it.paint === paint }
             ?: if (grid) cellLayout(oneLine(name), textWidth)
             else layout(oneLine(name), paint, textWidth)
-        val ranges = if (fullPath) Highlight.ranges(name, listing.words) else Highlight.NONE
+        // What the exact search didn't find may match with typos, which the engine marks.
+        var ranges = if (!fullPath) Highlight.NONE
+            else if (listing.isExtra(i)) NativeSearch.ranges(name.toByteArray(),
+                listing.words.joinToString(" ").toByteArray())
+            else Highlight.ranges(name, listing.words)
+        // A similar name's letters don't line up with what was typed: the whole word is marked.
+        if (listing.similarFrom >= 0 && i >= listing.similarFrom) {
+            ranges = Highlight.wholeWords(name, ranges)
+        }
         val mark = if (same != null && nameLayout === same.nameLayout &&
             ranges.contentEquals(same.ranges)) same.mark
             else mark(nameLayout, name, ranges, grid)
@@ -230,9 +241,10 @@ class RowFactory(
         from = Perf.now()
         val sorted = listing.sizes?.get(i)
         val unchanged = same != null && same.size == size && same.modified == modified &&
-            same.listing.sizes?.get(same.position) == sorted
+            same.listing.sizes?.get(same.position) == sorted &&
+            !listing.isExtra(i) && !same.listing.isExtra(same.position)
         val detail = if (unchanged) same!!.detail
-            else if (listing.isResults) found(listing, i, icon, size, modified, textWidth)
+            else if (listing.isResults) found(listing, i, name, icon, size, modified, textWidth)
             else if (listing.category?.recent == true) recentDetail(listing, i, icon, size, modified)
             else if (sorted != null) context.getString(R.string.size_in_folder,
                 android.text.format.Formatter.formatShortFileSize(context, sorted),
@@ -390,6 +402,9 @@ class RowFactory(
         val start = list.start(i)
         var slash = list.end(i) - 1
         while (slash > start && list.bytes[slash] != SLASH) slash--
+        if (Volumes.list.isNotEmpty()) {
+            Volumes.shortFolder(String(list.bytes, start, slash - start, Charsets.UTF_8))?.let { return it }
+        }
         val from = start + root.size + 1
         return if (slash <= from) internalStorage
         else String(list.bytes, from, slash - from, Charsets.UTF_8)
@@ -405,9 +420,13 @@ class RowFactory(
 
     /** A search result's folder, then size and date. Only the folder is shortened to fit. */
     private fun found(
-        listing: Listing, i: Int, icon: Int, size: Long, modified: Long, width: Int,
+        listing: Listing, i: Int, name: String, icon: Int, size: Long, modified: Long, width: Int,
     ): String {
-        val folder = oneLine(parentOf(listing, i))
+        // Where it was downloaded from takes the folder's place, if that is why it is here.
+        val from = if (!listing.isExtra(i)) null else Origins.from(
+            String(listing.path(i), Charsets.UTF_8), name, listing.words.joinToString(" "))
+        val folder = from?.let { context.getString(R.string.from_origin, oneLine(it)) }
+            ?: oneLine(parentOf(listing, i))
         val known = sizeAndDate(icon, size, modified)
         if (known.isEmpty()) return folder
         val rest = " · $known"
@@ -419,13 +438,15 @@ class RowFactory(
 
 }
 
+/** Whether a file called [name] is shown by a picture of it: photos, videos and PDFs. */
+fun hasPreview(name: String) = iconFor(name).let { it == ICON_IMAGE || it == ICON_VIDEO || it == ICON_PDF }
+
 /** The path of entry [i] if it is a picture or video, which gets a thumbnail. */
 fun thumbPath(listing: Listing, i: Int): String? {
-    if (listing.list.type(i) == PackedList.DIRECTORY) return null
+    if (listing.list.type(i) == PackedList.DIRECTORY || listing.archive != null) return null
     val bytes = listing.path(i)
     val path = String(bytes, Charsets.UTF_8)
-    val icon = iconFor(path.substringAfterLast('/'))
-    if (icon != ICON_IMAGE && icon != ICON_VIDEO && icon != ICON_PDF) return null
+    if (!hasPreview(path.substringAfterLast('/'))) return null
     // File takes a String, so a name that isn't valid UTF-8 keeps its icon.
     return path.takeIf { it.toByteArray(Charsets.UTF_8).contentEquals(bytes) }
 }

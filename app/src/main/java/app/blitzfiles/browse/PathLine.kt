@@ -1,5 +1,6 @@
 package app.blitzfiles.browse
 
+import app.blitzfiles.core.Volumes
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
@@ -31,6 +32,7 @@ class PathLine(context: Context, private val onPart: (dir: ByteArray, current: B
         setPadding(context.dp(Space.SMALL), 0, context.dp(Space.SMALL), 0)
     }
     private var shown: ByteArray? = null
+    private var shownFirst = ""
     private var toEnd = false
 
     init {
@@ -56,8 +58,11 @@ class PathLine(context: Context, private val onPart: (dir: ByteArray, current: B
     }
 
     fun show(root: ByteArray, dir: ByteArray) {
-        if (dir.contentEquals(shown)) return
+        // A volume's name may arrive after its folder does.
+        val first = Volumes.at(root)?.label ?: context.getString(R.string.internal_storage)
+        if (dir.contentEquals(shown) && first == shownFirst) return
         shown = dir
+        shownFirst = first
         // Where each part of the path ends.
         val ends = ArrayList<Int>()
         ends.add(minOf(root.size, dir.size))
@@ -69,7 +74,7 @@ class PathLine(context: Context, private val onPart: (dir: ByteArray, current: B
             val part = dir.copyOf(end)
             val current = i == ends.lastIndex
             part(i * 2).apply {
-                text = if (i == 0) context.getString(R.string.internal_storage)
+                text = if (i == 0) first
                     else String(dir, start, end - start, Charsets.UTF_8)
                 setTextColor(context.getColor(if (current) R.color.strong else R.color.ink_soft))
                 typeface = if (current) Style.BOLD else Style.MEDIUM

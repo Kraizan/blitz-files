@@ -1,5 +1,9 @@
 //! Whole-storage name index: parallel walk, cache file, and search.
 
+mod similar;
+
+pub use similar::{explains, ranges, ExtraSource, Extras, Similar};
+
 use crate::list::{scan_dir, Entries, SCAN_BUFFER};
 use crate::packed::{self, EntryType, Reader};
 use crate::sort::fold_into;
@@ -8,7 +12,7 @@ use std::collections::{BinaryHeap, HashMap};
 use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Condvar, Mutex};
+use std::sync::{Condvar, Mutex, OnceLock};
 
 const MAGIC: &[u8; 8] = b"BLITZIX3";
 /// Parent of the entries directly under the root.
@@ -31,6 +35,8 @@ pub struct Index {
     folded_off: Vec<u32>,
     parent: Vec<u32>,
     kind: Vec<u8>,
+    /// For searches with typos. Not saved.
+    loose: OnceLock<similar::Loose>,
 }
 
 /// One folder's contents as read by a walker thread.
@@ -197,6 +203,16 @@ impl Index {
     pub fn search_filtered(
         &self, query: &[u8], limit: usize, filter: &Filter, cancel: &AtomicBool,
     ) -> Vec<u8> {
+        let allow = self.allow(filter);
+        if query.iter().any(|&b| !b.is_ascii_whitespace() && b != SEP) {
+            return self.run(query, limit, cancel, allow);
+        }
+        let newest = filter.dated.unwrap_or_default().iter().copied();
+        self.pack_ids(newest.filter(|&id| (id as usize) < self.len() && allow(id as usize)).take(limit))
+    }
+
+    /// Whether entry `i` passes `filter`.
+    fn allow<'a>(&'a self, filter: &'a Filter) -> impl Fn(usize) -> bool + Sync + 'a {
         let within = (!filter.sources.is_empty()).then(|| self.within(filter.sources));
         let timed = filter.dated.map(|ids| {
             let mut timed = vec![false; self.len()];
@@ -207,7 +223,7 @@ impl Index {
             }
             timed
         });
-        let allow = |i: usize| {
+        move |i| {
             within.as_ref().is_none_or(|w| w[i])
                 && timed.as_ref().is_none_or(|t| t[i])
                 && (filter.types == 0 || {
@@ -218,12 +234,7 @@ impl Index {
                     };
                     filter.types & kind != 0
                 })
-        };
-        if query.iter().any(|&b| !b.is_ascii_whitespace() && b != SEP) {
-            return self.run(query, limit, cancel, allow);
         }
-        let newest = filter.dated.unwrap_or_default().iter().copied();
-        self.pack_ids(newest.filter(|&id| (id as usize) < self.len() && allow(id as usize)).take(limit))
     }
 
     /// Whether each entry is somewhere inside one of `folders`.
@@ -244,10 +255,15 @@ impl Index {
     /// The entries at the full paths in a packed list, in its order. Paths the index lacks are
     /// left out. Each folder's children are read once, however many of them are asked for.
     pub fn locate(&self, paths: &[u8]) -> Vec<u32> {
+        self.locate_each(paths).into_iter().flatten().collect()
+    }
+
+    /// [`Index::locate`] with a place for every path, so that what goes with them stays with them.
+    fn locate_each(&self, paths: &[u8]) -> Vec<Option<u32>> {
         let Some(paths) = Reader::new(paths) else { return Vec::new() };
         let mut folders: HashMap<&[u8], Option<HashMap<&[u8], u32>>> = HashMap::new();
         (0..paths.count())
-            .filter_map(|i| {
+            .map(|i| {
                 let path = paths.name(i)?;
                 let slash = path.iter().rposition(|&b| b == b'/')?;
                 let (dir, name) = (&path[..slash], &path[slash + 1..]);
@@ -678,6 +694,7 @@ fn parse(data: &[u8]) -> Option<Index> {
         kind: take(&mut data, count)?.to_vec(),
         names: take(&mut data, names_len as usize)?.to_vec(),
         folded: take(&mut data, folded_len as usize)?.to_vec(),
+        loose: OnceLock::new(),
     };
     let ascending = |o: &[u32], last: u32, gap: u32| {
         o[0] == 0 && o[count] == last && o.windows(2).all(|w| w[1] >= w[0] && w[1] - w[0] >= gap)

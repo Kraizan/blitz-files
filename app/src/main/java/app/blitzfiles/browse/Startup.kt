@@ -1,5 +1,6 @@
 package app.blitzfiles.browse
 
+import app.blitzfiles.core.Volumes
 import android.app.Activity
 import android.os.Looper
 import android.os.Process
@@ -14,6 +15,7 @@ import app.blitzfiles.design.Fonts
 import app.blitzfiles.home.HomeScreen
 import app.blitzfiles.home.MapModel
 import app.blitzfiles.ops.Actions
+import app.blitzfiles.search.Origins
 import app.blitzfiles.search.Search
 
 private const val PROFILE_DELAY_MS = 5_000L
@@ -86,6 +88,8 @@ class Startup(
             indexRequested = true
             actions.results.started()
             SearchIndex.update(activity.indexFile(), root)
+            Origins.refresh(activity)
+            Volumes.start(activity)
             installProfile()
             prepareSearch()
         }

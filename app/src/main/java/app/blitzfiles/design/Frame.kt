@@ -50,6 +50,22 @@ object Frame {
 
     const val MESSAGE = 56
 
+    /** How far a floating bar's left slant reaches in at depth [y] of its [height]. */
+    fun leftIn(y: Float, height: Float) = (height - y) * Style.TAN
+
+    /** The same for its right slant, which is parallel to the left. */
+    fun rightIn(y: Float) = y * Style.TAN
+
+    /**
+     * The end margin of a floating bar's buttons, [buttons] high together, so that the fill of
+     * the lowest, [last] high and [inset] down in its box, keeps [gap] from the right slant.
+     * The buttons are centred in the [bar], or stand at its foot when [under] the words.
+     */
+    fun buttonEnd(bar: Int, buttons: Int, last: Int, under: Boolean, inset: Int, gap: Int): Int {
+        val top = if (under) bar - buttons else (bar - buttons) / 2
+        return rightIn((top + buttons - last + inset).toFloat()).toInt() + gap
+    }
+
     /**
      * Part [at] of [count] equal parts standing side by side, each [width] by [height] pixels in a
      * view of its own: where its top and bottom edges start and end, as {top left, top right,

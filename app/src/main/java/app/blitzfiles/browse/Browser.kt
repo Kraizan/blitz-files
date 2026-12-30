@@ -1,11 +1,13 @@
 package app.blitzfiles.browse
 
+import app.blitzfiles.core.Volumes
 import android.app.Activity
 import android.os.CancellationSignal
 import android.os.Parcelable
 import androidx.recyclerview.widget.RecyclerView
 import app.blitzfiles.NativeCore
 import app.blitzfiles.R
+import app.blitzfiles.archive.archiveError
 import app.blitzfiles.core.Bin
 import app.blitzfiles.core.FrameInterval
 import app.blitzfiles.core.Listing
@@ -98,6 +100,7 @@ class Browser(
     }
 
     fun openFolder(dir: ByteArray) {
+        actions.bin.leave()
         actions.selection.clearSelection()
         val tapped = Perf.now()
         val ready = lister.take(dir)
@@ -112,6 +115,7 @@ class Browser(
      */
     fun selectRecent(path: ByteArray) {
         if (actions.selection.picking) return views.say(R.string.choose_folder)
+        actions.bin.leave()
         val from = lister.navigation
         Work.stat.execute {
             val values = LongArray(2)
@@ -176,7 +180,7 @@ class Browser(
         if (listing.list.error != 0) {
             // A search from home has results on screen and nothing behind them.
             if (opening != null && previous == null) showHome()
-            cannotOpen(dir, previous)
+            cannotOpen(dir, previous, listing.list.error)
             return
         }
         val at = select?.let(listing::indexOf) ?: -1
@@ -243,10 +247,11 @@ class Browser(
      * A tap returns to [back], or stays at home. Otherwise, such as when going back, go up
      * instead: whatever was below a missing folder went with it.
      */
-    private fun cannotOpen(dir: ByteArray, back: Listing?) {
+    private fun cannotOpen(dir: ByteArray, back: Listing?, error: Int = 0) {
         val message = if (Category.at(dir) != null) R.string.cannot_load_category
             else R.string.cannot_open_folder
-        views.notes.say(activity.getString(message))
+        val zip = archiveError(error)?.let { activity.getString(it) }
+        views.notes.say(zip?.replaceFirstChar { it.uppercase() } ?: activity.getString(message))
         val previous = back?.place
         if (previous != null) {
             folder = back
@@ -269,9 +274,10 @@ class Browser(
     }
 
     private fun parentOf(dir: ByteArray): ByteArray {
-        if (Category.at(dir) != null || dir.contentEquals(root)) return HOME
+        val top = Volumes.of(dir)?.root ?: root
+        if (Category.at(dir) != null || dir.contentEquals(top)) return HOME
         val slash = dir.lastIndexOf('/'.code.toByte())
-        return if (slash > root.size) dir.copyOf(slash) else root
+        return if (slash > top.size) dir.copyOf(slash) else top
     }
 
     private fun showFirst(listing: Listing) {
@@ -291,6 +297,8 @@ class Browser(
         topBar.update()
         if (search.wantsResults) return
         pane.display(listing)
+        // Home was still up when the header was updated: they are here for the list's first frame.
+        topBar.showRecentChips()
         val saved = scrolls[key(listing.place ?: root)]
         if (saved != null) views.layout.onRestoreInstanceState(saved.state)
         else views.layout.scrollToPositionWithOffset(0, 0)
@@ -304,7 +312,7 @@ class Browser(
      */
     fun check(shown: Listing, id: Int) {
         val dir = shown.dir ?: return
-        if (id != lister.navigation) return
+        if (id != lister.navigation || shown.archive != null) return
         val start = Perf.now()
         val found = Bin.listDir(root, dir, shown.flags)
         val changed = !found.bytes.contentEquals(shown.raw.bytes)
@@ -397,7 +405,8 @@ class Browser(
             if (id != lister.navigation) return@execute
             val start = Perf.now()
             val order = Prefs.order(activity, dir)
-            val next = Sorting.arrange(dir, shown.raw, order, useKept = true) { id != lister.navigation }
+            val next = shown.archive?.listing(dir, order)
+                ?: Sorting.arrange(dir, shown.raw, order, useKept = true) { id != lister.navigation }
                 ?: return@execute
             val nativeMs = Perf.ms(start)
             next.flags = shown.flags
@@ -423,7 +432,7 @@ class Browser(
     fun setGrid(grid: Boolean) {
         val shown = folder ?: return
         val place = shown.place ?: return
-        if (!place.contentEquals(target) || shown.grid == grid) return
+        if (!place.contentEquals(target) || shown.grid == grid || shown.archive != null) return
         Prefs.setGrid(activity, place, grid)
         val first = maxOf(0, views.layout.findFirstVisibleItemPosition())
         val width = pane.width()
@@ -475,6 +484,7 @@ class Browser(
     /** A part of the path was tapped. */
     fun openPathPart(dir: ByteArray, current: Boolean) {
         if (actions.selection.selecting) return
+        actions.bin.leave()
         if (search.searching) search.close(restoreFolder = false)
         else if (current) return views.list.scrollToPosition(0)
         navigate(dir, Perf.now(), restore = true)
@@ -522,7 +532,7 @@ class Browser(
         val shown = folder ?: return null
         val dir = shown.dir ?: return null
         val there = !search.searching && dir.contentEquals(target) && pane.adapter.listing === shown
-        return dir.takeIf { there }
+        return dir.takeIf { there && shown.archive == null }
     }
 
     /** Takes paths that are gone off a category or search results, or lists the folder again. */

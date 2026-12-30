@@ -11,6 +11,7 @@ import app.blitzfiles.ops.Actions
 import app.blitzfiles.ops.FileActions
 import app.blitzfiles.preview.RowLoading
 import app.blitzfiles.search.Search
+import app.blitzfiles.search.SimilarHeading
 
 /** The list on screen: its adapter and fast scroller, and the rows made for it off this thread. */
 class ListPane(
@@ -49,6 +50,7 @@ class ListPane(
             activity, views.list, RowFactory(activity, root, art),
             onOpen = { listing, i ->
                 if (listing.list.type(i) == PackedList.DIRECTORY) browser.openFolder(listing.path(i))
+                else if (listing.archive != null) actions.archive.open(listing, i)
                 else if (!opener.openEntry(listing, i)) files.open(listing.path(i))
             },
             selection = actions.selection,
@@ -57,6 +59,7 @@ class ListPane(
         )
         views.list.adapter = made
         views.list.addItemDecoration(DayHeaders(activity) { made.listing })
+        views.list.addItemDecoration(SimilarHeading(activity) { made.listing })
         follow(made)
         actions.selection.listCreated(views.list)
         // A taller list, such as after the keyboard closes, reveals rows without scrolling.
@@ -114,7 +117,7 @@ class ListPane(
         loading.restart()
         adapter.show(listing)
         views.showList()
-        listing.dir?.let { loading.addUp(listing, it) }
+        listing.dir?.takeIf { listing.archive == null }?.let { loading.addUp(listing, it) }
         if (topBar.showingResults() && !actions.selection.selecting) topBar.showResultsHeader()
         fast?.reset()
     }

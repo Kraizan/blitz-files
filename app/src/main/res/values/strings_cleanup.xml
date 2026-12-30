@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="free_up_space">Free up space</string>
+    <string name="duplicates">Duplicates</string>
+    <string name="large_files">Large files</string>
+    <string name="large_files_line">100 MB and more</string>
+    <string name="old_downloads">Old downloads</string>
+    <string name="old_downloads_line">Over 90 days old</string>
+    <string name="cleanup_total">%1$s could be freed</string>
+    <string name="cleanup_looking">Looking through your files\u2026</string>
+    <string name="cleanup_looking_duplicates">Looking for duplicates\u2026</string>
+    <string name="cleanup_note">Deleting moves files to the recycle bin. Space is freed when they are deleted from there.</string>
+    <string name="cleanup_row">%1$s, %2$s, %3$s</string>
+    <string name="nothing_to_free">Nothing to free up</string>
+    <string name="nothing_to_free_line">No duplicates, large files or old downloads found.</string>
+    <string name="no_cleanup_files">Nothing left here</string>
+    <string name="no_cleanup_files_line">Files found by Free up space show up here.</string>
+    <string name="select_but_newest">Select all but the newest</string>
+    <!-- The button beside it says that the space is not free yet. -->
+    <string name="not_freed_yet">%1$s</string>
+    <string name="free_now">Free %1$s now</string>
+    <string name="free_now_title">Free %1$s now?</string>
+    <plurals name="copies_each">
+        <item quantity="one">%1$d copy \u00b7 %2$s each</item>
+        <item quantity="other">%1$d copies \u00b7 %2$s each</item>
+    </plurals>
+    <plurals name="free_now_message">
+        <item quantity="one">%1$d file will be deleted forever from the recycle bin. This can\'t be undone.</item>
+        <item quantity="other">%1$d files will be deleted forever from the recycle bin. This can\'t be undone.</item>
+    </plurals>
+</resources>

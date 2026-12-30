@@ -36,6 +36,29 @@ object Highlight {
         return out.toString()
     }
 
+    private fun inWord(c: Char) = c.isLetterOrDigit() || Character.getType(c).let {
+        it == Character.NON_SPACING_MARK.toInt() || it == Character.COMBINING_SPACING_MARK.toInt()
+    }
+
+    /** [ranges], each widened to the whole of the words it touches: for a similar name. */
+    fun wholeWords(name: String, ranges: IntArray): IntArray {
+        val out = IntArray(ranges.size)
+        var size = 0
+        for (i in ranges.indices step 2) {
+            var start = ranges[i]
+            var end = ranges[i + 1]
+            while (start > 0 && inWord(name[start - 1]) && inWord(name[start])) start--
+            while (end < name.length && inWord(name[end]) && inWord(name[end - 1])) end++
+            if (size > 0 && start <= out[size - 1]) {
+                out[size - 1] = maxOf(out[size - 1], end)
+            } else {
+                out[size++] = start
+                out[size++] = end
+            }
+        }
+        return out.copyOf(size)
+    }
+
     /** (start, end) pairs in [name], sorted and not overlapping: one match for each word. */
     fun ranges(name: String, words: List<String>): IntArray {
         if (words.isEmpty()) return NONE

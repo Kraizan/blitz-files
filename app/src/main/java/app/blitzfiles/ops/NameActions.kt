@@ -1,5 +1,6 @@
 package app.blitzfiles.ops
 
+import app.blitzfiles.core.Volumes
 import android.app.Activity
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.LayerDrawable
@@ -47,6 +48,10 @@ private const val NAME_BYTES = 255
 
 private val NAME_FORBIDDEN = charArrayOf('/', '\u0000')
 
+/** Whether FAT and exFAT keep [name] as it is; the engine holds the same rule. */
+internal fun fitsDrive(name: String) =
+    name.none { it < ' ' || it in "\"*:<>?\\|" } && !name.endsWith('.') && !name.endsWith(' ')
+
 /** Rename and New folder, with the name field that takes the dock's place for them. */
 class NameActions(
     private val activity: Activity,
@@ -64,6 +69,8 @@ class NameActions(
         /** The name the field starts with. */
         val initial: String,
         val problem: (String) -> String?, val done: (String) -> Unit,
+        /** Said while the field is as it started. */
+        val note: String? = null,
     )
 
     private var asked: Naming? = null
@@ -77,13 +84,16 @@ class NameActions(
     }
 
     /** Explains what is wrong with [name], or null. [taken] holds the folder's names, lowercased. */
-    private fun nameProblem(name: String, taken: Set<String>, current: String?): String? {
+    private fun nameProblem(
+        name: String, taken: Set<String>, current: String?, at: ByteArray,
+    ): String? {
         val wrong = when {
             name.isEmpty() -> R.string.name_empty
             name == "." || name == ".." -> R.string.name_dots
             name.indexOfAny(NAME_FORBIDDEN) >= 0 -> R.string.name_slash
             name.toByteArray().size > NAME_BYTES -> R.string.name_long
             name == current -> R.string.name_same
+            Volumes.of(at) != null && !fitsDrive(name) -> R.string.name_drive
             // A change of letter case alone is not a clash.
             name.lowercase() in taken && name.lowercase() != current?.lowercase() ->
                 R.string.name_taken
@@ -118,7 +128,7 @@ class NameActions(
         }
         renaming = true
         val recheck = askName(R.string.rename, name, if (hasExtension) dot else name.length,
-            R.string.rename, { nameProblem(it, taken, name) }) { next ->
+            R.string.rename, { nameProblem(it, taken, name, path) }) { next ->
             val old = if (item.folder) "" else extensionOf(name)
             val new = if (item.folder) "" else extensionOf(next)
             if (old == new) start(next) else dialogs.ask(
@@ -136,11 +146,29 @@ class NameActions(
         val taken = HashSet<String>()
         renaming = false
         val recheck = askName(R.string.new_folder, "", 0, R.string.create,
-            { nameProblem(it, taken, null) }) { name ->
+            { nameProblem(it, taken, null, dest) }) { name ->
             actions.results.run(Plan(OpKind.NEW_FOLDER, listOf(dest), listOf(name.toByteArray()), listOf(true),
                 dest = dest, name = name.toByteArray()))
         }
         namesIn(dest, taken, recheck)
+    }
+
+    /** Asks for the name of a new file in [dir]. */
+    fun newFile(title: Int, initial: String, selectTo: Int, confirm: Int, dir: ByteArray, done: (String) -> Unit) {
+        val taken = HashSet<String>()
+        renaming = false
+        val recheck = askName(title, initial, selectTo, confirm, { nameProblem(it, taken, null, dir) }, done = done)
+        namesIn(dir, taken, recheck)
+    }
+
+    /** Asks for a password, which is kept nowhere. */
+    fun password(wrong: Boolean = false, done: (ByteArray) -> Unit) {
+        renaming = false
+        askName(R.string.zip_password, "", 0, R.string.zip_unlock,
+            { if (it.isEmpty()) activity.getString(R.string.zip_needs_password) else null },
+            secret = true,
+            note = if (wrong) activity.getString(R.string.zip_password_again) else null,
+        ) { done(it.toByteArray()) }
     }
 
     // The name field, in the dock
@@ -224,13 +252,18 @@ class NameActions(
      */
     private fun askName(
         title: Int, initial: String, selectTo: Int, confirm: Int,
-        problem: (String) -> String?, done: (String) -> Unit,
+        problem: (String) -> String?, secret: Boolean = false, note: String? = null,
+        done: (String) -> Unit,
     ): () -> Unit {
         val bar = bar()
-        val next = Naming(initial, problem, done)
+        val next = Naming(initial, problem, done, note)
         asked = next
         bar.accessibilityPaneTitle = activity.getString(title)
         nameField.hint = activity.getString(title)
+        nameField.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or
+            if (secret) InputType.TYPE_TEXT_VARIATION_PASSWORD
+            else InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+        nameField.typeface = Style.REGULAR
         nameButton.setText(confirm)
         nameField.setText(initial)
         actions.renderDock()
@@ -250,7 +283,7 @@ class NameActions(
         val typed = nameField.text.toString()
         val wrong = asked?.problem?.invoke(typed)
         // Nothing is said until the name changes; the button is simply off.
-        val said = wrong.takeIf { typed != asked?.initial }
+        val said = if (typed == asked?.initial) asked?.note else wrong
         if (nameReason.text.toString() != (said ?: "")) nameReason.text = said ?: ""
         nameReason.visibility = if (said == null) View.GONE else View.VISIBLE
         val usable = asked != null && wrong == null

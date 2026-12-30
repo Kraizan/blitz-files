@@ -1,4 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <external-path name="storage" path="." />
+    <!-- SD cards and USB drives, at /storage/<id>. -->
+    <root-path name="volumes" path="storage" />
+    <!-- Copies of files opened from inside ZIP files. -->
+    <cache-path name="zip" path="zip/" />
 </paths>

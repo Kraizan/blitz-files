@@ -32,7 +32,7 @@ class ViewerBars(
     val themed: Boolean,
     onWrap: (Boolean) -> Unit,
     onClose: () -> Unit, onShare: () -> Unit, onDelete: () -> Unit, onDetails: () -> Unit,
-    onOpenWith: () -> Unit,
+    onOpenWith: () -> Unit, onExtract: () -> Unit,
 ) {
     private val ink = if (themed) R.color.ink else R.color.viewer_ink
     private val ground = if (themed) R.color.background else R.color.viewer_bar
@@ -89,9 +89,29 @@ class ViewerBars(
                     action).apply { foreground = pressed() })
             add(R.drawable.ic_share, R.string.share, onShare)
             add(R.drawable.ic_delete, R.string.delete, onDelete)
+            deleteButton = getChildAt(childCount - 1)
+            actionRow = this
             add(R.drawable.ic_info, R.string.details, onDetails)
             add(R.drawable.ic_more, R.string.open_with, onOpenWith)
         })
+    }
+
+    private lateinit var actionRow: ActionRow
+    private lateinit var deleteButton: View
+    private val extractButton = ActionButton(activity, R.drawable.ic_copy,
+        activity.getString(R.string.zip_extract), ink, onExtract).apply { foreground = pressed() }
+
+    /**
+     * For a copy of a file inside a ZIP: Delete would only drop the copy, so it goes, and
+     * Extract takes its place if the file it was made of is known.
+     */
+    fun inArchive(copy: Boolean, known: Boolean) {
+        val next = if (!copy) deleteButton else extractButton.takeIf { known }
+        val now = listOf(deleteButton, extractButton).firstOrNull { it.parent === actionRow }
+        if (next === now) return
+        now?.let(actionRow::removeView)
+        // After Share.
+        next?.let { actionRow.addView(it, 1) }
     }
 
     fun extra(view: View?) {

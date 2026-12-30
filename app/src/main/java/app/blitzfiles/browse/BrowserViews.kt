@@ -1,5 +1,6 @@
 package app.blitzfiles.browse
 
+import app.blitzfiles.core.Volumes
 import android.app.Activity
 import android.content.Context
 import android.graphics.Canvas
@@ -203,8 +204,9 @@ class BrowserViews(
             header.path.addView(it, FrameLayout.LayoutParams(MATCH, WRAP))
         }
         // At the top of storage the path would only say the title again.
-        path.visibility = if (dir.contentEquals(root)) View.GONE else View.VISIBLE
-        path.show(root, dir)
+        val top = Volumes.of(dir)?.root ?: root
+        path.visibility = if (dir.contentEquals(top)) View.GONE else View.VISIBLE
+        path.show(top, dir)
         if (!hasFiles) {
             strip?.visibility = View.GONE
             return
@@ -509,19 +511,17 @@ class BrowserViews(
 
     private val testBanner = activity.testBanner()
 
-    /** Over the list, with the search field's left edge and width: the same measures as the dock's. */
+    /** Over the list, the same distance from both sides of the screen. */
     val notes = MessageView(activity).apply {
         onCovers = { height -> post { noted = height; cover() } }
     }
     /** The message, and under it the audio player once there is one. */
     private val messageHolder = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL
-        addView(notes, rowParams())
-    }
-
-    private fun rowParams() = LinearLayout.LayoutParams(MATCH, WRAP).apply {
-        marginStart = activity.dp(Frame.DOCK_START)
-        marginEnd = activity.dp(Frame.DOCK_END + Frame.DOCK_BUTTON + Frame.FIELD_GAP)
+        addView(notes, LinearLayout.LayoutParams(MATCH, WRAP).apply {
+            marginStart = activity.dp(Space.EDGE)
+            marginEnd = activity.dp(Space.EDGE)
+        })
     }
 
     private var noted = 0

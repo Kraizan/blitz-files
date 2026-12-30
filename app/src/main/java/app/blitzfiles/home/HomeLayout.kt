@@ -25,6 +25,9 @@ interface HomeMeasure {
     fun typesHead(): Heading
     fun type(width: Int, least: Int): Int
     fun place(width: Int, least: Int): Int
+    fun favouritesHead(): Heading = typesHead()
+    /** The height of the row of favourites. */
+    fun favourite(): Int = 0
     /** What large text adds to the map's height. */
     fun mapGrowth(): Int = 0
 }
@@ -35,12 +38,17 @@ interface HomeMeasure {
  */
 class HomePlan(
     val title: Box, val free: Box, val map: Box?, val recentHead: Box?, val recent: Box?, val typesHead: Box?,
-    val types: List<Box>, val storage: Box, val bin: Box,
+    val types: List<Box>,
+    /** Internal storage, the recycle bin and any other place, in their order: three in one row,
+     * else two to a row. */
+    val places: List<Box>,
     val cardWidth: Int, val picture: Int, val folded: Boolean, val bottom: Int,
     val seeAll: Box?,
+    val favouritesHead: Box? = null, val favourites: Box? = null,
 ) {
     /** Every part on screen. None overlaps another. */
-    val boxes get() = listOfNotNull(title, free, map, recentHead, recent, typesHead, storage, bin) + types
+    val boxes get() = listOfNotNull(title, free, map, recentHead, recent, favouritesHead, favourites,
+        typesHead) + places + types
 }
 
 private const val TYPES = 8
@@ -95,8 +103,9 @@ private const val UNDER_BAR = 3
  */
 fun homePlan(
     width: Int, viewport: Int, density: Float, large: Boolean, hasRecent: Boolean,
-    measure: HomeMeasure,
-): HomePlan = HomePlanner(width, viewport, density, large, hasRecent, measure).plan()
+    measure: HomeMeasure, hasFavourites: Boolean = false, placeCount: Int = 2,
+): HomePlan = HomePlanner(width, viewport, density, large, hasRecent, measure, hasFavourites,
+    placeCount).plan()
 
 /** How the phone's parts give way to each other where the screen is short. */
 private class Fitted(
@@ -108,6 +117,7 @@ private class Fitted(
 private class HomePlanner(
     private val width: Int, private val viewport: Int, private val density: Float,
     private val large: Boolean, private val hasRecent: Boolean, private val measure: HomeMeasure,
+    private val hasFavourites: Boolean, private val placeCount: Int,
 ) {
     private fun dp(value: Int) = (value * density + 0.5f).toInt()
     private val edge = dp(Space.EDGE)
@@ -126,6 +136,17 @@ private class HomePlanner(
     private var head: Box? = null
     private var all: Box? = null
     private var recent: Box? = null
+    private var favouritesHead: Box? = null
+    private var favourites: Box? = null
+
+    /** The favourites and their heading, whose ink starts at [top]; returns where they end. */
+    private fun favouritesAt(top: Int, under: Int): Int {
+        val ink = Box(0, top, width, top + measure.favouritesHead().ink)
+        favouritesHead = ink
+        val end = ink.bottom + under + measure.favourite()
+        favourites = Box(0, ink.bottom + under, width, end)
+        return end
+    }
 
     fun plan() = if (large) largeText() else if (wide) wideWindow() else phone()
 
@@ -160,27 +181,41 @@ private class HomePlanner(
 
     private fun typesAt(top: Int) = Box(0, top, width, top + measure.typesHead().ink)
 
-    /** The two places side by side, or one over the other; returns both and where they end. */
-    private fun places(top: Int, least: Int, side: Boolean): Triple<Box, Box, Int> {
-        val each = if (side) (inner - gap) / 2 else inner
-        val first = measure.place(each, least)
-        val storage = Box(edge, top, edge + each, top + first)
-        val x = if (side) edge + each + gap else edge
-        val y = if (side) top else top + first + gap
-        val bin = Box(x, y, x + each, y + measure.place(each, least))
-        return Triple(storage, bin, maxOf(storage.bottom, bin.bottom))
+    /** How many places share a row. */
+    private val across get() = if (placeCount == 3) 3 else 2
+
+    private val placeWide get() = (inner - gap * (across - 1)) / across
+
+    /** The places, side by side or one over another; returns them and where they end. */
+    private fun places(top: Int, least: Int, side: Boolean): Pair<List<Box>, Int> {
+        val each = if (side) placeWide else inner
+        val columns = if (side) across else 1
+        val boxes = ArrayList<Box>(placeCount)
+        var y = top
+        var end = top
+        for (first in 0 until placeCount step columns) {
+            val tall = measure.place(each, least)
+            for (i in 0 until minOf(columns, placeCount - first)) {
+                val x = edge + i * (each + gap)
+                boxes.add(Box(x, y, x + each, y + tall))
+            }
+            end = y + tall
+            y = end + gap
+        }
+        return boxes to end
     }
 
     private fun largeText(): HomePlan {
         val bar = Box(0, start, width, start + measure.bar(width, true))
         val picture = dp(PICTURE)
-        val end = if (!hasRecent) bar.bottom
+        var end = if (!hasRecent) bar.bottom
             else recentAt(0, bar.bottom + section, width, picture, heading)
+        if (hasFavourites) end = favouritesAt(end + section, heading)
         val named = typesAt(end + section)
         val (kinds, under) = types(named.bottom + heading, if (wide) 4 else 2, dp(LARGE_TILE))
-        val (storage, bin, bottom) = places(under + mid, dp(LARGE_PLACE), wide)
-        return HomePlan(title, bar, null, head, recent, named, kinds, storage, bin, dp(LARGE_CARD), picture,
-            true, bottom + dp(Space.SMALL), all)
+        val (spots, bottom) = places(under + mid, dp(LARGE_PLACE), wide)
+        return HomePlan(title, bar, null, head, recent, named, kinds, spots, dp(LARGE_CARD), picture,
+            true, bottom + dp(Space.SMALL), all, favouritesHead, favourites)
     }
 
     /** With the map [lower] than it is by itself, to make the title's room. */
@@ -202,6 +237,7 @@ private class HomePlanner(
         y = if (beside) maxOf(y, recentAt(left, top, width - left, picture, heading))
             else if (hasRecent) recentAt(0, y + section, width, picture, heading)
             else y
+        if (hasFavourites) y = favouritesAt(y + section, heading)
         var named: Box? = null
         if (viewport >= dp(SHORT)) {
             named = typesAt(y + section)
@@ -210,12 +246,12 @@ private class HomePlanner(
             y += mid
         }
         val (kinds, under) = types(y, if (eight) TYPES else 4, dp(if (beside) SHORT_TILE else TILE))
-        val (storage, bin, bottom) = places(under + mid, dp(Space.TOUCH), true)
+        val (spots, bottom) = places(under + mid, dp(Space.TOUCH), true)
         val over = minOf(bottom + dp(Space.SMALL) - viewport,
             chart - dp(LEAST_CHART) - measure.mapGrowth())
         if (lower == 0 && !beside && over > 0 && over <= start) return wideWindow(over)
-        return HomePlan(title, bar, map, head, recent, named, kinds, storage, bin, dp(WIDE_CARD), picture,
-            false, bottom + dp(Space.SMALL), all)
+        return HomePlan(title, bar, map, head, recent, named, kinds, spots, dp(WIDE_CARD), picture,
+            false, bottom + dp(Space.SMALL), all, favouritesHead, favourites)
     }
 
     private fun phone(): HomePlan {
@@ -231,12 +267,13 @@ private class HomePlanner(
             else Box(0, bar.bottom + between, width, bar.bottom + between + fitted.chart)
         var y = map?.bottom ?: bar.bottom
         if (hasRecent) y = recentAt(0, y + fitted.above, width, picture, fitted.below)
+        if (hasFavourites) y = favouritesAt(y + fitted.above, fitted.below)
         val named = if (small) null else typesAt(y + fitted.above)
         y = if (named == null) y + fitted.apart else named.bottom + fitted.below
         val (kinds, under) = types(y, 4, tile)
-        val (storage, bin, bottom) = places(under + fitted.apart, place, true)
-        return HomePlan(title, bar, map, head, recent, named, kinds, storage, bin, dp(NARROW_CARD), picture, folded,
-            bottom + dp(OVER_FIELD - Space.SMALL), all)
+        val (spots, bottom) = places(under + fitted.apart, place, true)
+        return HomePlan(title, bar, map, head, recent, named, kinds, spots, dp(NARROW_CARD), picture, folded,
+            bottom + dp(OVER_FIELD - Space.SMALL), all, favouritesHead, favourites)
     }
 
     /**
@@ -254,13 +291,17 @@ private class HomePlanner(
         val rest = if (hasRecent) measure.recentHead().ink + measure.cardText() else 0
         val cell = (inner - gap * 3) / 4
         val tiles = measure.type(cell, tile) * 2 + gap
-        val placeTall = measure.place((inner - gap) / 2, place)
+        val placeRows = (placeCount + across - 1) / across
+        val placeTall = measure.place(placeWide, place) * placeRows + gap * (placeRows - 1)
+        // The favourites' own room. They never make the map fold away: home scrolls instead.
+        val starred = if (hasFavourites) measure.favouritesHead().ink + measure.favourite() else 0
         val namedTall = if (small) 0 else measure.typesHead().ink
         fun content() = start + barTall + between + chart + rest + (if (hasRecent) picture else 0) +
-            namedTall + tiles + placeTall + dp(OVER_FIELD - Space.SMALL)
+            namedTall + tiles + placeTall + dp(OVER_FIELD - Space.SMALL) + starred
         // Both headings have the same gaps, and give way by the same amounts. Without the second,
         // the types keep a plain gap over them; the places always have one over them.
-        val headings = (if (hasRecent) 1 else 0) + (if (small) 0 else 1)
+        val headings = (if (hasRecent) 1 else 0) + (if (small) 0 else 1) +
+            (if (hasFavourites) 1 else 0)
         val plain = if (small) 2 else 1
         val full = headings * (section + heading) + plain * mid
         val least = headings * dp(LEAST_SECTION + LEAST_HEAD) + plain * dp(Space.TIGHT)
@@ -286,8 +327,11 @@ private class HomePlanner(
             short -= less
         }
         // Short of that, the bar alone stands for the map.
-        val folded = short > 0 && chart - short < dp(LEAST_CHART)
-        if (short > 0 && !folded) chart -= short
+        // Nor do cards' and drives' rows.
+        val further = placeTall - measure.place(placeWide, place)
+        val kind = (if (hasFavourites) starred + above + below else 0) + further
+        val folded = short > kind && chart - (short - kind) < dp(LEAST_CHART)
+        if (short > 0 && !folded) chart = maxOf(minOf(chart, dp(LEAST_CHART)), chart - short)
         if (folded) barTall = measure.bar(width, true)
         // What is left over goes to the recent pictures.
         val spare = viewport - content() - headings * (above + below) - plain * apart

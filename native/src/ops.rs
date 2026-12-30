@@ -4,9 +4,9 @@
 //! touched when something panicked is "unconfirmed", never done and never failed. Every body runs
 //! inside `catch_unwind`; a null result, too, means unconfirmed to the Java side.
 
-use crate::{bytes, confine, lock};
+use crate::{bytes, confine, lock, volumes};
 use blitz_core::packed::Reader;
-use blitz_ops::{open_adopting, Conflict, Kind, Ops, Outcome, Progress, SkipReason, TrashItem, HOLDS_ANOTHER_SOURCE};
+use blitz_ops::{open_adopting, Conflict, Kind, Ops, Outcome, Progress, Router, SkipReason, TrashItem, HOLDS_ANOTHER_SOURCE};
 use jni::objects::{JByteArray, JClass, JLongArray};
 use jni::sys::{jint, jlong};
 use jni::JNIEnv;
@@ -30,14 +30,14 @@ static NEXT_JOB: AtomicI64 = AtomicI64::new(1);
 
 /// What the Java side watches and can stop while a call runs.
 #[derive(Default)]
-struct Job {
-    cancel: AtomicBool,
+pub(crate) struct Job {
+    pub(crate) cancel: AtomicBool,
     /// bytes done, bytes total, files done, files total.
     progress: Mutex<[u64; 4]>,
 }
 
 impl Job {
-    fn report(&self, p: Progress) {
+    pub(crate) fn report(&self, p: Progress) {
         *lock(&self.progress) = [p.bytes_done, p.bytes_total, p.files_done, p.files_total];
     }
 
@@ -46,7 +46,7 @@ impl Job {
     }
 }
 
-enum Answer {
+pub(crate) enum Answer {
     Known(Outcome),
     /// Something panicked: the item may or may not have been acted on.
     Unknown,
@@ -55,7 +55,7 @@ enum Answer {
 }
 
 /// One library call for `count` items.
-fn guarded(count: usize, run: impl FnOnce() -> Vec<Outcome>) -> Vec<Answer> {
+pub(crate) fn guarded(count: usize, run: impl FnOnce() -> Vec<Outcome>) -> Vec<Answer> {
     match catch_unwind(AssertUnwindSafe(run)) {
         Ok(outcomes) if outcomes.len() == count => outcomes.into_iter().map(Answer::Known).collect(),
         _ => (0..count).map(|_| Answer::Unknown).collect(),
@@ -82,7 +82,7 @@ fn batched<T>(items: &[T], size: usize, job: &Job, mut run: impl FnMut(&[T]) -> 
     answers
 }
 
-fn put_bytes(out: &mut Vec<u8>, data: &[u8]) {
+pub(crate) fn put_bytes(out: &mut Vec<u8>, data: &[u8]) {
     out.extend_from_slice(&(data.len() as u32).to_le_bytes());
     out.extend_from_slice(data);
 }
@@ -95,6 +95,11 @@ fn reason_code(reason: SkipReason) -> u8 {
         SkipReason::Special => 3,
         SkipReason::NoRecord => 4,
         SkipReason::Cancelled => 5,
+        // 6 is HOLDS_SOURCE_CODE.
+        SkipReason::Kept => 7,
+        SkipReason::Unsafe => 8,
+        SkipReason::Damaged => 9,
+        SkipReason::Unsupported => 10,
     }
 }
 
@@ -181,18 +186,20 @@ fn instance(root: &[u8]) -> Result<Vec<u8>, i32> {
     slot.as_ref().map(|(root, _)| root.clone()).ok_or(libc::ENODEV)
 }
 
-fn current() -> Result<Arc<Ops>, i32> {
-    lock(&OPS).as_ref().map(|(_, ops)| ops.clone()).ok_or(libc::ENODEV)
+/// Internal storage with the cards and drives that are there now.
+fn current() -> Result<Router, i32> {
+    let ops = lock(&OPS).as_ref().map(|(_, ops)| ops.clone()).ok_or(libc::ENODEV)?;
+    Ok(Router::new(ops, volumes::current(), blitz_core::BIN_NAME))
 }
 
-fn job(id: jlong) -> Result<Arc<Job>, i32> {
+pub(crate) fn job(id: jlong) -> Result<Arc<Job>, i32> {
     lock(&JOBS).get(&id).cloned().ok_or(libc::EINVAL)
 }
 
 /// Runs a change to storage, one at a time, and returns its encoded answers.
-fn change<'a>(
+pub(crate) fn change<'a>(
     env: &JNIEnv<'a>,
-    body: impl FnOnce(&Ops) -> Result<Vec<Answer>, i32>,
+    body: impl FnOnce(&Router) -> Result<Vec<Answer>, i32>,
 ) -> JByteArray<'a> {
     let result = catch_unwind(AssertUnwindSafe(|| {
         let answers = (|| {
@@ -211,7 +218,7 @@ fn change<'a>(
 }
 
 /// The array, or null, which the Java side takes as unconfirmed.
-fn answer<'a>(env: &JNIEnv<'a>, array: Option<JByteArray<'a>>) -> JByteArray<'a> {
+pub(crate) fn answer<'a>(env: &JNIEnv<'a>, array: Option<JByteArray<'a>>) -> JByteArray<'a> {
     array.unwrap_or_else(|| {
         let _ = catch_unwind(AssertUnwindSafe(|| env.exception_clear()));
         JByteArray::default()
@@ -219,14 +226,14 @@ fn answer<'a>(env: &JNIEnv<'a>, array: Option<JByteArray<'a>>) -> JByteArray<'a>
 }
 
 /// The paths or names in a packed list.
-fn entries(env: &JNIEnv, list: &JByteArray) -> Result<Vec<Vec<u8>>, i32> {
+pub(crate) fn entries(env: &JNIEnv, list: &JByteArray) -> Result<Vec<Vec<u8>>, i32> {
     let data = bytes(env, list)?;
     let list = Reader::new(&data).ok_or(libc::EINVAL)?;
     (0..list.count()).map(|i| list.name(i).map(<[u8]>::to_vec).ok_or(libc::EINVAL)).collect()
 }
 
 /// Paths, each of which a test build must be allowed to touch.
-fn paths(env: &JNIEnv, list: &JByteArray) -> Result<Vec<Vec<u8>>, i32> {
+pub(crate) fn paths(env: &JNIEnv, list: &JByteArray) -> Result<Vec<Vec<u8>>, i32> {
     let paths = entries(env, list)?;
     for path in &paths {
         confine::check(path)?;
@@ -234,7 +241,7 @@ fn paths(env: &JNIEnv, list: &JByteArray) -> Result<Vec<Vec<u8>>, i32> {
     Ok(paths)
 }
 
-fn path(env: &JNIEnv, array: &JByteArray) -> Result<Vec<u8>, i32> {
+pub(crate) fn path(env: &JNIEnv, array: &JByteArray) -> Result<Vec<u8>, i32> {
     let path = bytes(env, array)?;
     confine::check(&path)?;
     Ok(path)

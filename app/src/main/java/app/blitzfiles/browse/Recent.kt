@@ -15,6 +15,7 @@ import android.widget.TextView
 import androidx.annotation.ColorRes
 import androidx.recyclerview.widget.RecyclerView
 import app.blitzfiles.R
+import app.blitzfiles.cleanup.copiesHeading
 import app.blitzfiles.core.Dates
 import app.blitzfiles.core.Listing
 import app.blitzfiles.design.Slant
@@ -108,6 +109,9 @@ class DayHeaders(private val context: Context, private val listing: () -> Listin
     /** The heading over row [at], or null if it follows a row of the same day. */
     private fun heading(at: Int): String? {
         val shown = listing()
+        if (shown.sets != null) {
+            return if (shown.grid) null else copiesHeading(context, shown, at)
+        }
         val added = shown.dates ?: return null
         if (shown.category?.recent != true || shown.grid) return null
         if (at < 0 || at >= shown.list.count) return null

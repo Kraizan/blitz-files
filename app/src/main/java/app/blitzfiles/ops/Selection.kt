@@ -126,7 +126,13 @@ class Pick(
     val names: List<ByteArray>,
     val folders: List<Boolean>,
     /** For a restore: where each item was, or null if unknown. */
-    val places: List<ByteArray?> = emptyList())
+    val places: List<ByteArray?> = emptyList(),
+    /** For a restore: where the bin holds each item, which says on which volume. */
+    val held: List<ByteArray> = emptyList(),
+    /** For extracting: the paths inside the archive, empty for all, and its password. */
+    val inner: List<ByteArray> = emptyList(),
+    val secret: ByteArray? = null,
+    val innerFolders: List<Boolean> = emptyList())
 
 /** What outlives the activity: a theme or font size change keeps it. */
 object Session {
@@ -137,6 +143,18 @@ object Session {
     var query = ""
     /** The selected items in the recycle bin, by id. */
     val binSelected = LinkedHashSet<String>()
+
+    /**
+     * Leaves the recycle bin with its selection, as everything that goes somewhere else does.
+     * Not while a destination is being chosen for a restore: that comes back to it. True if it
+     * was open.
+     */
+    fun leaveBin(): Boolean {
+        if (pick != null || !binOpen) return false
+        binOpen = false
+        binSelected.clear()
+        return true
+    }
 
     fun clear() {
         selection.clear()

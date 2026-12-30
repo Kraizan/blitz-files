@@ -87,9 +87,11 @@ object Thumbnails {
     class Want(
         key: String, val path: String, val video: Boolean, val width: Int, val height: Int,
         val done: (Thumb) -> Unit,
+        /** A PDF, which the path of one in the recycle bin doesn't say. */
+        isPdf: Boolean = path.endsWith(".pdf", ignoreCase = true),
     ) : ThumbQueue.Item(key) {
         init {
-            pdf = path.endsWith(".pdf", ignoreCase = true)
+            pdf = isPdf
         }
 
         @Volatile
@@ -148,7 +150,8 @@ object Thumbnails {
     /** A picture to be made. [done] runs on the main thread, while it is still wanted. */
     fun want(
         path: String, video: Boolean, width: Int, height: Int, done: (Thumb) -> Unit,
-    ) = Want(key(path, width, height), path, video, width, height, done)
+        pdf: Boolean = path.endsWith(".pdf", ignoreCase = true),
+    ) = Want(key(path, width, height), path, video, width, height, done, pdf)
 
     /** What a scrolling list wants now, ahead of everything else. See [ThumbQueue.replace]. */
     fun show(owner: Any, wants: List<Want>, scrolling: Boolean) {

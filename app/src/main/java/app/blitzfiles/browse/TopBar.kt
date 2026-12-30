@@ -1,5 +1,6 @@
 package app.blitzfiles.browse
 
+import app.blitzfiles.core.Volumes
 import android.app.Activity
 import app.blitzfiles.R
 import app.blitzfiles.core.PackedList
@@ -39,11 +40,11 @@ class TopBar(
             showResultsHeader()
         } else {
             // What was on screen keeps its title until there are results.
-            views.showHeader(away && !views.pageShown)
+            views.showHeader(away && !views.pageShown && !coveredByCleanup)
             if (views.headerShown) {
                 val listed = browser.folder?.takeIf { it.place.contentEquals(place) }?.list
                 views.showPath(root, place.takeIf { Category.at(it) == null },
-                    listed != null && (0 until listed.count).any {
+                    listed != null && browser.folder?.archive == null && (0 until listed.count).any {
                         listed.type(it) != PackedList.DIRECTORY
                     })
                 views.title.title(nameOf(place))
@@ -54,13 +55,21 @@ class TopBar(
         actions.render()
     }
 
-    /** The full list of recent files has its chips above the dock. */
-    private fun showRecentChips() {
+    /** "Free up space" lies over a folder it was opened from, header and chips too. */
+    private val coveredByCleanup get() = actions.openCleanup?.showing == true
+
+    /** The chips above the dock, over the full list of recent files and the duplicates. */
+    fun showRecentChips() {
         val category = browser.folder?.category?.takeIf {
-            it.recent && !views.homeShown && !views.pageShown && !actions.selection.selectionShown
+            it.recent && !views.homeShown && !views.pageShown && !actions.selection.selectionShown &&
+                !coveredByCleanup
         }
         if (category != null) recentChips.show(category)
-        views.showChips(category?.let { recentChips.view })
+        val copies = browser.folder?.category == Category.DUPLICATES && !views.homeShown &&
+            !views.pageShown && !actions.selection.selectionShown && !actions.selection.picking &&
+            !coveredByCleanup
+        views.showChips(category?.let { recentChips.view }
+            ?: if (copies) actions.cleanup.chips else null)
     }
 
     fun showingResults() = search.wantsResults && SearchIndex.state != SearchIndex.State.NONE &&
@@ -81,7 +90,8 @@ class TopBar(
 
     fun updateTools() {
         val shown = browser.folder?.takeIf { !search.searching }
-        views.showTools(shown?.dir != null, shown?.grid)
+        // A grid would lose where one set of copies ends, and there are no previews inside a ZIP.
+        views.showTools(shown?.dir != null, shown?.takeIf { it.sets == null && it.archive == null }?.grid)
     }
 
     fun updateLine() {
@@ -101,6 +111,7 @@ class TopBar(
 
     private fun nameOf(place: ByteArray): String {
         Category.at(place)?.let { return activity.getString(it.label) }
+        Volumes.at(place)?.let { return it.label }
         return when {
             place.isEmpty() -> activity.getString(R.string.home)
             place.contentEquals(root) -> activity.getString(R.string.internal_storage)

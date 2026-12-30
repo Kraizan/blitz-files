@@ -22,13 +22,14 @@ fun origin(path: String, root: String): Pair<Origin, String> {
 }
 
 fun android.content.Context.originName(path: String, root: String): String {
-    val (origin, folder) = origin(path, root)
+    val volume = Volumes.of(path)
+    val (origin, folder) = origin(path, volume?.path ?: root)
     return when (origin) {
         Origin.WHATSAPP -> getString(R.string.whatsapp)
         Origin.CAMERA -> getString(R.string.camera)
         Origin.DOWNLOADS -> getString(R.string.downloads)
         Origin.SCREENSHOTS -> getString(R.string.screenshots)
-        Origin.STORAGE -> getString(R.string.internal_storage)
+        Origin.STORAGE -> volume?.label ?: getString(R.string.internal_storage)
         Origin.FOLDER -> folder
     }
 }

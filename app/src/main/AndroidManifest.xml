@@ -12,6 +12,14 @@
     <!-- Sound stops when Blitz is left, so the player keeps nothing awake. -->
     <uses-permission android:name="android.permission.WAKE_LOCK" tools:node="remove" />
 
+    <!-- Lets MediaStore say which app saved a download, for search. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
+
     <application
         android:allowBackup="false"
         android:label="${appLabel}"

@@ -27,6 +27,7 @@ import app.blitzfiles.design.SheetItem
 import app.blitzfiles.design.TapView
 import app.blitzfiles.design.onNextFrameTimed
 import app.blitzfiles.design.title
+import app.blitzfiles.favourites.favouriteItem
 import app.blitzfiles.preview.Detailed
 import app.blitzfiles.preview.Details
 import app.blitzfiles.search.Search
@@ -168,11 +169,19 @@ class SelectionActions(
         }
     }
 
-    private fun selectAll() {
+    /** Selects every entry, or those [which] accepts. */
+    fun selectAll(which: (Listing, Int) -> Boolean = { _, _ -> true }) {
         val start = Perf.now()
         val listing = pane.adapter.listing
+        val first = !selecting
         val added = ArrayList<Picked>()
-        for (i in 0 until listing.list.count) selection.set(listing, i, true)?.let(added::add)
+        for (i in 0 until listing.list.count) {
+            if (which(listing, i)) selection.set(listing, i, true)?.let(added::add)
+        }
+        if (first && selecting) {
+            lister.dropPrefetch()
+            selectionSettled()
+        }
         sizes(added)
         selectionChanged()
         logSelect(start)
@@ -242,7 +251,8 @@ class SelectionActions(
 
     /** Reads the sizes of [items] from storage, which also finds those that are no longer there. */
     private fun sizes(items: List<Picked>) {
-        if (items.isEmpty()) return
+        // Inside a ZIP file the sizes are known, and storage has no such paths.
+        if (items.isEmpty() || pane.adapter.listing.archive != null) return
         Work.stat.execute {
             val values = LongArray(items.size * 2)
             val written = NativeCore.statEntries(
@@ -330,7 +340,8 @@ class SelectionActions(
     private var shareAction: ActionButton? = null
 
     /** The dock's actions on the selection. */
-    fun bar(): View = buttons().also { shareAction?.dimmed = selection.folders > 0 }
+    fun bar(): View = if (pane.adapter.listing.archive != null) actions.archive.bar()
+        else buttons().also { shareAction?.dimmed = selection.folders > 0 }
 
     private fun buttons(): View = actionBar ?: ActionRow(activity).also { bar ->
         fun add(@DrawableRes icon: Int, @StringRes label: Int, action: () -> Unit) =
@@ -360,9 +371,13 @@ class SelectionActions(
         val one = selection.count == 1
         if (one) items += item(R.string.rename, R.drawable.ic_rename) { actions.naming.rename() }
         items += item(R.string.select_all, R.drawable.ic_select_all) { selectAll() }
+        items += favouriteItem(activity, selection.all(), ::item, ::clearSelection) { text, undo ->
+            views.notes.say(text, action = undo)
+        }
         if (!one) {
             items += item(R.string.clear_selection, R.drawable.ic_clear_selection, ::dismiss)
         }
+        items += actions.archive.moreItems(selection.all())
         items += item(R.string.details, R.drawable.ic_info) { details() }
         views.showMenu(R.string.more, subjects.about(selection.all()), items)
     }

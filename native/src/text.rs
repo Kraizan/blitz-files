@@ -44,7 +44,7 @@ pub extern "system" fn Java_app_blitzfiles_view_text_NativeText_open<'a>(
     let failed = -jlong::from(libc::EIO);
     guarded(failed, || {
         let Ok(path) = env.convert_byte_array(&path) else { return failed };
-        if let Err(errno) = confine::check(&path) {
+        if let Err(errno) = confine::check_read(&path) {
             return -jlong::from(errno);
         }
         let shape = match shape {

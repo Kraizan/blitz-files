@@ -1,4 +1,5 @@
 //! Folder listing, file index and search. No JNI and no writes outside the index cache file.
+pub mod cleanup;
 pub mod index;
 mod list;
 pub mod packed;
@@ -14,4 +15,4 @@ pub const OLD_BIN_NAME: &str = ".bolt-recycle-bin";
 
 pub use index::Index;
 pub use list::{list_dir, stat_entries};
-pub use sort::sort_listing;
+pub use sort::{key_into, sort_listing};

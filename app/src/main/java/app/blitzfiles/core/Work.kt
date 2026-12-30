@@ -149,9 +149,11 @@ object SearchIndex {
         stale = true
         // A running refresh may have passed the change already; it calls back here when done.
         if (!running) update(cacheFile, root)
+        else app.blitzfiles.volumes.VolumeIndex.refresh()
     }
 
     fun update(cacheFile: ByteArray, root: ByteArray) {
+        app.blitzfiles.volumes.VolumeIndex.refresh()
         if (running) return
         running = true
         stale = false

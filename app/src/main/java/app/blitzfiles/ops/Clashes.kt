@@ -1,5 +1,6 @@
 package app.blitzfiles.ops
 
+import app.blitzfiles.core.Volumes
 import android.app.Activity
 import android.text.format.Formatter
 import androidx.annotation.StringRes
@@ -55,7 +56,7 @@ class Clashes(
 
     fun folderName(dir: ByteArray) =
         if (dir.contentEquals(root)) activity.getString(R.string.internal_storage)
-        else String(nameIn(dir), Charsets.UTF_8)
+        else Volumes.at(dir)?.label ?: String(nameIn(dir), Charsets.UTF_8)
 
     /** What already has the name that [target] would take, or null. Blocking. */
     fun describeExisting(target: ByteArray): String? {

@@ -311,7 +311,6 @@
         <item quantity="one">and %1$,d more</item>
         <item quantity="other">and %1$,d more</item>
     </plurals>
-    <string name="error_not_ready">storage isn\'t ready. Close the app and open it again.</string>
     <string name="interrupted_delete">Some items may not have been deleted: check the recycle bin.</string>
     <string name="interrupted_count">Files finished: about %1$d of %2$d.</string>
     <string name="stopped_time">Stopped: Android\'s time limit for background work was reached. Originals were kept</string>
@@ -367,6 +366,9 @@
     <string name="copy_path">Copy path</string>
     <string name="path_copied">Path copied</string>
     <string name="location">Location</string>
+    <string name="deleted_from">Deleted from</string>
+    <string name="detail_deleted">Deleted</string>
+    <string name="open_original_folder">Open original folder</string>
     <string name="detail_size">Size</string>
     <string name="detail_type">Type</string>
     <string name="detail_modified">Modified</string>

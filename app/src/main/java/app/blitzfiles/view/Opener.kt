@@ -1,6 +1,10 @@
 package app.blitzfiles.view
 
+import app.blitzfiles.core.Volumes
 import app.blitzfiles.BuildConfig
+import app.blitzfiles.archive.isArchiveCopy
+import app.blitzfiles.archive.isZipName
+import app.blitzfiles.core.isWithin
 import app.blitzfiles.view.audio.Audio
 import android.app.Activity
 import app.blitzfiles.browse.Browser
@@ -57,7 +61,8 @@ class Opener(
     private fun mayOpen(path: ByteArray): Boolean {
         if (BuildConfig.TEST_ROOT.isEmpty()) return true
         val text = String(path, Charsets.ISO_8859_1)
-        return text.startsWith(BuildConfig.TEST_ROOT + "/") && "/../" !in "$text/"
+        return (text.startsWith(BuildConfig.TEST_ROOT + "/") || isArchiveCopy(activity, path)) &&
+            "/../" !in "$text/"
     }
 
     /** A name that isn't valid UTF-8 can't be a page among others. */
@@ -73,6 +78,12 @@ class Opener(
         queue: () -> List<ByteArray> = { others().map { it.toByteArray() } },
     ): Boolean {
         if (!Prefs.openInBlitz(activity)) return false
+        // A ZIP file opens as a folder. One that is itself inside a ZIP goes to another app.
+        if (isZipName(path) && isWithin(path, Volumes.of(path)?.root ?: root) && mayOpen(path)) {
+            if (views.sheetShown) views.hideSheet()
+            browser.openFolder(path)
+            return true
+        }
         val name = String(path, Charsets.UTF_8).substringAfterLast('/')
         val kind = viewKind(name) ?: return false
         val file = text(path)

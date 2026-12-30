@@ -1,8 +1,10 @@
 package app.blitzfiles.browse
 
+import app.blitzfiles.core.Volumes
 import android.app.Activity
 import android.os.CancellationSignal
 import app.blitzfiles.NativeCore
+import app.blitzfiles.archive.archiveListing
 import app.blitzfiles.core.Bin
 import app.blitzfiles.core.Listing
 import app.blitzfiles.core.PackedList
@@ -110,7 +112,7 @@ class Lister(
                 // The index may still be behind what the app itself has changed.
                 val indexed =
                     if (disk || Operations.isChanged(dir)) null else fromIndex(dir, flags)
-                indexed ?: run {
+                indexed ?: fromArchive(dir, flags) ?: run {
                     val start = Perf.now()
                     val packed = Bin.listDir(root, dir, flags)
                     Found(Listing(dir, packed).also { it.flags = flags }, Source.DISK, Perf.ms(start))
@@ -134,6 +136,8 @@ class Lister(
      */
     private fun arrange(found: Found, cancelled: () -> Boolean, then: (Found, RowFactory) -> Unit) {
         val listing = found.listing
+        // Already in its order, and always a list: there is nothing on storage to read.
+        if (listing.archive != null) return then(found, pane.listRows)
         listing.grid = Prefs.grid(activity, listing.place ?: return)
         val dir = listing.dir ?: return then(found, pane.listRows)
         val order = Prefs.order(activity, dir)
@@ -167,12 +171,22 @@ class Lister(
         return Found(Listing(dir, Bin.hide(root, dir, packed)).also { it.flags = flags }, Source.INDEX, Perf.ms(start))
     }
 
+    private fun fromArchive(dir: ByteArray, flags: Int): Found? {
+        val start = Perf.now()
+        val listing = archiveListing(Volumes.of(dir)?.root ?: root, dir, flags and NativeCore.FLAG_SHOW_HIDDEN != 0) {
+            Prefs.order(activity, dir)
+        } ?: return null
+        listing.flags = flags
+        return Found(listing, Source.DISK, Perf.ms(start))
+    }
+
     private fun fromMedia(category: Category, signal: CancellationSignal): Found? {
         val start = Perf.now()
         val files = queryCategory(activity, category, signal) ?: return null
         val listing = Listing(null, PackedList(files.list), category = category)
         listing.dates = files.dates
         listing.sizes = files.sizes
+        listing.sets = files.sets
         return Found(listing, Source.MEDIA, Perf.ms(start))
     }
 

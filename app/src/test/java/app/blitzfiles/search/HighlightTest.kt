@@ -1,5 +1,6 @@
 package app.blitzfiles.search
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertArrayEquals
 import org.junit.Test
 
@@ -25,4 +26,13 @@ class HighlightTest {
     @Test fun folderWordsAreNotMarked() = check("scan.pdf", "docs/scan", 0, 4)
 
     @Test fun noMatch() = check("abc", "z")
+
+    @Test
+    fun aSimilarMatchMarksItsWholeWord() {
+        fun marked(name: String, vararg ranges: Int) =
+            Highlight.wholeWords(name, ranges).toList()
+        assertEquals(listOf(0, 7), marked("Aadhaar.pdf", 1, 7))
+        assertEquals(listOf(3, 10), marked("my_Aadhaar card", 5, 8))
+        assertEquals(listOf(0, 7), marked("Aadhaar", 0, 2, 4, 7))
+    }
 }

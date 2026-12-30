@@ -6,6 +6,8 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import app.blitzfiles.R
+import app.blitzfiles.archive.E_PASSWORD
+import app.blitzfiles.archive.E_WRONG_PASSWORD
 import app.blitzfiles.browse.Browser
 import app.blitzfiles.browse.BrowserViews
 import app.blitzfiles.core.Work
@@ -65,6 +67,7 @@ class OperationMessages(
     /** Starts [plan], or says that something else is running. */
     /** Starts [plan], or says that something else is running. */
     fun run(plan: Plan): Boolean {
+        actions.openCleanup?.starting(plan)
         if (!Operations.start(activity, plan)) {
             if (!plan.started) views.say(R.string.busy)
             return false
@@ -79,6 +82,20 @@ class OperationMessages(
         if (Operations.finished !== finished) return
         val plan = finished.plan
         val done = finished.undoable
+        if (plan.kind.makes) {
+            // What was made goes to the bin; what it was made from was never touched.
+            val made = done.map {
+                when (val outcome = finished.outcomes[it]) {
+                    is Outcome.Done -> outcome.path
+                    is Outcome.Partial -> outcome.path
+                    is Outcome.Unconfirmed -> outcome.path
+                    else -> error("not undoable")
+                }
+            }.distinctBy(::keyOf)
+            val folders = made.map { plan.kind == OpKind.EXTRACT }
+            run(Plan(OpKind.TRASH, made, made.map(::nameIn), folders))
+            return
+        }
         val ids = done.map {
             when (val outcome = finished.outcomes[it]) {
                 is Outcome.Done -> nameIn(outcome.path)
@@ -122,14 +139,35 @@ class OperationMessages(
             }
         }
         browser.refreshAfter(removed, written)
+        actions.openCleanup?.finished(done, removed, written)
         onFiles?.invoke(removed, written)
         if (Session.binOpen) actions.bin.refresh()
+        // A wrong password is asked for again at once, for the archives it was wrong for.
+        val locked = if (plan.kind != OpKind.EXTRACT) emptyList() else done.outcomes.indices.filter {
+            val outcome = done.outcomes[it]
+            outcome is Outcome.Failed &&
+                (outcome.error == E_PASSWORD || outcome.error == E_WRONG_PASSWORD)
+        }
+        if (locked.size == done.outcomes.size && locked.isNotEmpty()) {
+            Operations.finished = null
+            actions.render()
+            askAgain(plan, locked)
+            return
+        }
+        if (locked.isNotEmpty()) askAgain(plan, locked)
         val report = reportOn(done)
         // The new folder is there to see.
         if (plan.kind == OpKind.NEW_FOLDER && report.success) Operations.finished = null
         actions.render()
         if (Operations.finished == null) views.notes.say(report.headline, R.drawable.ic_check)
     }
+
+    private fun askAgain(plan: Plan, which: List<Int>) =
+        actions.naming.password(wrong = plan.secret != null) { secret ->
+            run(Plan(plan.kind, which.map { plan.sources[it] }, which.map { plan.names[it] },
+                which.map { plan.folders[it] }, dest = plan.dest, inner = plan.inner,
+                innerFolders = plan.innerFolders, secret = secret))
+        }
 
     fun renderStatus() {
         val running = Operations.running
@@ -158,9 +196,15 @@ class OperationMessages(
             at.filesTotal > 0 -> at.filesDone.toFloat() / at.filesTotal
             else -> 0f
         }
-        val counting = at != null && at.filesTotal > 1 && (kind == OpKind.COPY || kind == OpKind.MOVE)
+        val counting = at != null && at.filesTotal > 1 &&
+            (kind == OpKind.COPY || kind == OpKind.MOVE || kind.makes)
         val text = if (!counting) activity.getString(kind.doing) else activity.getString(
-            if (kind == OpKind.COPY) R.string.copying_of else R.string.moving_of,
+            when (kind) {
+                OpKind.COPY -> R.string.copying_of
+                OpKind.EXTRACT -> R.string.extracting_of
+                OpKind.COMPRESS -> R.string.compressing_of
+                else -> R.string.moving_of
+            },
             minOf(at!!.filesDone + 1, at.filesTotal).toInt(), at.filesTotal.toInt())
         val cancel = MessageAction(activity.getString(R.string.cancel), plain = true) {
             running.cancel.set(true)
@@ -172,7 +216,7 @@ class OperationMessages(
     }
 
     private fun iconOf(kind: OpKind) = when (kind) {
-        OpKind.COPY -> R.drawable.ic_copy
+        OpKind.COPY, OpKind.EXTRACT, OpKind.COMPRESS -> R.drawable.ic_copy
         OpKind.MOVE -> R.drawable.ic_move
         OpKind.TRASH, OpKind.DELETE -> R.drawable.ic_delete
         else -> R.drawable.ic_check
@@ -188,7 +232,9 @@ class OperationMessages(
         // Part of a folder is there to be looked into, stopped or not.
         val partly = done.outcomes.any { it is Outcome.Partial }
         val undo = if (done.undoable.isEmpty()) null else activity.getString(R.string.undo)
-        val action = when {
+        // Moving to the bin frees nothing, which "Free up space" says, with the way to do so.
+        val free = if (done.plan.freeable == null) null else actions.cleanup.offer(done)
+        var action = when {
             wrong || partly -> MessageAction(activity.getString(R.string.details)) {
                 dialogs.list(report.headline, report.problems,
                     undo?.let { Choice(it) { undo(done) } })
@@ -202,8 +248,15 @@ class OperationMessages(
             done.plan.kind == OpKind.COPY || done.plan.kind == OpKind.MOVE -> iconOf(done.plan.kind)
             else -> R.drawable.ic_check
         }
-        return Message(done, icon, report.headline, error = wrong, action = action,
-            timed = !wrong && !partly) {
+        var text = report.headline
+        var other: MessageAction? = null
+        if (free != null) {
+            text = activity.getString(R.string.not_freed_yet, text)
+            other = action?.let { MessageAction(it.label, plain = true, it.run) }
+            action = free
+        }
+        return Message(done, icon, text, error = wrong, action = action, other = other,
+            timed = !wrong && !partly && free == null) {
             if (Operations.finished === done) {
                 Operations.finished = null
                 actions.render()

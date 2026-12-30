@@ -1,11 +1,10 @@
 package app.blitzfiles.ops
 
+import app.blitzfiles.core.Volumes
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
 import android.graphics.Canvas
-import android.graphics.drawable.BitmapDrawable
-import android.graphics.drawable.ColorDrawable
 import android.graphics.text.LineBreaker
 import android.os.Bundle
 import android.text.SpannableString
@@ -140,6 +139,9 @@ class BinScreen(
         itemAnimator = null
         adapter = this@BinScreen.adapter
     }
+    private val pictures: BinPictures = BinPictures(rows, { items }) {
+        for (i in 0 until rows.childCount) (rows.getChildAt(i) as Row).takePicture()
+    }
 
     val view = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL
@@ -216,7 +218,7 @@ class BinScreen(
     private fun folderOf(path: ByteArray): String {
         val folder = parentPath(path)
         return if (folder.contentEquals(root)) activity.getString(R.string.internal_storage)
-        else String(nameIn(folder), Charsets.UTF_8)
+        else Volumes.at(folder)?.label ?: String(nameIn(folder), Charsets.UTF_8)
     }
 
     private fun describeLeftovers(found: List<ByteArray>, bytes: List<Long>?) {
@@ -322,8 +324,9 @@ class BinScreen(
         val from = item.originalPath?.let {
             val folder = parentPath(it)
             if (folder.contentEquals(root)) activity.getString(R.string.internal_storage)
-            else String(folder, Charsets.UTF_8)
-                .removePrefix(String(root, Charsets.UTF_8) + "/")
+            else String(folder, Charsets.UTF_8).let { text ->
+                Volumes.shortFolder(text) ?: text.removePrefix(String(root, Charsets.UTF_8) + "/")
+            }
         }
         var detail = if (from == null) activity.getString(R.string.no_record) else {
             val day = item.deletedAt?.let { dates.day(it) } ?: ""
@@ -347,6 +350,7 @@ class BinScreen(
         private var pressed: TrashItem? = null
         private var picked = false
         private val mark = SelectionMark(context)
+        private val picture = RowPicture()
 
         private val shape = Slant(context.getColor(R.color.selected), 0f, context.dp(PICKED_CUT).toFloat(),
             context.dp(Style.SELECTED_INSET))
@@ -367,6 +371,9 @@ class BinScreen(
             // After the background, whose own padding would replace it.
             setPadding(context.dp(Space.EDGE), context.dp(Space.SMALL),
                 context.dp(Space.EDGE), context.dp(Space.SMALL))
+            // Set once: what arrives later is only drawn, and lays nothing out again.
+            picture.setBounds(0, 0, pictures.side, pictures.side)
+            setCompoundDrawablesRelative(picture, null, null, null)
             layoutParams = RecyclerView.LayoutParams(MATCH, WRAP)
             setOnTouchListener { _, event ->
                 if (event.actionMasked == MotionEvent.ACTION_DOWN) pressed = item
@@ -382,18 +389,26 @@ class BinScreen(
         }
 
         fun show(next: TrashItem) {
+            if (item?.storedAt?.contentEquals(next.storedAt) != true) picture.picture = null
             item = next
             picked = keyOf(next.id) in selected
             text = describe(next)
             setTextColor(context.getColor(if (picked) R.color.on_selected else R.color.ink))
             shape.alpha = if (picked) 255 else 0
-            val side = context.dp(Space.PICTURE)
-            // Under the mark, an empty space keeps the words where they are.
-            val icon = if (picked) ColorDrawable(0) else BitmapDrawable(resources, art.of(
+            // Under the mark, the empty space keeps the words where they are.
+            picture.hidden = picked
+            picture.icon = art.of(
                 if (next.kind == TrashKind.FOLDER) ICON_FOLDER else iconFor(nameOf(next)),
-                nameOf(next), false))
-            icon.setBounds(0, 0, side, side)
-            setCompoundDrawablesRelative(icon, null, null, null)
+                nameOf(next), false)
+            takePicture()
+            invalidate()
+        }
+
+        /** Takes this row's picture if it is in memory. */
+        fun takePicture() {
+            val made = item?.let(pictures::cached) ?: return
+            if (made === picture.picture) return
+            picture.picture = made
             invalidate()
         }
 
@@ -433,7 +448,12 @@ class BinScreen(
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) =
             object : RecyclerView.ViewHolder(Row(parent.context)) {}
 
-        override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) =
+        override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
             (holder.itemView as Row).show(items[position])
+            pictures.soon()
+        }
+
+        override fun onViewAttachedToWindow(holder: RecyclerView.ViewHolder) =
+            (holder.itemView as Row).takePicture()
     }
 }

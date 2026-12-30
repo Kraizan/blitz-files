@@ -1,6 +1,8 @@
 package app.blitzfiles.ops
 
+import app.blitzfiles.core.Volumes
 import app.blitzfiles.NativeOps
+import app.blitzfiles.archive.NativeArchive
 import app.blitzfiles.core.Work
 import app.blitzfiles.core.packList
 import java.nio.ByteBuffer
@@ -26,6 +28,7 @@ class NativeFileOps(private val root: () -> ByteArray) : FileOps {
     /** Whether the engine acts under the root this app expects. Nothing is changed unless so. */
     private fun confirmed(): Boolean {
         val expected = root()
+        Volumes.await()
         return NativeOps.root(expected)?.contentEquals(expected) == true
     }
 
@@ -130,6 +133,20 @@ class NativeFileOps(private val root: () -> ByteArray) : FileOps {
     override fun deleteForever(
         ids: List<ByteArray>, progress: (Progress) -> Unit, cancel: AtomicBoolean,
     ) = job(ids.size, progress, cancel) { NativeOps.deleteForever(it, packList(ids)) }
+
+    override fun extract(
+        zip: ByteArray, inner: List<ByteArray>, destDir: ByteArray, password: ByteArray?,
+        progress: (Progress) -> Unit, cancel: AtomicBoolean,
+    ) = job(1, progress, cancel) {
+        NativeArchive.extract(it, zip, packList(inner), destDir, password ?: ByteArray(0))
+    }.single()
+
+    override fun compress(
+        sources: List<ByteArray>, destDir: ByteArray, name: ByteArray,
+        progress: (Progress) -> Unit, cancel: AtomicBoolean,
+    ) = job(sources.size, progress, cancel) {
+        NativeArchive.compress(it, packList(sources), destDir, name)
+    }
 
     private fun <T> list(data: () -> ByteArray?, read: (ByteBuffer) -> T): Listed<T> {
         if (!confirmed()) return Listed.Failed(EPERM)

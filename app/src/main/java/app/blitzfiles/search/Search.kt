@@ -60,6 +60,8 @@ private class Request(
     val width: Int,
     /** The rows that will be on screen. */
     val onScreen: Int,
+    /** With fewer exact matches than this, similar names are looked for. */
+    val screenful: Int,
     /** Where the keystroke waits for the results. */
     val early: ArrayBlockingQueue<Runnable>?,
     val posted: Long,
@@ -70,6 +72,8 @@ private class Request(
 private class Made(
     val results: Listing, val start: Long, val nativeMs: String, val prepareMs: String,
     val ready: Long,
+    /** Made by the second look, after the exact results. */
+    val second: Boolean = false,
 )
 
 /** Searching: the field, the filters and the results. Main thread only, but for making them. */
@@ -104,6 +108,8 @@ class Search(
 
     /** Results are being shown by the keystroke that waited for them. */
     private var waiting = false
+    /** The last search whose results went on screen. */
+    private var shown = 0
 
     /** Search results are, or are about to be, what the list shows. */
     val wantsResults
@@ -161,6 +167,7 @@ class Search(
         chips.open(filters, sources)
         if (!actions.selection.selecting) views.showChips(chips.view)
         findSources()
+        Origins.refresh(activity)
     }
 
     private fun toggleFilter(bit: Int) {
@@ -305,6 +312,9 @@ class Search(
         val height = views.bodyHeight
         val onScreen = if (height <= 0) FIRST_ROWS
             else minOf(FIRST_ROWS, height / pane.adapter.rowHeight + 2)
+        // Rows that fit a screen without the keyboard, header and field.
+        val screenful =
+            activity.resources.displayMetrics.heightPixels / pane.adapter.rowHeight - 2
         // For a keystroke, the frame that shows the letter waits a moment for the results, so
         // that both are in it. Otherwise they are one frame behind.
         val early = if (typed != null && views.root.isAttachedToWindow) {
@@ -313,7 +323,7 @@ class Search(
         val posted = Perf.now()
         val pace = if (typed != null) FrameInterval(activity) else null
         val request = Request(ticket, typed, text, chosen, dates, state, sourcePaths, previous,
-            width, onScreen, early, posted, pace)
+            width, onScreen, screenful, early, posted, pace)
         Work.search.post { make(request) }
         if (early == null) return
         val found = early.poll(SEARCH_WAIT_MS, TimeUnit.MILLISECONDS) ?: return
@@ -349,7 +359,47 @@ class Search(
                 Filters.types(request.filters), request.sourcePaths, request.dates))
         val nativeMs = Perf.ms(start)
         val laying = Perf.now()
-        val results = Listing(null, packed, Highlight.words(request.text))
+        val words = Highlight.words(request.text)
+        // Looked for afterwards, so that the frame with the letter never waits for it.
+        val more = packed.error == 0 && !Filters.isBlank(request.text) &&
+            (packed.count < request.screenful || Origins.any)
+        if (more) Work.search.post { lookFurther(request, packed, words) }
+        if (more && packed.count == 0) {
+            // Nothing to show yet: what is on screen stays, and the keystroke stops waiting.
+            request.early?.offer(Runnable {})
+            return
+        }
+        // The similar names there were stay until the new ones are found, so they don't blink.
+        val before = request.previous
+        val results = if (more && packed.count < request.screenful && before != null &&
+            before.similarFrom >= 0) {
+            combined(packed, before.list, before.extraFrom,
+                before.similarFrom - before.extraFrom, words)
+        } else Listing(null, packed, words)
+        deliver(request, results, start, nativeMs, laying, second = false)
+    }
+
+    /** Adds what only similar names or a file's origin can find, on the search thread. */
+    private fun lookFurther(request: Request, exact: PackedList, words: List<String>) {
+        if (request.ticket != Work.searchTicket) return
+        val start = Perf.now()
+        val split = IntArray(1)
+        val found = PackedList(NativeSearch.similar(request.text.toByteArray(), SEARCH_LIMIT,
+            request.ticket, Filters.types(request.filters), request.sourcePaths ?: ByteArray(0),
+            request.dates, exact.count, request.screenful, split))
+        if (request.ticket != Work.searchTicket) return
+        val nativeMs = Perf.ms(start)
+        Perf.log("similar ms=$nativeMs matches=${found.count}")
+        // Already on screen as they are.
+        if (found.count == 0 && exact.count > 0 && (request.previous?.similarFrom ?: -1) < 0) return
+        val results = combined(exact, found, 0, split[0], words)
+        deliver(request, results, start, nativeMs, Perf.now(), second = true)
+    }
+
+    /** Lays out the first rows of [results] and hands them to the main thread. */
+    private fun deliver(request: Request, results: Listing, start: Long, nativeMs: String,
+        laying: Long, second: Boolean) {
+        val ticket = request.ticket
         // What earlier keystrokes' rows read, so that their lines don't change twice.
         if (foundStats.isNotEmpty()) {
             for (i in 0 until results.list.count) {
@@ -359,7 +409,7 @@ class Search(
         pane.searchRows.prepare(results, 0, request.onScreen, request.width, request.previous) {
             ticket == Work.searchTicket
         }
-        val made = Made(results, start, nativeMs, Perf.ms(laying), Perf.now())
+        val made = Made(results, start, nativeMs, Perf.ms(laying), Perf.now(), second)
         // Run by whichever of the two gets it first, on the main thread.
         var applied = false
         val apply = Runnable {
@@ -368,7 +418,7 @@ class Search(
                 show(request, made)
             }
         }
-        request.early?.offer(apply)
+        if (!second) request.early?.offer(apply)
         Work.main.post(apply)
     }
 
@@ -378,12 +428,15 @@ class Search(
         val inWait = waiting
         if (request.ticket != Work.searchTicket || !searching || activity.isDestroyed) return
         // A selection started while these were being made: the list stays as it is.
-        if (request.typed == null && actions.selection.holdSearch()) return
+        if ((request.typed == null || made.second) && actions.selection.holdSearch()) return
         Perf.frame.reset()
         val results = made.results
         val wasResults = pane.adapter.listing.isResults
         pane.display(results)
-        if (!wasResults || views.list.canScrollVertically(-1)) views.list.scrollToPosition(0)
+        // Adding to what a search already shows leaves the list where it is.
+        if (shown != request.ticket &&
+            (!wasResults || views.list.canScrollVertically(-1))) views.list.scrollToPosition(0)
+        shown = request.ticket
         // After this frame, what the new results don't know yet is read.
         views.list.onNextFrameCommitted {
             pane.loading.loadDetails()
@@ -400,7 +453,7 @@ class Search(
             if (request.filters != 0) views.showEmpty(Empties.filtered, ::clearFilters)
             else views.showEmpty(Empties.search)
         } else views.showMessage(message)
-        if (request.typed != null) {
+        if (request.typed != null && !made.second) {
             log(request, request.typed, made, applying, request.early != null && inWait)
         }
         // The rest of the first rows, for when the keyboard closes or the list scrolls.

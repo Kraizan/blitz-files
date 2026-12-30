@@ -24,6 +24,7 @@ import app.blitzfiles.browse.BrowserViews
 import app.blitzfiles.core.Work
 import app.blitzfiles.design.Frame
 import app.blitzfiles.design.Slant
+import app.blitzfiles.design.Space
 import app.blitzfiles.design.Style
 import app.blitzfiles.design.dp
 import app.blitzfiles.design.slanted
@@ -210,7 +211,7 @@ class Audio(private val activity: Activity, private val views: BrowserViews) : P
     }
 
     /**
-     * The mini player: the field's panel and slant. A tap, or a drag up, opens the full one; its
+     * The mini player: the field's panel, both ends on its slant. A tap, or a drag up, opens the full one; its
      * own buttons keep their taps.
      */
     private inner class Mini : FrameLayout(activity) {
@@ -227,10 +228,8 @@ class Audio(private val activity: Activity, private val views: BrowserViews) : P
                 private val shape = Path()
 
                 override fun getOutline(view: View, outline: Outline) {
-                    // The search field's slant, carried down a taller box.
-                    val cut = view.height * activity.dp(Style.FIELD_CUT).toFloat() /
-                        activity.dp(Frame.FIELD_HIGH)
-                    shape.slanted(0f, 0f, view.width.toFloat(), view.height.toFloat(), 0f, cut)
+                    val cut = Frame.leftIn(0f, view.height.toFloat())
+                    shape.slanted(0f, 0f, view.width.toFloat(), view.height.toFloat(), cut, cut)
                     outline.setPath(shape)
                 }
             }
@@ -239,6 +238,24 @@ class Audio(private val activity: Activity, private val views: BrowserViews) : P
             foreground = null
             setOnClickListener { openFull() }
             findViewById<ImageButton>(R.id.player_close).setOnClickListener { close() }
+        }
+
+        /** The cover keeps clear of the left slant, and the line ends where the right one does. */
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+            val cover = controls.findViewById<View>(R.id.player_cover)
+            val row = cover.parent as View
+            val line = controls.findViewById<View>(androidx.media3.ui.R.id.exo_progress)
+            val high = measuredHeight.toFloat()
+            val top = (measuredHeight - cover.measuredHeight) / 2f
+            val start = Frame.leftIn(top, high).toInt() + activity.dp(Space.TIGHT)
+            val end = Frame.leftIn(0f, high).toInt()
+            val params = line.layoutParams as MarginLayoutParams
+            if (row.paddingStart == start && params.marginEnd == end) return
+            row.setPaddingRelative(start, row.paddingTop, row.paddingEnd, row.paddingBottom)
+            params.marginEnd = end
+            line.layoutParams = params
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
         }
 
         private fun draggedUp(event: MotionEvent): Boolean {

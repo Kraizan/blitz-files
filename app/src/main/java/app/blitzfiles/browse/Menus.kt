@@ -43,9 +43,17 @@ class Menus(
         if (!views.pageShown && !Session.binOpen && Session.pick == null && browser.destination() != null) {
             items += item(R.string.new_folder, R.drawable.ic_new_folder) { actions.naming.newFolder() }
         }
+        if (!views.pageShown && !search.searching && Session.pick == null && browser.folder?.archive != null &&
+            !views.homeShown) items += actions.archive.menuItems()
         items += item(R.string.show_hidden, R.drawable.ic_eye, Prefs.hidden(activity)) {
             toggleHidden()
             if (views.pageShown) showSettings()
+        }
+        if (!views.pageShown && !Session.binOpen && Session.pick == null) {
+            items += item(R.string.free_up_space, R.drawable.ic_storage) {
+                if (search.searching) search.close(restoreFolder = true)
+                actions.cleanup.open()
+            }
         }
         if (!views.pageShown) {
             items += item(R.string.settings, R.drawable.ic_settings) { openSettings() }

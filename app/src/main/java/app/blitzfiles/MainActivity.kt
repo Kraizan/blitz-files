@@ -1,5 +1,7 @@
 package app.blitzfiles
 
+import app.blitzfiles.volumes.VolumeWatch
+import app.blitzfiles.core.Volumes
 import app.blitzfiles.view.Opener
 import android.app.Activity
 import android.content.Context
@@ -68,6 +70,7 @@ class MainActivity : Activity() {
     private lateinit var startup: Startup
     private lateinit var back: BackNavigation
     private lateinit var opener: Opener
+    private lateinit var volumes: VolumeWatch
 
     private val refreshRate = RefreshRate(this) { browsing && pane.scrolling }
 
@@ -94,6 +97,7 @@ class MainActivity : Activity() {
         root = storageRootPath().toByteArray()
         first = savedInstanceState?.getByteArray(STATE_DIR) ?: HOME
         takeMadeUpStorage(intent)
+        Volumes.takePretend(intent)
         if (allowedAccess()) {
             if (first.isEmpty()) {
                 val reading = HomeStore.preload(this)
@@ -157,6 +161,7 @@ class MainActivity : Activity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         takeMadeUpStorage(intent)
+        Volumes.takePretend(intent)
     }
 
     /** Rotated, unfolded or resized: the same views, laid out again. */
@@ -213,6 +218,7 @@ class MainActivity : Activity() {
             search.stop()
             browser.stop()
             SearchIndex.onChange = null
+            volumes.stop()
             HomeStore.onChange = null
             actions.destroy()
             opener.destroy()
@@ -307,5 +313,6 @@ class MainActivity : Activity() {
         home.topBar = topBar
         home.startup = startup
         actions.connect(pane, lister, browser, search, topBar)
+        volumes = VolumeWatch(this, views, browser, search, actions, topBar, home)
     }
 }

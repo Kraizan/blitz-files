@@ -1,0 +1,269 @@
+//! What "Free up space" shows: large files, old downloads, app installers, the bin's size, and
+//! files that are identical byte for byte. Reads only; nothing here changes storage.
+
+use crate::list::{scan_dir, SCAN_BUFFER};
+use crate::packed::EntryType;
+use std::collections::hash_map::DefaultHasher;
+use std::collections::{HashMap, HashSet};
+use std::ffi::OsStr;
+use std::fs::{File, Metadata};
+use std::hash::Hasher;
+use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::{FileExt, MetadataExt};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// How much of each end of a file is compared before all of it is.
+const PART: u64 = 4 * 1024;
+const CHUNK: usize = 128 * 1024;
+/// Files of one group kept open at once; a larger group opens each for every chunk.
+const MOST_OPEN: usize = 64;
+const APK_ENDING: &[u8] = b".apk";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Found {
+    pub path: Vec<u8>,
+    pub size: u64,
+    /// When last written, seconds.
+    pub time: i64,
+}
+
+pub struct Candidate {
+    pub found: Found,
+    device: u64,
+    inode: u64,
+}
+
+pub struct Limits {
+    /// A file this large or larger is a large file.
+    pub large: u64,
+    /// A download that arrived before this, in seconds, is old.
+    pub old_before: i64,
+    /// Smaller files aren't looked at for duplicates.
+    pub least_duplicate: u64,
+}
+
+#[derive(Default)]
+pub struct Survey {
+    /// Biggest first, as are the next two.
+    pub large: Vec<Found>,
+    pub old: Vec<Found>,
+    pub apks: Vec<Found>,
+    /// Files that may have a twin.
+    pub candidates: Vec<Candidate>,
+}
+
+fn metadata(path: &[u8]) -> Option<Metadata> {
+    std::fs::symlink_metadata(OsStr::from_bytes(path)).ok()
+}
+
+fn join(dir: &[u8], name: &[u8]) -> Vec<u8> {
+    [dir, b"/", name].concat()
+}
+
+/// Calls `each` for every ordinary file under `dir`, never following a link. `skip` says which
+/// entries, folders and files alike, to leave out. False if cancelled.
+fn walk(
+    dir: &[u8], cancel: &AtomicBool, skip: impl Fn(&[u8], &[u8]) -> bool,
+    mut each: impl FnMut(Vec<u8>, &Metadata),
+) -> bool {
+    let mut buffer = vec![0u8; SCAN_BUFFER];
+    let mut left = vec![dir.to_vec()];
+    while let Some(folder) = left.pop() {
+        let mut files = Vec::new();
+        // A folder that can't be read holds nothing to offer.
+        let _ = scan_dir(&folder, &mut buffer, |name, kind| {
+            if skip(&folder, name) {
+                return;
+            }
+            match kind {
+                EntryType::Directory => left.push(join(&folder, name)),
+                EntryType::File => files.push(join(&folder, name)),
+                _ => {}
+            }
+        });
+        for path in files {
+            if cancel.load(Ordering::Relaxed) {
+                return false;
+            }
+            if let Some(meta) = metadata(&path).filter(Metadata::is_file) {
+                each(path, &meta);
+            }
+        }
+        if cancel.load(Ordering::Relaxed) {
+            return false;
+        }
+    }
+    true
+}
+
+/// One pass over `root`, leaving out what is hidden (the bins too) and other apps' own data.
+/// `downloads` is the downloads folder's name under the root. None if cancelled.
+pub fn survey(root: &[u8], downloads: &[u8], limits: &Limits, cancel: &AtomicBool) -> Option<Survey> {
+    let android = join(root, b"Android");
+    let downloads = [&join(root, downloads)[..], b"/"].concat();
+    let skip = |folder: &[u8], name: &[u8]| {
+        name.first() == Some(&b'.')
+            // Storage ignores letter case.
+            || name.eq_ignore_ascii_case(crate::BIN_NAME.as_bytes())
+            || folder.eq_ignore_ascii_case(&android)
+                && (name.eq_ignore_ascii_case(b"data") || name.eq_ignore_ascii_case(b"obb"))
+    };
+    let mut survey = Survey::default();
+    let done = walk(root, cancel, skip, |path, meta| {
+        let found = Found { path, size: meta.len(), time: meta.mtime() };
+        if found.size >= limits.large {
+            survey.large.push(found.clone());
+        }
+        // A file moved or copied there keeps its old time of writing; its change time is when it
+        // arrived, or later.
+        if found.path.starts_with(&downloads)
+            && meta.mtime().max(meta.ctime()) < limits.old_before
+        {
+            survey.old.push(found.clone());
+        }
+        let name = &found.path;
+        if name.len() > APK_ENDING.len()
+            && name[name.len() - APK_ENDING.len()..].eq_ignore_ascii_case(APK_ENDING)
+        {
+            survey.apks.push(found.clone());
+        }
+        if found.size >= limits.least_duplicate {
+            survey.candidates.push(Candidate { found, device: meta.dev(), inode: meta.ino() });
+        }
+    });
+    if !done {
+        return None;
+    }
+    for list in [&mut survey.large, &mut survey.old, &mut survey.apks] {
+        list.sort_by(|a, b| b.size.cmp(&a.size).then_with(|| a.path.cmp(&b.path)));
+    }
+    Some(survey)
+}
+
+/// The bytes of the files in the bins of `root`. None if cancelled.
+pub fn bin_bytes(root: &[u8], cancel: &AtomicBool) -> Option<u64> {
+    let mut bytes = 0;
+    for bin in [crate::BIN_NAME, crate::OLD_BIN_NAME] {
+        let files = join(&join(root, bin.as_bytes()), b"files");
+        if !walk(&files, cancel, |_, _| false, |_, meta| bytes += meta.len()) {
+            return None;
+        }
+    }
+    Some(bytes)
+}
+
+/// A hash of both ends, to tell files apart cheaply. Equality is never decided by it.
+fn part_hash(found: &Found) -> Option<u64> {
+    let file = File::open(OsStr::from_bytes(&found.path)).ok()?;
+    let mut hasher = DefaultHasher::new();
+    let mut buffer = [0u8; PART as usize];
+    let head = PART.min(found.size);
+    file.read_exact_at(&mut buffer[..head as usize], 0).ok()?;
+    hasher.write(&buffer[..head as usize]);
+    if found.size > PART {
+        file.read_exact_at(&mut buffer[..head as usize], found.size - head).ok()?;
+        hasher.write(&buffer[..head as usize]);
+    }
+    Some(hasher.finish())
+}
+
+struct Member<'a> {
+    found: &'a Found,
+    file: Option<File>,
+}
+
+impl Member<'_> {
+    fn read(&mut self, at: u64, into: &mut [u8], keep: bool) -> std::io::Result<()> {
+        if let Some(file) = &self.file {
+            return file.read_exact_at(into, at);
+        }
+        let file = File::open(OsStr::from_bytes(&self.found.path))?;
+        file.read_exact_at(into, at)?;
+        if keep {
+            self.file = Some(file);
+        }
+        Ok(())
+    }
+
+    /// Whether the file is still the one that was surveyed.
+    fn unchanged(&self) -> bool {
+        metadata(&self.found.path)
+            .is_some_and(|m| m.len() == self.found.size && m.mtime() == self.found.time)
+    }
+}
+
+/// The sets of identical files among `members`, all of one size: every member is read once, a
+/// chunk at a time, side by side with the others it has matched so far. A file that has no twin
+/// left is read no further. None if cancelled.
+fn identical<'a>(members: Vec<Member<'a>>, size: u64, cancel: &AtomicBool) -> Option<Vec<Vec<Member<'a>>>> {
+    let keep = members.len() <= MOST_OPEN;
+    let mut groups = vec![members];
+    let mut chunk = vec![0u8; CHUNK];
+    let mut at = 0;
+    while at < size && !groups.is_empty() {
+        let length = (size - at).min(CHUNK as u64) as usize;
+        let mut next = Vec::new();
+        for group in groups {
+            let mut split: Vec<(Vec<u8>, Vec<Member>)> = Vec::new();
+            for mut member in group {
+                if cancel.load(Ordering::Relaxed) {
+                    return None;
+                }
+                if member.read(at, &mut chunk[..length], keep).is_err() {
+                    continue;
+                }
+                match split.iter_mut().find(|(bytes, _)| bytes[..] == chunk[..length]) {
+                    Some((_, same)) => same.push(member),
+                    None => split.push((chunk[..length].to_vec(), vec![member])),
+                }
+            }
+            next.extend(split.into_iter().map(|(_, same)| same).filter(|same| same.len() > 1));
+        }
+        groups = next;
+        at += length as u64;
+    }
+    Some(groups)
+}
+
+/// The files that are identical to another, set by set: the set that would free the most first,
+/// and in each the newest first. Each comes with its set's number. None if cancelled.
+pub fn duplicates(candidates: &[Candidate], cancel: &AtomicBool) -> Option<Vec<(Found, u32)>> {
+    let mut seen = HashSet::new();
+    let mut sizes: HashMap<u64, Vec<&Found>> = HashMap::new();
+    for c in candidates {
+        // Two names of one file are not two copies.
+        if seen.insert((c.device, c.inode)) {
+            sizes.entry(c.found.size).or_default().push(&c.found);
+        }
+    }
+    let mut sets: Vec<Vec<Found>> = Vec::new();
+    for (size, files) in sizes.into_iter().filter(|(_, files)| files.len() > 1) {
+        let mut parts: HashMap<u64, Vec<Member>> = HashMap::new();
+        for found in files {
+            if cancel.load(Ordering::Relaxed) {
+                return None;
+            }
+            if let Some(hash) = part_hash(found) {
+                parts.entry(hash).or_default().push(Member { found, file: None });
+            }
+        }
+        for members in parts.into_values().filter(|m| m.len() > 1) {
+            for same in identical(members, size, cancel)? {
+                let mut set: Vec<Found> =
+                    same.iter().filter(|m| m.unchanged()).map(|m| m.found.clone()).collect();
+                if set.len() > 1 {
+                    set.sort_by(|a, b| b.time.cmp(&a.time).then_with(|| a.path.cmp(&b.path)));
+                    sets.push(set);
+                }
+            }
+        }
+    }
+    let spare = |set: &[Found]| set[0].size * (set.len() as u64 - 1);
+    sets.sort_by(|a, b| spare(b).cmp(&spare(a)).then_with(|| a[0].path.cmp(&b[0].path)));
+    Some(
+        sets.into_iter()
+            .zip(0u32..)
+            .flat_map(|(set, group)| set.into_iter().map(move |found| (found, group)))
+            .collect(),
+    )
+}

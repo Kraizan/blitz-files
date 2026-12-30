@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sd_card">SD card</string>
+    <string name="volume_free">%1$s free</string>
+    <string name="choose_storage">Choose storage</string>
+    <string name="volume_removed">%1$s was removed</string>
+    <string name="volume_lost">%1$s was removed</string>
+    <string name="volume_lost_copying">%1$s was removed. Originals not fully copied were kept</string>
+    <string name="problem_kept">copied, but the original was kept, in whole or in part. Check both before deleting either.</string>
+    <string name="error_too_big">too big for this drive: it takes files up to 4 GB.</string>
+    <string name="error_drive_name">a name has characters this drive can\'t keep (&quot; * : &lt; &gt; ? \\ |, or a final dot or space). Rename it first.</string>
+    <string name="error_read_only">this storage can only be read.</string>
+    <string name="error_drive_gone">the drive isn\'t there. Put it back and try again.</string>
+    <string name="restore_other_storage">Choose a folder on the storage it was deleted from.</string>
+    <string name="name_drive">This drive can\'t keep \" * : &lt; &gt; ? \\ | or a final dot or space.</string>
+    <plurals name="original_not_removed">
+        <item quantity="one">%1$,d item copied, but the original was kept</item>
+        <item quantity="other">%1$,d items copied, but the originals were kept</item>
+    </plurals>
+</resources>

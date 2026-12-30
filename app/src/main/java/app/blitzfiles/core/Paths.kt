@@ -70,9 +70,10 @@ object Bin {
     /** The engine's `OLD_BIN_NAME`: a bin still there under what it was called before. */
     const val OLD_NAME = ".bolt-recycle-bin"
 
-    /** [list], the names in [dir], without the bin, old or new. Only the storage root holds it. */
+    /** [list], the names in [dir], without the bin, old or new. Only a storage root holds one. */
     fun hide(root: ByteArray, dir: ByteArray, list: PackedList): PackedList {
-        if (!dir.contentEquals(root)) return list
+        // Each card and drive has a bin of its own at its top.
+        if (!dir.contentEquals(root) && Volumes.at(dir) == null) return list
         val names = arrayOf(NAME.toByteArray(), OLD_NAME.toByteArray())
         return filterList(list) { i ->
             names.none { name ->

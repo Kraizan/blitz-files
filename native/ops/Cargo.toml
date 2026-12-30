@@ -4,8 +4,18 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
+aes = { version = "0.9.4", default-features = false }
+flate2 = { version = "1.2.0", default-features = false, features = ["zlib"] }
+hmac = { version = "0.13.0", default-features = false }
 libc = "0.2"
+# Android's own zlib, also for checksums: flate2's are Rust tables, 27 KB in each library.
+libz-sys = { version = "1.1", default-features = false }
+pbkdf2 = { version = "0.13", default-features = false }
+sha1 = { version = "0.11.0", default-features = false }
 
 [features]
 # Testing only: behave like storage that rejects the exclusive rename.
 force-fallback = []
+
+[dev-dependencies]
+zip = { version = "9.10.1", default-features = false, features = ["deflate-flate2", "aes-crypto"] }

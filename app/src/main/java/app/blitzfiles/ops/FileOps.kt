@@ -12,8 +12,15 @@ enum class Conflict {
     REPLACE,
 }
 
-/** INSIDE_REPLACED: Replace would have taken away another of the items being moved. */
-enum class SkipReason { EXISTS, SAME_ITEM, SYMLINK, SPECIAL, NO_RECORD, CANCELLED, INSIDE_REPLACED }
+/**
+ * INSIDE_REPLACED: Replace would have taken away another of the items being moved.
+ * KEPT: a move to another volume copied the item but left some or all of the original.
+ */
+enum class SkipReason {
+    EXISTS, SAME_ITEM, SYMLINK, SPECIAL, NO_RECORD, CANCELLED, INSIDE_REPLACED, KEPT,
+    /** Of a ZIP file's entries: see native/ops/src/lib.rs. */
+    UNSAFE, DAMAGED, UNSUPPORTED,
+}
 
 class SkippedEntry(val path: ByteArray, val reason: SkipReason)
 
@@ -108,6 +115,21 @@ interface FileOps {
     /** The only call that permanently removes user data. */
     fun deleteForever(
         ids: List<ByteArray>, progress: (Progress) -> Unit, cancel: AtomicBoolean,
+    ): List<Outcome>
+
+    /**
+     * Extracts [inner] of a ZIP file, or all of it, into a new folder in [destDir]. Done carries
+     * the folder's path.
+     */
+    fun extract(
+        zip: ByteArray, inner: List<ByteArray>, destDir: ByteArray, password: ByteArray?,
+        progress: (Progress) -> Unit, cancel: AtomicBoolean,
+    ): Outcome
+
+    /** Puts the sources into a new ZIP file in [destDir]. Done carries the ZIP's path. */
+    fun compress(
+        sources: List<ByteArray>, destDir: ByteArray, name: ByteArray,
+        progress: (Progress) -> Unit, cancel: AtomicBoolean,
     ): List<Outcome>
 
     /** Temporary copies that a killed copy left behind. */

@@ -14,6 +14,7 @@ import app.blitzfiles.core.Work
 import app.blitzfiles.core.nameIn
 import app.blitzfiles.core.parentPath
 import app.blitzfiles.design.Choice
+import app.blitzfiles.preview.Binned
 import app.blitzfiles.preview.Detailed
 import app.blitzfiles.preview.Details
 
@@ -76,12 +77,18 @@ class BinActions(
             Session.binSelected.clear()
             bin?.changed()
         } else {
-            Session.binOpen = false
-            actions.render()
+            leave()
         }
     }
 
-    /** The activity was recreated with the recycle bin open. */
+    /** The bin and its selection go, so that only what is opened next shows. */
+    fun leave() {
+        if (!Session.leaveBin()) return
+        if (views.pageShown) views.hidePage()
+        bin?.changed()
+        actions.render()
+    }
+
     /** The activity was recreated with the recycle bin open. */
     fun reopenBin() {
         if (Session.binOpen) binScreen().load()
@@ -141,7 +148,7 @@ class BinActions(
             dialogs.ask(activity.getString(R.string.restore), subjects.aboutBin(items),
                 activity.resources.getQuantityString(R.plurals.no_record_restore, lost, lost),
                 Choice(activity.getString(R.string.choose_a_folder)) {
-                    Session.pick = Pick(OpKind.RESTORE, ids, names, folders, places)
+                    Session.pick = Pick(OpKind.RESTORE, ids, names, folders, places, items.map { it.storedAt })
                     Session.binSelected.clear()
                     browser.beginPick()
                     actions.render()
@@ -179,8 +186,8 @@ class BinActions(
                 preparing = false
                 if (activity.isDestroyed || !inBin) return@post
                 val detailed = items.map {
-                    Detailed(it.storedAt, it.kind == TrashKind.FOLDER, -1,
-                        it.originalPath, there)
+                    Detailed(it.storedAt, it.kind == TrashKind.FOLDER, -1, it.originalPath, there,
+                        Binned(it.deletedAt) { restore(listOf(it)) })
                 }
                 val details = Details(activity, root, files, browser::openFolder, views::say, detailed, false, dialogs::dismiss)
                 dialogs.custom(activity.getString(R.string.details), details.view, details::stop)

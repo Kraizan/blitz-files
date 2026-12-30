@@ -1,5 +1,7 @@
 package app.blitzfiles.ops
 
+import app.blitzfiles.volumes.choosePlace
+import app.blitzfiles.core.Volumes
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.view.MotionEvent
@@ -64,13 +66,26 @@ class DestinationPicker(
         actions.render()
     }
 
-    /** What is being placed, for the line under the title, or null while nothing is. */
+    /** Chooses where ZIP files, or [inner] of one, are extracted to. */
+    fun extractTo(
+        zips: List<ByteArray>, inner: List<ByteArray>, innerFolders: List<Boolean>,
+        secret: ByteArray?,
+    ) {
+        val pick = Pick(OpKind.EXTRACT, zips, zips.map(::nameIn), zips.map { false },
+            inner = inner, secret = secret, innerFolders = innerFolders)
+        actions.selection.clearSelection()
+        Session.pick = pick
+        browser.beginPick()
+        actions.render()
+    }
+
     /** What is being placed, for the line under the title, or null while nothing is. */
     fun pickLine(): String? {
         val pick = Session.pick ?: return null
         if (pick.sources.size > 1) {
             return activity.resources.getQuantityString(when (pick.kind) {
                 OpKind.MOVE -> R.plurals.moving_items
+                OpKind.EXTRACT -> R.plurals.zip_files
                 OpKind.RESTORE -> R.plurals.restoring_items
                 else -> R.plurals.copying_items
             }, pick.sources.size, pick.sources.size)
@@ -87,6 +102,7 @@ class DestinationPicker(
         return activity.getString(when (pick.kind) {
             OpKind.MOVE -> R.string.moving_item
             OpKind.RESTORE -> R.string.restoring_item
+            OpKind.EXTRACT -> R.string.extracting_item
             else -> R.string.copying_item
         }, name)
     }
@@ -104,7 +120,13 @@ class DestinationPicker(
     /** Why the items can't go to [dest], or null if they can. */
     private fun refusal(pick: Pick, dest: ByteArray?): String? {
         if (dest == null) return activity.getString(R.string.choose_folder)
-        if (pick.kind == OpKind.RESTORE) return null
+        // Out of a bin is one rename, on the bin's own storage.
+        if (pick.kind == OpKind.RESTORE) {
+            val volume = Volumes.of(dest)?.path
+            return if (pick.held.all { Volumes.of(it)?.path == volume }) null
+            else activity.getString(R.string.restore_other_storage)
+        }
+        if (pick.kind == OpKind.EXTRACT) return null
         for (i in pick.sources.indices) {
             if (pick.folders[i] && isWithin(dest, pick.sources[i])) {
                 return activity.getString(
@@ -121,6 +143,7 @@ class DestinationPicker(
     private var pickBar: LinearLayout? = null
     private lateinit var pickReason: TextView
     private lateinit var pickButton: Button
+    private lateinit var places: View
     private var pressedDest: ByteArray? = null
 
     /** The dock's bar while [pick] is looking for its folder, brought up to date. */
@@ -131,9 +154,11 @@ class DestinationPicker(
         val label = activity.getString(when (pick.kind) {
             OpKind.MOVE -> R.string.move_here
             OpKind.RESTORE -> R.string.restore_here
+            OpKind.EXTRACT -> R.string.zip_extract_here
             else -> R.string.copy_here
         })
         if (pickButton.text.toString() != label) pickButton.text = label
+        places.visibility = if (Volumes.list.isEmpty()) View.GONE else View.VISIBLE
         showUsable(why == null)
         pickReason.visibility = if (why == null) View.GONE else View.VISIBLE
         if (why != null && pickReason.text.toString() != why) pickReason.text = why
@@ -170,6 +195,10 @@ class DestinationPicker(
         row.addView(activity.iconButton(R.drawable.ic_new_folder, R.string.new_folder) {
             if (!dialogs.showing) actions.naming.newFolder()
         }, size, size)
+        places = activity.iconButton(R.drawable.ic_storage, R.string.choose_storage) {
+            if (!dialogs.showing) choosePlace(activity, views, root, browser::openFolder)
+        }
+        row.addView(places, size, size)
         pickButton = makeButton()
         row.addView(pickButton, LinearLayout.LayoutParams(0, -2, 1f).apply {
             marginStart = activity.dp(Frame.FIELD_GAP)
@@ -203,6 +232,17 @@ class DestinationPicker(
         val dest = browser.destination() ?: return
         if (preparing || dialogs.showing || refusal(pick, dest) != null) return
         if (Operations.running != null) return views.say(R.string.busy)
+        // A new folder is made for it, so no name can be in the way.
+        if (pick.kind == OpKind.EXTRACT) {
+            val plan = Plan(pick.kind, pick.sources, pick.names, pick.folders, dest = dest,
+                inner = pick.inner, innerFolders = pick.innerFolders, secret = pick.secret)
+            if (actions.results.run(plan)) {
+                Session.pick = null
+                browser.pickEnded()
+                actions.render()
+            }
+            return
+        }
         preparing = true
         Work.stat.execute {
             val found = look(pick, dest)

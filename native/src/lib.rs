@@ -3,9 +3,13 @@
 //! Every body runs inside `catch_unwind`. Failures become -EIO (or a more specific -errno), as a
 //! packed error where the return type is a byte array. Nothing here unwraps.
 
+mod archive;
+mod cleanup;
 mod confine;
 mod ops;
+mod similar;
 mod text;
+mod volumes;
 
 use std::os::unix::ffi::OsStrExt;
 use std::os::fd::IntoRawFd;
@@ -179,7 +183,7 @@ pub extern "system" fn Java_app_blitzfiles_NativeCore_openRead<'a>(
 ) -> jint {
     int_call(|| {
         let path = bytes(&env, &path)?;
-        confine::check(&path)?;
+        confine::check_read(&path)?;
         let path = std::path::Path::new(std::ffi::OsStr::from_bytes(&path));
         let errno = |e: std::io::Error| e.raw_os_error().unwrap_or(EIO);
         // Opening a pipe would wait for ever.
@@ -241,7 +245,9 @@ pub extern "system" fn Java_app_blitzfiles_NativeCore_indexSearch<'a>(
     packed_call(&env, || {
         let query = bytes(&env, &query)?;
         let limit = usize::try_from(limit).map_err(|_| EIO)?;
-        cancellable(ticket, |index, cancel| index.search(&query, limit, cancel))
+        cancellable(ticket, |index, cancel| {
+            volumes::search(index, &query, limit, |index| index.search(&query, limit, cancel))
+        })
     })
 }
 
@@ -299,7 +305,13 @@ pub extern "system" fn Java_app_blitzfiles_NativeCore_indexSearchFiltered<'a>(
                 sources: &sources,
                 dated: ids.as_deref().map(Vec::as_slice),
             };
-            index.search_filtered(&query, limit, &filter, cancel)
+            // Cards and drives have no source folders, and no file times to filter by.
+            if !sources.is_empty() || dates >= 0 {
+                return index.search_filtered(&query, limit, &filter, cancel);
+            }
+            volumes::search(index, &query, limit, |index| {
+                index.search_filtered(&query, limit, &filter, cancel)
+            })
         })
     })
 }

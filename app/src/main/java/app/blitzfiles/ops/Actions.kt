@@ -1,18 +1,24 @@
 package app.blitzfiles.ops
 
 import android.app.Activity
+import app.blitzfiles.archive.ArchiveActions
 import app.blitzfiles.browse.Browser
 import app.blitzfiles.browse.BrowserViews
 import app.blitzfiles.browse.ListPane
 import app.blitzfiles.browse.Lister
 import app.blitzfiles.browse.TopBar
+import app.blitzfiles.cleanup.Cleanup
+import app.blitzfiles.cleanup.CleanupStore
 import app.blitzfiles.search.Search
 
 /**
  * What can be done with files, each job in its own part, and which of their bars the dock holds.
  * Their state is in [Session] and [Operations], which outlive the activity. Main thread only.
  */
-class Actions(activity: Activity, private val views: BrowserViews, root: ByteArray, files: FileActions) {
+class Actions(
+    private val activity: Activity, private val views: BrowserViews, root: ByteArray,
+    private val files: FileActions,
+) {
     private val subjects = SheetSubjects(activity, views, root)
     private val clashes = Clashes(activity, views, root)
     val selection = SelectionActions(activity, views, root, files, subjects)
@@ -20,14 +26,25 @@ class Actions(activity: Activity, private val views: BrowserViews, root: ByteArr
     val picker = DestinationPicker(activity, views, root, clashes, subjects)
     val bin = BinActions(activity, views, root, files, clashes, subjects)
     val results = OperationMessages(activity, views)
+    val archive by lazy { ArchiveActions(activity, views, this, files) }
 
     lateinit var topBar: TopBar
+    private lateinit var browser: Browser
+
+    /** Made when first needed. */
+    private var freeing: Cleanup? = null
+    val cleanup: Cleanup
+        get() = freeing ?: Cleanup(activity, views, this, browser).also { freeing = it }
+
+    /** The cleanup, only while it is open. */
+    val openCleanup get() = if (CleanupStore.open) cleanup else null
 
     /** Gives each part the others and the parts of the screen it calls on. */
     fun connect(
         pane: ListPane, lister: Lister, browser: Browser, search: Search, topBar: TopBar,
     ) {
         this.topBar = topBar
+        this.browser = browser
         selection.actions = this
         selection.pane = pane
         selection.lister = lister
@@ -52,6 +69,7 @@ class Actions(activity: Activity, private val views: BrowserViews, root: ByteArr
     fun destroy() {
         selection.stop()
         results.stop()
+        freeing?.destroy()
     }
 
     fun renderDock() {
@@ -64,6 +82,7 @@ class Actions(activity: Activity, private val views: BrowserViews, root: ByteArr
             // With nothing selected there is nothing to do, and the list has the room.
             Session.binOpen && bin.idle -> views.noBar
             Session.binOpen -> bin.bar()
+            openCleanup?.showing == true -> views.noBar
             selection.selectionShown -> selection.bar()
             else -> null
         })
@@ -71,7 +90,7 @@ class Actions(activity: Activity, private val views: BrowserViews, root: ByteArr
 
     /** Brings the dock, the status and the recycle bin in line with the state. */
     fun render() {
-        views.showOverlay(if (bin.inBin) bin.view() else null)
+        views.showOverlay(if (bin.inBin) bin.view() else openCleanup?.overlay())
         renderDock()
         results.renderStatus()
         topBar.updateLine()

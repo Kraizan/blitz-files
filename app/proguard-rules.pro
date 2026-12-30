@@ -9,6 +9,9 @@
 -keep class app.blitzfiles.view.text.NativeText {
     <methods>;
 }
+-keep class app.blitzfiles.search.NativeSearch {
+    <methods>;
+}
 
 # Shorter class names, and no run-time null checks in Kotlin code. Keeps the APK under 2 MB.
 -repackageclasses

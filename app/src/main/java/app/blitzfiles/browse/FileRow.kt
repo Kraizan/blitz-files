@@ -285,6 +285,12 @@ class FileRow(
         info.text = shown.name
         // A description is read in place of the text, so it has to say the name too.
         info.contentDescription = shown.name + ", " + typeNames[shown.icon]
+        // "Similar names" is only drawn over the row, so the row says it, as a heading.
+        if (listing?.similarFrom == position) {
+            info.contentDescription = context.getString(R.string.similar_names) + ", " +
+                info.contentDescription
+            info.isHeading = true
+        }
         info.stateDescription = shown.detail
         val click = when {
             !selecting -> R.string.open

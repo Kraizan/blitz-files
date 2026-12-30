@@ -513,3 +513,37 @@ pub(crate) fn set_mtime(fd: &OwnedFd, (seconds, nanos): (i64, i64)) -> Res<()> {
     // SAFETY: valid descriptor and a two-element array.
     check(unsafe { libc::futimens(fd.as_raw_fd(), times.as_ptr()) }).map(drop)
 }
+
+/// A ZIP's date and time, which are in local time, as seconds since 1970; 0 if unset.
+pub(crate) fn from_dos(date: u16, time: u16) -> i64 {
+    if date == 0 {
+        return 0;
+    }
+    // SAFETY: tm is plain data.
+    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+    tm.tm_year = i32::from(date >> 9) + 80;
+    tm.tm_mon = i32::from((date >> 5) & 15) - 1;
+    tm.tm_mday = i32::from(date & 31);
+    tm.tm_hour = i32::from(time >> 11);
+    tm.tm_min = i32::from((time >> 5) & 63);
+    tm.tm_sec = i32::from(time & 31) * 2;
+    tm.tm_isdst = -1;
+    // SAFETY: a filled tm.
+    #[allow(clippy::unnecessary_cast)]
+    let at = unsafe { libc::mktime(&mut tm) } as i64;
+    at.max(0)
+}
+
+/// (date, time) as a ZIP writes them. It starts at 1980.
+pub(crate) fn to_dos(seconds: i64) -> (u16, u16) {
+    let at = seconds as libc::time_t;
+    // SAFETY: tm is plain data.
+    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+    // SAFETY: valid pointers.
+    if unsafe { libc::localtime_r(&at, &mut tm) }.is_null() || tm.tm_year < 80 {
+        return (33, 0);
+    }
+    let date = ((tm.tm_year - 80).min(127) << 9) | ((tm.tm_mon + 1) << 5) | tm.tm_mday;
+    let time = (tm.tm_hour << 11) | (tm.tm_min << 5) | (tm.tm_sec.min(59) / 2);
+    (date as u16, time as u16)
+}

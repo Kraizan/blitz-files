@@ -7,8 +7,10 @@ A file manager for Android whose reason to exist is speed. v1 wins on browse and
 In: home screen, browse, search by name and folder, thumbnails, open, share, select, copy, move,
 rename, new folder, sort, recycle bin with undo, storage overview.
 
-Next: grouped results (such as statements by month), spelling variants, folder sizes, largest
-files, duplicates. Later: archives, SD card and USB, favourites, text inside photos and PDFs.
+Added in 0.3.0: similar names in search, ZIP files, free up space (duplicates, large files, old
+downloads, APK files), favourites, SD cards and USB drives.
+
+Later: grouped results (such as statements by month), folder sizes, text inside photos and PDFs.
 
 Out: cloud storage, network drives, root access.
 
@@ -123,3 +125,6 @@ createDir, listTrash and listLeftovers. Operations return a report with a result
 - Every operation checks the real disk, never the index.
 - A move across volumes deletes the source only after the copy is complete and verified.
 - Never follow symlinks during recursive delete.
+- Each card or drive has its own bin, so deleting there never copies across volumes.
+- Nothing in a ZIP can be written outside the folder it is extracted to.
+- Files count as duplicates only when all their bytes are the same.

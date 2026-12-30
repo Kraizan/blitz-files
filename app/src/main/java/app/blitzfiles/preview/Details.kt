@@ -1,5 +1,6 @@
 package app.blitzfiles.preview
 
+import app.blitzfiles.core.Volumes
 import android.graphics.Bitmap
 import android.graphics.RectF
 import app.blitzfiles.view.pdf.PdfPreviews
@@ -26,6 +27,7 @@ import app.blitzfiles.NativeCore
 import app.blitzfiles.R
 import app.blitzfiles.core.Dates
 import app.blitzfiles.core.ICON_APK
+import app.blitzfiles.archive.isArchiveCopy
 import app.blitzfiles.core.ICON_ARCHIVE
 import app.blitzfiles.core.ICON_AUDIO
 import app.blitzfiles.core.ICON_DOCUMENT
@@ -63,6 +65,7 @@ import app.blitzfiles.design.sheetText
 import app.blitzfiles.design.slanted
 import app.blitzfiles.design.spPx
 import app.blitzfiles.ops.FileActions
+import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 
 // Text sizes and line heights, sp.
@@ -90,12 +93,16 @@ private const val LINES = 4
 
 /**
  * One thing details are of. [size] is -1 if not yet known. [place] is the path to show, or
- * null if nobody knows where it was; [open] whether that place can be gone to.
+ * null if nobody knows where it was; [open] whether that place can be gone to. [binned] is set
+ * for what is in the recycle bin, whose [place] is where it was.
  */
 class Detailed(
     val path: ByteArray, val folder: Boolean, val size: Long,
-    val place: ByteArray? = path, val open: Boolean = true,
+    val place: ByteArray? = path, val open: Boolean = true, val binned: Binned? = null,
 )
+
+/** When something in the recycle bin was deleted, if known, and how to put it back. */
+class Binned(val deletedAt: Long?, val restore: () -> Unit)
 
 /**
  * What the Details sheet holds: of one item, its picture or block, name, facts and place; of
@@ -215,6 +222,7 @@ class Details(
             if (!item.folder && item.size >= 0) size(item.size) else waiting)
         fact(R.string.detail_type, typeName(name, kind))
         val modified = fact(R.string.detail_modified, waiting)
+        item.binned?.deletedAt?.let { fact(R.string.detail_deleted, Dates().dayAndTime(it)) }
         val extra = when {
             item.folder -> fact(R.string.detail_items, waiting)
             kind == ICON_IMAGE -> fact(R.string.detail_dimensions, waiting)
@@ -242,12 +250,29 @@ class Details(
     private fun addPlace(column: LinearLayout, item: Detailed) {
         column.put(label(main.getString(R.string.location)), 12)
         val place = item.place
-        column.put(main.sheetText(
-            if (place == null) main.getString(R.string.no_record) else place(parentPath(place)),
-            Style.SECONDARY, 20f, face = Style.BOLD).apply {
-                gapUnder(Frame.TEXT_TO_BUTTONS)
+        val folder = if (place == null) main.getString(R.string.no_record) else place(parentPath(place))
+        fun line(value: String) = main.sheetText(value, Style.SECONDARY, 20f, face = Style.BOLD)
+        val binned = item.binned
+        if (binned != null) {
+            column.put(line(main.getString(R.string.recycle_bin)))
+            column.put(label(main.getString(R.string.deleted_from)), 12)
+        }
+        column.put(line(folder).apply { gapUnder(Frame.TEXT_TO_BUTTONS) })
+        if (binned != null) {
+            column.put(PartsRow(main).apply {
+                tag = STICKY
+                fun add(@androidx.annotation.StringRes title: Int, run: () -> Unit) =
+                    addView(PartView(main, main.getString(title), Fill.QUIET, null, Style.MARK) { run() })
+                add(R.string.restore) {
+                    close()
+                    binned.restore()
+                }
+                if (place != null && item.open) add(R.string.open_original_folder) {
+                    close()
+                    openFolder(parentPath(place))
+                }
             })
-        if (place != null) {
+        } else if (place != null) {
             val open = if (inFolder) R.string.open else R.string.open_folder
             column.put(PartsRow(main).apply {
                 tag = STICKY
@@ -272,7 +297,14 @@ class Details(
         val extra = facts.extra
         read {
             val values = LongArray(2) { -1 }
-            NativeCore.statEntries(root, packList(listOf(item.path)), 0, 1, values)
+            if (isArchiveCopy(main, item.path)) {
+                // The app's own file, which the engine of a test build does not stat.
+                val copy = File(path)
+                values[0] = copy.length()
+                values[1] = copy.lastModified() / 1000
+            } else {
+                NativeCore.statEntries(root, packList(listOf(item.path)), 0, 1, values)
+            }
             show {
                 if (!item.folder && values[0] >= 0) bytes.text = size(values[0])
                 if (!item.folder && values[0] < 0) bytes.text = main.getString(R.string.unknown)
@@ -341,9 +373,12 @@ class Details(
 
     private fun place(folder: ByteArray): String {
         val path = String(folder, Charsets.UTF_8)
-        if (!isWithin(folder, root)) return path
-        val under = path.removePrefix(String(root, Charsets.UTF_8)).split('/').filter { it.isNotEmpty() }
-        return (listOf(main.getString(R.string.internal_storage)) + under).joinToString(" \u203a ")
+        val volume = Volumes.of(folder)
+        val top = volume?.root ?: root
+        if (!isWithin(folder, top)) return path
+        val under = path.removePrefix(String(top, Charsets.UTF_8)).split('/').filter { it.isNotEmpty() }
+        val name = volume?.label ?: main.getString(R.string.internal_storage)
+        return (listOf(name) + under).joinToString(" \u203a ")
     }
 
     private fun copy(path: String) {

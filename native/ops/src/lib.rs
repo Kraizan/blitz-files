@@ -7,18 +7,24 @@
 //!   following symlinks.
 //! - One volume only; anything that would cross volumes is EXDEV.
 
+pub mod archive;
 mod copy;
 mod older;
 #[cfg(test)]
 mod fault_tests;
 #[cfg(test)]
 mod faults;
+#[cfg(test)]
+mod volume_tests;
 mod sys;
 mod trash;
+mod volumes;
 
 pub use older::open_adopting;
+pub use volumes::{Router, Volume};
 
 use std::os::fd::OwnedFd;
+use std::os::unix::ffi::OsStrExt;
 use sys::{Id, Res};
 
 /// What to do when the destination name is taken.
@@ -44,6 +50,14 @@ pub enum SkipReason {
     /// A bin item with no readable record has no place to be restored to.
     NoRecord,
     Cancelled,
+    /// A move to another volume copied this item but did not remove all of the original.
+    Kept,
+    /// A name in an archive that would lead outside its folder, or can't be a file's name.
+    Unsafe,
+    /// An archive's entry that isn't what the archive says.
+    Damaged,
+    /// An archive's entry packed in a way this can't read.
+    Unsupported,
 }
 
 /// What happened to one item.
@@ -109,6 +123,10 @@ pub struct Ops {
     /// A second bin that is listed, restored from and deleted from, and never put into.
     pub(crate) older: Option<Comps>,
     pub(crate) workers: usize,
+    /// Set for a card or drive; see [`Ops::removable`].
+    pub(crate) removable: bool,
+    /// The largest file this storage takes.
+    pub(crate) max_file: u64,
 }
 
 /// An open folder below the root, with the identity of every folder from the root down to it.
@@ -225,7 +243,7 @@ impl Ops {
         }
         let root_fd = sys::open_root(if root.is_empty() { b"/" } else { &root })?;
         let root_dev = sys::id_of(&sys::fstat(&root_fd)?).0;
-        let mut ops = Ops { root, root_fd, root_dev, bin: Vec::new(), older: None, workers: 4 };
+        let mut ops = Ops { root, root_fd, root_dev, bin: Vec::new(), older: None, workers: 4, removable: false, max_file: u64::MAX };
         ops.bin = ops.parse(bin_dir.as_ref())?;
         sys::recover(&ops.root_fd, &ops.bin);
         Ok(ops)
@@ -248,6 +266,35 @@ impl Ops {
     pub fn with_workers(mut self, workers: usize) -> Ops {
         self.workers = workers.clamp(1, 32);
         self
+    }
+
+    /// For a card or USB drive, which is FAT or exFAT: names those can't keep are refused, a file
+    /// over `max_file` bytes is refused before any of its item is copied, and storage that
+    /// won't take a file's date does not fail the copy.
+    pub fn removable(mut self, max_file: u64) -> Ops {
+        self.removable = true;
+        self.max_file = max_file;
+        self
+    }
+
+    /// Whether this volume's bin has the item `id`.
+    pub fn holds(&self, id: &[u8]) -> bool {
+        valid_name(id).is_ok()
+            && self.bins().any(|bin| {
+                let comps: Comps =
+                    bin.iter().cloned().chain([b"files".to_vec(), id.to_vec()]).collect();
+                std::fs::symlink_metadata(std::ffi::OsStr::from_bytes(&self.full_path(&comps)))
+                    .is_ok()
+            })
+    }
+
+    /// EILSEQ for a name that this storage can't keep as it is.
+    pub(crate) fn fitting(&self, name: &[u8]) -> Res<()> {
+        let bad = |b: &u8| *b < 32 || b"\"*:<>?\\|".contains(b);
+        if self.removable && (name.iter().any(bad) || matches!(name.last(), Some(b'.' | b' '))) {
+            return Err(libc::EILSEQ);
+        }
+        Ok(())
     }
 
     /// Splits an absolute path strictly inside the root into its components.
@@ -536,6 +583,7 @@ impl Ops {
     pub fn rename(&self, path: &[u8], new_name: &[u8]) -> Result<Vec<u8>, i32> {
         let comps = self.parse(path)?;
         valid_name(new_name)?;
+        self.fitting(new_name)?;
         let guard = self.guard()?;
         let (parent, st) = self.item(&guard, &comps)?;
         let old = comps.last().ok_or(libc::EPERM)?.as_slice();
@@ -585,6 +633,7 @@ impl Ops {
     pub fn create_dir(&self, parent: &[u8], name: &[u8]) -> Result<Vec<u8>, i32> {
         let mut comps = self.parse_dir(parent)?;
         valid_name(name)?;
+        self.fitting(name)?;
         let guard = self.guard()?;
         let dir = self.open(&guard, &comps)?;
         comps.push(name.to_vec());

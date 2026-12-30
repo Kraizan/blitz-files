@@ -69,7 +69,7 @@ class LayoutTest {
     fun whatIsPressedOnHomeIsBigEnough() = each { width, height, scale, density, recent ->
         val plan = plan(width, height, scale, density, recent)
         val least = (Space.TOUCH * density).toInt()
-        val pressed = plan.types + plan.storage + plan.bin + listOfNotNull(plan.seeAll)
+        val pressed = plan.types + plan.places + listOfNotNull(plan.seeAll)
         plan.seeAll?.let { assertTrue("${width}x$height: $it", it.top >= 0) }
         for (box in pressed) {
             assertTrue("${width}x$height at $scale: $box", box.width >= least && box.height >= least)
@@ -81,7 +81,7 @@ class LayoutTest {
         val plan = plan(width, height, scale, density, recent)
         val edge = (Space.EDGE * density + 0.5f).toInt()
         assertEquals(edge, plan.types.minOf { it.left })
-        assertEquals(edge, plan.storage.left)
+        assertEquals(edge, plan.places[0].left)
         // Columns are whole pixels, so the last may fall short by a few.
         val end = (width * density).toInt() - edge
         assertTrue(end - plan.types.maxOf { it.right } in 0..8)
@@ -114,7 +114,7 @@ class LayoutTest {
         assertEquals(82, plan.picture)
         // With the dock's 8, ten over the search field.
         assertEquals(636, plan.bottom)
-        assertEquals(634, plan.bin.bottom)
+        assertEquals(634, plan.places[1].bottom)
     }
 
     /** The gaps over and under Recent and over and under File types, and over the places. */
@@ -127,7 +127,7 @@ class LayoutTest {
             recent?.let { plan.recent!!.top - it.bottom },
             types?.let { it.top - (plan.recent ?: over).bottom },
             types?.let { plan.types[0].top - it.bottom },
-            plan.storage.top - plan.types.maxOf { it.bottom })
+            plan.places[0].top - plan.types.maxOf { it.bottom })
     }
 
     @Test
@@ -192,5 +192,63 @@ class LayoutTest {
                 assertEquals(4, shape.size)
             }
         }
+    }
+
+    @Test
+    fun favouritesAndMorePlacesStillFitWithoutOverlap() = each { width, height, scale, density, recent ->
+        val wide = (width * density).toInt()
+        val viewport = maxOf(0, ((height - 144) * density).toInt())
+        for (places in listOf(2, 3, 5)) {
+            val plan = homePlan(wide, viewport, density, scale >= 1.5f, recent,
+                Favoured(density, scale), hasFavourites = true, placeCount = places)
+            val at = "${width}x$height at $scale, density $density, $places places"
+            assertEquals(at, places, plan.places.size)
+            val boxes = plan.boxes
+            for (box in boxes) {
+                assertTrue("$at: $box outside", box.left >= 0 && box.right <= wide &&
+                    box.top >= 0 && box.bottom <= plan.bottom)
+            }
+            for (i in boxes.indices) for (j in i + 1 until boxes.size) {
+                val a = boxes[i]
+                val b = boxes[j]
+                assertTrue("$at: $a over $b", a.right <= b.left || b.right <= a.left ||
+                    a.bottom <= b.top || b.bottom <= a.top)
+            }
+            val row = plan.favourites!!
+            assertTrue(at, plan.types.all { it.top >= row.bottom })
+            plan.recent?.let { if (row.left == it.left) assertTrue(at, row.top >= it.bottom) }
+            // A favourite never folds the map away.
+            val without = homePlan(wide, viewport, density, scale >= 1.5f, recent,
+                Favoured(density, scale), placeCount = places)
+            assertEquals(at, without.folded, plan.folded)
+        }
+    }
+
+    @Test
+    fun threePlacesShareOneRowAboveTheFold() {
+        for (scale in listOf(1f, 1.3f)) {
+            val viewport = 780 - 144
+            val plan = homePlan(360, viewport, 1f, false, true, Stacked(scale), placeCount = 3)
+            val (first, second, third) = plan.places
+            assertEquals(listOf(first.top, first.top), listOf(second.top, third.top))
+            assertEquals(listOf(first.width, first.width), listOf(second.width, third.width))
+            assertTrue("$scale: $first", first.bottom <= viewport)
+        }
+        // Four make two rows of two.
+        val four = homePlan(360, 636, 1f, false, true, Fake(1f, 1f), placeCount = 4).places
+        assertEquals(four[0].top, four[1].top)
+        assertEquals(four[2].top, four[3].top)
+        assertTrue(four[2].top > four[0].bottom)
+    }
+
+    /** A narrow place has its icon and two lines of label over its second line. */
+    private class Stacked(private val scale: Float) : HomeMeasure by Fake(1f, scale) {
+        override fun place(width: Int, least: Int) =
+            maxOf(least, 16 + 26 + 2 * ceil(16f * scale).toInt() + ceil(14f * scale).toInt())
+    }
+
+    private class Favoured(density: Float, scale: Float) : HomeMeasure by Fake(density, scale) {
+        private val row = (48 * density).toInt()
+        override fun favourite() = row
     }
 }

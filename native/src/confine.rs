@@ -58,6 +58,24 @@ pub fn check_root(root: &[u8]) -> Result<(), i32> {
     if TEST_ROOT.is_none_or(|test| test.as_bytes() == root) { Ok(()) } else { Err(libc::EPERM) }
 }
 
+/// EPERM for a file of the app's own that a test build may not write: it may write only in the
+/// app's private storage, never in the user's.
+pub fn check_private(path: &[u8]) -> Result<(), i32> {
+    if TEST_ROOT.is_none() || inside(b"/data", path) { Ok(()) } else { Err(libc::EPERM) }
+}
+
+/// [`check`] for opening a file to read, which also lets a test build read the copies it made in
+/// its own cache of files inside ZIPs.
+pub fn check_read(path: &[u8]) -> Result<(), i32> {
+    check(path).or_else(|refused| if own_copy(path) { Ok(()) } else { Err(refused) })
+}
+
+fn own_copy(path: &[u8]) -> bool {
+    const COPIES: &[u8] = b"/cache/zip/";
+    (inside(b"/data/user", path) || inside(b"/data/data", path))
+        && path.windows(COPIES.len()).any(|part| part == COPIES)
+}
+
 /// [`check`] for every entry of a packed list, as full paths or as names in `dir`.
 pub fn check_entries(dir: &[u8], listing: &[u8]) -> Result<(), i32> {
     if TEST_ROOT.is_none() {
@@ -78,6 +96,18 @@ pub fn check_entries(dir: &[u8], listing: &[u8]) -> Result<(), i32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_apps_own_copies_are_read_beside_the_root() {
+        assert!(own_copy(b"/data/user/0/app/cache/zip/1a/Boarding pass.pdf"));
+        assert!(own_copy(b"/data/data/app/cache/zip/1a/a.txt"));
+        for path in [
+            "/data/user/0/app/files/a", "/data/user/0/app/cache/zip/../../files/a",
+            "/data/media/0/cache/zip/a", "/storage/emulated/0/cache/zip/a",
+        ] {
+            assert!(!own_copy(path.as_bytes()), "{path}");
+        }
+    }
 
     #[test]
     fn nothing_outside_the_root_passes() {

@@ -57,7 +57,7 @@ class BackNavigation(
         if (Build.VERSION.SDK_INT < 33) return
         val callback = backCallback as OnBackInvokedCallback? ?: return
         val wanted = opener.showing || views.sheetShown || actions.naming.naming || actions.selection.selecting || actions.bin.inBin ||
-            actions.selection.picking || views.pageShown || search.searching || browser.target.isNotEmpty()
+            actions.selection.picking || actions.openCleanup?.handlesBack == true || views.pageShown || search.searching || browser.target.isNotEmpty()
         if (wanted == takesBack) return
         takesBack = wanted
         if (wanted) {
@@ -70,7 +70,8 @@ class BackNavigation(
 
     /** Whether back now leaves a folder. */
     private fun goesUp() = browser.target.isNotEmpty() && !views.sheetShown && !opener.showing &&
-        !actions.naming.naming && !actions.selection.selecting && !actions.bin.inBin && !views.pageShown && !search.searching
+        !actions.naming.naming && !actions.selection.selecting && !actions.bin.inBin && !views.pageShown && !search.searching &&
+        actions.openCleanup?.showing != true
 
     fun back() {
         when {
@@ -84,6 +85,7 @@ class BackNavigation(
                 else actions.picker.cancelPick()
             views.pageShown -> menus.closeSettings()
             search.searching -> search.close(restoreFolder = true)
+            actions.openCleanup?.handlesBack == true -> actions.cleanup.back()
             browser.target.isNotEmpty() -> browser.goBack()
             else -> leave()
         }

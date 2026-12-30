@@ -1,7 +1,7 @@
 <img src="docs/images/banner.png" alt="Blitz Files: the Android file manager that starts opening a folder before you lift your finger">
 
 Blitz Files is a file manager for Android, built to be faster than the one on your phone. No ads, no
-tracking, no internet access, and only 1.7 MB.
+tracking, no internet access, and only 2 MB.
 
 <p align="center">
   <img src="docs/images/home-dark.png" width="24%" alt="Home screen in the dark theme: a map of what fills the phone, recent files and file types">
@@ -51,7 +51,11 @@ Our first version needed 424 ms for the 10,000-file folder. It now takes 39 ms.
 ## What you get
 
 - **A map of your storage:** the more space something takes, the bigger its block.
-- **Search as you type,** with filters you can combine, such as PDFs and photos.
+- **Search as you type,** with filters you can combine, such as PDFs and photos. Misspelled names are found
+  too: "hdfc bnak statment" finds "HDFC Bank-Statement 2026.pdf".
+- **ZIP files that open like folders.** Extract all or some of the files, compress, and use passwords.
+- **Free up space:** duplicates, large files, old downloads and APK files in one place.
+- **SD cards and USB drives,** each with its own recycle bin, and **favourites** on the home screen.
 - **Built-in viewers** for photos, PDFs, videos, music and text. A 200 MB text file shows its first lines in 55 ms.
 - **Everything for organising:** copy, move, rename, share, sort, and select many files by dragging.
 - **A recycle bin with undo.** Nothing is overwritten without asking.

@@ -11,6 +11,7 @@ import android.provider.MediaStore.Files.FileColumns
 import app.blitzfiles.BuildConfig
 import app.blitzfiles.NativeCore
 import app.blitzfiles.R
+import app.blitzfiles.cleanup.CleanupStore
 import app.blitzfiles.core.ICON_APK
 import app.blitzfiles.core.ICON_ARCHIVE
 import app.blitzfiles.core.ICON_AUDIO
@@ -28,8 +29,10 @@ import app.blitzfiles.core.endings
 import app.blitzfiles.core.iconFor
 import app.blitzfiles.core.outsideTestRoot
 import app.blitzfiles.core.storageRootPath
+import app.blitzfiles.favourites.Favourites
 import app.blitzfiles.preview.MediaIds
 import app.blitzfiles.preview.Thumbnails
+import app.blitzfiles.volumes.HomeVolumes
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
@@ -75,7 +78,11 @@ private fun named(vararg endings: String) =
     endings.joinToString(" OR ", "(", ")") { "${FileColumns.DATA} LIKE '%$it'" }
 
 /** A kind of file, listed from everywhere in internal storage. */
-enum class Category(val label: Int, private val where: () -> String, val recent: Boolean = false) {
+enum class Category(
+    val label: Int, private val where: () -> String, val recent: Boolean = false,
+    /** One of "Free up space"'s lists, whose files its own scan found. */
+    val cleanup: Boolean = false,
+) {
     IMAGES(R.string.images, { media(FileColumns.MEDIA_TYPE_IMAGE) }),
     VIDEOS(R.string.videos, { media(FileColumns.MEDIA_TYPE_VIDEO) }),
     AUDIO(R.string.audio, { media(FileColumns.MEDIA_TYPE_AUDIO) }),
@@ -95,7 +102,12 @@ enum class Category(val label: Int, private val where: () -> String, val recent:
     RECENT_VIDEOS(R.string.recent, { media(FileColumns.MEDIA_TYPE_VIDEO) }, true),
 
     /** The map's Other files: every file that is none of its four media types, biggest first. */
-    OTHER(R.string.other_files, { "$ANY_FILE AND NOT ${mediaFiles()}" });
+    OTHER(R.string.other_files, { "$ANY_FILE AND NOT ${mediaFiles()}" }),
+
+    DUPLICATES(R.string.duplicates, { "" }, cleanup = true),
+    LARGE_FILES(R.string.large_files, { "" }, cleanup = true),
+    OLD_DOWNLOADS(R.string.old_downloads, { "" }, cleanup = true),
+    SPARE_APKS(R.string.apk_files, { "" }, cleanup = true);
 
     val selection get() = where()
 
@@ -221,6 +233,9 @@ object HomeStore {
 
     /** The saved numbers, or on a first start the space alone. */
     private fun last(context: Context): HomeData? {
+        // Read with home's numbers, so that they are there in the first frame.
+        Favourites.load(context)
+        HomeVolumes.load(context)
         val file = file(context)
         // Where it was before, which Android may clear.
         if (!file.exists()) File(context.cacheDir, CACHE_NAME).renameTo(file)
@@ -548,6 +563,8 @@ private fun holds(category: Category, file: TestFile): Boolean {
         Category.OTHER -> kind !in MEDIA_KINDS
         Category.RECENT_DOWNLOADS -> file.path.startsWith(
             "${storageRootPath()}/${StorageFolders.DOWNLOAD}/")
+        Category.DUPLICATES, Category.LARGE_FILES, Category.OLD_DOWNLOADS,
+        Category.SPARE_APKS -> false
     }
 }
 
@@ -577,6 +594,8 @@ class CategoryFiles(
     val list: ByteArray, val dates: LongArray,
     /** For a list that is sorted by size. */
     val sizes: LongArray? = null,
+    /** For identical files: the number of the set each is in. */
+    val sets: IntArray? = null,
 )
 
 /**
@@ -584,6 +603,7 @@ class CategoryFiles(
  * Blocking. No object is made for each file.
  */
 fun queryCategory(context: Context, category: Category, signal: CancellationSignal): CategoryFiles? {
+    if (category.cleanup) return CleanupStore.files(category)
     // The test build lists from the same source as its home.
     if (BuildConfig.TEST_ROOT.isNotEmpty()) {
         val files = testFiles(context).filter { holds(category, it) }

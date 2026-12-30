@@ -39,6 +39,12 @@ object Empties {
         Category.RECENT_DOWNLOADS -> downloads
         Category.RECENT, Category.RECENT_IMAGES, Category.RECENT_DOCUMENTS,
         Category.RECENT_VIDEOS -> recent
+        Category.DUPLICATES, Category.LARGE_FILES, Category.OLD_DOWNLOADS,
+        Category.SPARE_APKS -> cleanup
+    }
+
+    private val cleanup by lazy {
+        Empty(R.string.no_cleanup_files, R.string.no_cleanup_files_line, Shape.BIN)
     }
 
     /** Recent's words under its Downloads chip, with that place's arrow. */

@@ -18,6 +18,8 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import app.blitzfiles.R
+import app.blitzfiles.archive.copyOrigin
+import app.blitzfiles.archive.isArchiveCopy
 import app.blitzfiles.browse.Browser
 import app.blitzfiles.browse.BrowserViews
 import app.blitzfiles.core.Dates
@@ -155,7 +157,7 @@ class Viewer(
     private var lightBars = 0
 
     private fun bars(themed: Boolean) = ViewerBars(activity, themed,
-        { content?.wrap = it }, { close() }, ::share, ::delete, ::details, ::openWith)
+        { content?.wrap = it }, { close() }, ::share, ::delete, ::details, ::openWith, ::extract)
 
     /** The dark bars, or those in the app's colours, with the phone's bar icons to match. */
     private fun use(next: ViewerBars) {
@@ -188,6 +190,7 @@ class Viewer(
         forwards = true
         stage.album = made
         stage.visibility = View.VISIBLE
+        markCopy(first.toByteArray())
         want()
         stage.open(cellOf(first))
         describe()
@@ -218,6 +221,8 @@ class Viewer(
             bars.show(true, animate = false)
             layer.setBackgroundColor(activity.getColor(R.color.background))
         }
+        // After the bars are the ones it will use.
+        markCopy(path)
         holder.addView(shown.view, FrameLayout.LayoutParams(MATCH, MATCH))
         shown.show(path, events(path))
         layer.requestApplyInsets()
@@ -230,6 +235,7 @@ class Viewer(
         album = null
         alone = path
         alone(path)
+        markCopy(path)
         val made = video()
         made.layoutParams = FrameLayout.LayoutParams(MATCH, MATCH)
         made.pane.visibility = View.VISIBLE
@@ -527,6 +533,16 @@ class Viewer(
         file?.let { files.openWith(it) }
     }
 
+    private fun markCopy(path: ByteArray) =
+        bars.inArchive(isArchiveCopy(activity, path), copyOrigin(path) != null)
+
+    private fun extract() {
+        val origin = file?.let(::copyOrigin) ?: return
+        // What follows, progress and perhaps a password, is over the list.
+        close()
+        actions.archive.extractCopied(origin)
+    }
+
     private fun delete() {
         val bytes = file ?: return
         actions.results.run(Plan(OpKind.TRASH, listOf(bytes), listOf(nameIn(bytes)), listOf(false)))
@@ -557,11 +573,12 @@ class Viewer(
     private fun details() {
         val bytes = file ?: return
         if (views.sheetShown) return
+        val origin = copyOrigin(bytes)
         val size = album?.current?.let { pages.page(it)?.size } ?: -1
         val details = Details(activity, root, files, { folder ->
             close()
             browser.openFolder(folder)
-        }, views::say, listOf(Detailed(bytes, false, size, bytes, parentPath(bytes).isNotEmpty())),
+        }, views::say, listOf(Detailed(bytes, false, size, origin?.place ?: bytes, parentPath(bytes).isNotEmpty())),
             false, views::hideSheet)
         views.sheets.custom(activity.getString(R.string.details), details.view, details::stop)
     }

@@ -54,6 +54,13 @@ fn main() {
             println!("entries={}", i.len());
             measure("search", num(3, 100), || i.search(arg(2).as_bytes(), 200, &live), packed_count);
         }
+        "similar" => {
+            let i = index::synthetic(num(1, 100_000));
+            println!("entries={}", i.len());
+            let (all, none) = (index::Filter::default(), index::Extras::default());
+            let similar = || i.similar(arg(2).as_bytes(), 200, &all, &none, 0, usize::MAX, &live);
+            measure("similar", num(3, 100), || similar().paths, packed_count);
+        }
         "browse" => {
             let (i, path) = index::synthetic_browse(num(1, 500_000), num(2, 10_000));
             println!("entries={}", i.len());
@@ -63,6 +70,7 @@ fn main() {
         _ => {
             eprintln!("usage: blitz_bench list <dir> [runs] | index <root> <cache> [threads] [runs]");
             eprintln!("       search <cache> <root> <query> [runs] | synthetic <count> <query> [runs]");
+            eprintln!("       similar <count> <query> [runs]");
             eprintln!("       browse [count] [folder-size] [runs]");
             std::process::exit(2);
         }

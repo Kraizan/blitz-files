@@ -1,5 +1,6 @@
 package app.blitzfiles.ops
 
+import app.blitzfiles.core.Volumes
 import android.annotation.SuppressLint
 import android.content.Context
 import app.blitzfiles.OpService
@@ -9,10 +10,11 @@ import app.blitzfiles.core.Work
 import app.blitzfiles.core.keyOf
 import app.blitzfiles.core.parentPath
 import app.blitzfiles.core.storageRootPath
+import app.blitzfiles.favourites.Favourites
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
-enum class OpKind { COPY, MOVE, TRASH, RESTORE, DELETE, RENAME, NEW_FOLDER }
+enum class OpKind { COPY, MOVE, TRASH, RESTORE, DELETE, RENAME, NEW_FOLDER, EXTRACT, COMPRESS }
 
 /**
  * One confirmed operation. Everything it acts on is copied here when the user confirms, and it can
@@ -29,15 +31,26 @@ class Plan(
     /** For a restore with a [dest]: which items go there. The others go back where they were. */
     toDest: List<Boolean> = emptyList(),
     val conflict: Conflict = Conflict.SKIP,
-    /** The new name, for a rename or a new folder. */
+    /** The new name, for a rename, a new folder or a new ZIP file. */
     val name: ByteArray? = null,
+    /** For extracting one ZIP file: the paths inside it, empty for all. */
+    val inner: List<ByteArray> = emptyList(),
+    /** Whether each of [inner] is a folder. */
+    val innerFolders: List<Boolean> = emptyList(),
+    /** For extracting: the password, which is never written down. */
+    val secret: ByteArray? = null,
 ) {
     val sources = sources.toList()
     val names = names.toList()
     val folders = folders.toList()
     val toDest = toDest.toList()
     var started = false
+    /** For a move to the bin from "Free up space": the bytes of each source. */
+    var freeable: List<Long>? = null
 }
+
+/** Makes something new and leaves its sources: undone by moving what it made to the bin. */
+val OpKind.makes get() = this == OpKind.EXTRACT || this == OpKind.COMPRESS
 
 /** Why an operation was cancelled by something other than the user. */
 enum class Stop {
@@ -63,13 +76,18 @@ val Running.stopping: Int
         else -> R.string.cancelled_copy
     }
 
-class Finished(val plan: Plan, val outcomes: List<Outcome>, val stop: Stop? = null) {
-    /** Ids that Undo restores: exactly what this action put in the bin. */
+class Finished(
+    val plan: Plan, val outcomes: List<Outcome>, val stop: Stop? = null,
+    /** The name of a card or drive that was taken out while this ran. */
+    val lost: String? = null,
+) {
+    /** Which outcomes Undo takes back: what this action put in the bin, or what it made. */
     val undoable: List<Int> =
-        if (plan.kind != OpKind.TRASH) emptyList()
+        if (plan.kind != OpKind.TRASH && !plan.kind.makes) emptyList()
         else outcomes.indices.filter {
             val outcome = outcomes[it]
             outcome is Outcome.Done ||
+                plan.kind.makes && outcome is Outcome.Partial ||
                 outcome is Outcome.Unconfirmed && outcome.path.isNotEmpty()
         }
 }
@@ -154,12 +172,17 @@ object Operations {
         running = next
         finished = null
         val app = context.applicationContext
-        // A copy goes to the service now, while the app is sure to be visible.
-        if (plan.kind == OpKind.COPY) OpService.begin(app, next)
+        Volumes.start(app)
+        // A long one goes to the service now, while the app is sure to be visible. A move is as
+        // long as a copy when it goes to or from a card or drive.
+        val across = plan.kind == OpKind.MOVE &&
+            plan.sources.any { Volumes.of(it)?.path != Volumes.of(plan.dest!!)?.path }
+        val long = plan.kind == OpKind.COPY || plan.kind.makes || across
+        if (long) OpService.begin(app, next)
         Work.main.postDelayed({
             if (running !== next) return@postDelayed
             OpService.begin(app, next)
-            if (plan.kind == OpKind.COPY) onLongCopy?.invoke()
+            if (long) onLongCopy?.invoke()
         }, LONG_MS)
         thread.execute {
             // Written before anything changes: if the process dies, the next start says so.
@@ -183,6 +206,9 @@ object Operations {
                     }
                 }
             }
+            Volumes.await()
+            // The volumes this works on, to say so if one is taken out meanwhile.
+            val used = (plan.sources + listOfNotNull(plan.dest)).mapNotNull(Volumes::of).distinct()
             val outcomes = try {
                 run(plan, progress, next.cancel)
             } catch (t: Throwable) {
@@ -191,11 +217,14 @@ object Operations {
             // Nothing is known of an item without a result: it may have been acted on.
             val all = List(plan.sources.size) { outcomes.getOrNull(it) ?: unknownOutcome() }
             markChanged(plan, all)
+            Favourites.follow(app, plan, all)
+            val lost = used.firstOrNull { !Volumes.isThere(it) }?.label
+            Volumes.refresh()
             Work.main.post {
                 running = null
                 // Here, after any late save of the progress.
                 marker(app).edit().clear().commit()
-                val done = Finished(plan, all, next.stop)
+                val done = Finished(plan, all, next.stop, lost)
                 finished = done
                 onFinished?.invoke(done)
                 onServiceUpdate?.invoke()
@@ -215,6 +244,13 @@ object Operations {
             OpKind.DELETE -> files.deleteForever(plan.sources, progress, cancel)
             OpKind.RENAME -> listOf(files.rename(plan.sources.single(), plan.name!!))
             OpKind.NEW_FOLDER -> listOf(files.createDir(plan.sources.single(), plan.name!!))
+            OpKind.EXTRACT -> plan.sources.map {
+                if (cancel.get()) Outcome.Skipped(SkipReason.CANCELLED)
+                else files.extract(it, plan.inner, plan.dest ?: parentPath(it), plan.secret,
+                    progress, cancel)
+            }
+            OpKind.COMPRESS ->
+                files.compress(plan.sources, plan.dest!!, plan.name!!, progress, cancel)
         }
 
     /** Items with a record go back where they were; those marked go to the chosen folder. */

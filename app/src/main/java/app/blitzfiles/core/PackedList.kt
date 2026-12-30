@@ -60,6 +60,9 @@ class Listing(
     /** A folder's entries in name order, which [list] has in [order]. */
     val raw: PackedList = list,
 ) {
+    /** Set if this is a folder of a ZIP file: [dir] is then the archive's path and the folder's. */
+    var archive: app.blitzfiles.archive.Archived? = null
+
     /** A folder's shares by kind, once added up. */
     var parts: List<Part>? = null
 
@@ -75,6 +78,16 @@ class Listing(
     var dates: LongArray? = null
     /** Each entry's size as the query that sorted by it read it, for the rows to say. */
     var sizes: LongArray? = null
+    /** In search results, where what the exact search didn't find begins, or -1. */
+    var extraFrom = -1
+    /** Where the similar names begin, or -1. */
+    var similarFrom = -1
+
+    /** Whether result [i] came from the second look, after the exact search. */
+    fun isExtra(i: Int) = extraFrom >= 0 && i >= extraFrom
+
+    /** For identical files: the number of the set each entry is in. */
+    var sets: IntArray? = null
 
     val isResults get() = dir == null && category == null
 
@@ -115,7 +128,7 @@ class Listing(
     }
 
     /** Every entry was stat'ed to sort it. */
-    val hasAllStats get() = dir != null && order.needsStats
+    val hasAllStats get() = archive != null || dir != null && order.needsStats
 
     fun sameAs(other: Listing) =
         list.bytes.contentEquals(other.list.bytes) && stats.contentEquals(other.stats) &&
@@ -132,14 +145,24 @@ class Listing(
 
     /** A category or search results without the paths in [keys], or null if it has none. */
     fun without(keys: Set<String>): Listing? {
-        val kept = (0 until list.count).filter { keyOf(path(it)) !in keys }
+        var kept = (0 until list.count).filter { keyOf(path(it)) !in keys }
         if (kept.size == list.count) return null
+        // A file left without its twin is no duplicate.
+        sets?.let { old ->
+            val left = kept.groupingBy { old[it] }.eachCount()
+            kept = kept.filter { left.getValue(old[it]) > 1 }
+        }
         val next = PackedList(packList(kept.map(list::entry),
             ByteArray(kept.size) { list.type(kept[it]).toByte() }))
         return Listing(dir, next, words, category).also { made ->
             made.grid = grid
+            if (extraFrom >= 0) made.extraFrom = kept.count { it < extraFrom }
+            if (similarFrom >= 0) {
+                made.similarFrom = kept.count { it < similarFrom }.takeIf { it < kept.size } ?: -1
+            }
             made.dates = dates?.let { old -> LongArray(kept.size) { old[kept[it]] } }
         made.sizes = sizes?.let { old -> LongArray(kept.size) { old[kept[it]] } }
+        made.sets = sets?.let { old -> IntArray(kept.size) { old[kept[it]] } }
         }
     }
 

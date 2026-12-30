@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="zip_extract_here">Extract here</string>
+    <string name="zip_extract_to">Extract to\u2026</string>
+    <string name="zip_compress">Compress</string>
+    <string name="zip_default_name">Archive</string>
+    <string name="zip_password">Password</string>
+    <string name="zip_unlock">Unlock</string>
+    <string name="zip_opening">Opening\u2026 %1$d%%</string>
+    <string name="zip_damaged">this ZIP file is damaged or incomplete.</string>
+    <string name="zip_needs_password">a password is needed.</string>
+    <string name="zip_wrong_password">wrong password.</string>
+    <string name="zip_unsupported">this kind of ZIP can\'t be opened here.</string>
+    <string name="zip_too_many">this ZIP holds too many files.</string>
+    <string name="zip_unsafe">nothing in this ZIP can be extracted safely.</string>
+    <string name="zip_no_space">Not enough space to open this file.</string>
+    <string name="extracting">Extracting\u2026</string>
+    <string name="compressing">Compressing\u2026</string>
+    <string name="extracting_of">Extracting %1$d of %2$d</string>
+    <string name="compressing_of">Compressing %1$d of %2$d</string>
+    <string name="extracting_item">Extracting %1$s</string>
+    <string name="did_extract">%1$s extracted</string>
+    <string name="did_extract_to">Extracted to %1$s</string>
+    <string name="did_extract_items">%1$s extracted to %2$s</string>
+    <string name="zip_password_again">Wrong password. Try again.</string>
+    <string name="zip_extract">Extract</string>
+    <string name="did_compress">%1$s compressed</string>
+    <string name="none_extract">Nothing was extracted</string>
+    <string name="none_compress">Nothing was compressed</string>
+    <string name="problem_partly_extracted">extracted only in part</string>
+    <string name="skip_unsafe">left out: its name isn\'t safe.</string>
+    <string name="skip_damaged">left out: it is damaged.</string>
+    <string name="skip_unsupported">left out: it is packed in a way Blitz can\'t read.</string>
+    <string name="cancelled_extracted">Cancelled \u00b7 %1$,d of %2$s extracted</string>
+    <plurals name="zip_files">
+        <item quantity="one">%d ZIP file</item>
+        <item quantity="other">%d ZIP files</item>
+    </plurals>
+    <plurals name="partly_extracted">
+        <item quantity="one">%d extracted only in part</item>
+        <item quantity="other">%d extracted only in part</item>
+    </plurals>
+</resources>

@@ -7,10 +7,12 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.text.format.Formatter
 import android.view.View
+import android.view.accessibility.AccessibilityNodeInfo
 import androidx.annotation.ColorRes
 import app.blitzfiles.R
 import app.blitzfiles.design.TextInk
 import app.blitzfiles.design.Tone
+import app.blitzfiles.design.pressShape
 import kotlin.math.ceil
 
 /** Under this share of free space the bar turns to the danger colour and says so. */
@@ -19,8 +21,8 @@ private const val ALMOST_FULL = 0.05
 /**
  * The free space, directly over the map: one slanted, outlined piece the screen's width, with
  * what is free at its left and the total at its right end. Where the map is [folded] away, the
- * same words with a thin strip of the map's colours under them. A picture, not a button;
- * TalkBack reads one sentence. Its height depends on the font size only, so new numbers never
+ * same words with a thin strip of the map's colours under them. Pressing it opens "Free up
+ * space"; TalkBack reads one sentence. Its height depends on the font size only, so new numbers never
  * move anything.
  */
 @SuppressLint("ViewConstructor")
@@ -55,6 +57,25 @@ class FreeBar(context: Context) : View(context) {
     init {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
         isFocusable = true
+        // Seen only while pressed: the bar's own shape, or folded away its whole box.
+        foreground = context.pressShape { w, h ->
+            if (folded) {
+                addRect(0f, 0f, w, h, Path.Direction.CW)
+            } else {
+                val points = FloatArray(StorageMap.POINTS)
+                barOutline(w / density, h / density, points)
+                StorageMap.trace(points, { x, y -> moveTo(x * density, y * density) },
+                    { x, y -> lineTo(x * density, y * density) })
+                close()
+            }
+        }
+    }
+
+    override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
+        super.onInitializeAccessibilityNodeInfo(info)
+        info.className = "android.widget.Button"
+        info.addAction(AccessibilityNodeInfo.AccessibilityAction(
+            AccessibilityNodeInfo.ACTION_CLICK, context.getString(R.string.free_up_space)))
     }
 
     fun show(next: HomeData) {

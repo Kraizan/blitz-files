@@ -37,6 +37,15 @@ class NativeTablesTest {
         Regex("""const ($prefix\w*): \w+ = (\d+);""").findAll(source)
             .associate { it.groupValues[1] to it.groupValues[2].toInt() }
 
+    @Test
+    fun archiveErrorsAreTheSame() {
+        val kotlin = File("src/main/java/app/blitzfiles/archive/ArchiveList.kt").readText()
+        val expected = constants(rust("ops/src/archive/mod.rs").replace("i32", "Int"), "E_")
+        assertEquals(6, expected.size)
+        assertEquals(expected, Regex("""const val (E_\w+) = (\d+)""").findAll(kotlin)
+            .associate { it.groupValues[1] to it.groupValues[2].toInt() })
+    }
+
     /** The text between the braces that open after [start]. */
     private fun block(source: String, start: String): String {
         val from = source.indexOf('{', source.indexOf(start).also { check(it >= 0) { start } })

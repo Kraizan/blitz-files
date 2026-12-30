@@ -197,4 +197,6 @@ val OpKind.doing: Int
         OpKind.DELETE -> R.string.deleting
         OpKind.RENAME -> R.string.renaming
         OpKind.NEW_FOLDER -> R.string.creating
+        OpKind.EXTRACT -> R.string.extracting
+        OpKind.COMPRESS -> R.string.compressing
     }
