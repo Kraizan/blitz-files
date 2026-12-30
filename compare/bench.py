@@ -7,16 +7,21 @@ import subprocess
 import sys
 import time
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -I leaves it out
+import fixtures
+import screen as screen_clock
+
 PKG = "app.blitzfiles.compare"
-# Tests an app cannot do, found on the phone. They are not run, and are not failures.
-NOT_POSSIBLE = {
-    ("samsung", "search"): "returned no file from BlitzBench (it does return the BlitzSearchTest files)",
-    ("google", "search"): "returned no file from BlitzBench (it does return the BlitzSearchTest files)",
-    ("google", "searchFolder"): "returned no folder from BlitzBench",
-}
+SCREEN_TESTS = ("searchFile", "searchFolder")  # timed from a screen recording; the rest are not
+ROUNDS, SCREEN_ROUNDS = 5, 12  # without -r
+# Phone time for one sample, for the estimate at the start.
+SECONDS = {"coldStart": 3, "openFolder10k": 7, "openFolder50": 7, "searchFile": 9, "searchFolder": 9,
+           "scroll": 9}
+PACKAGES = {"blitz": "app.blitzfiles", "samsung": "com.sec.android.app.myfiles",
+            "google": "com.google.android.apps.nbu.files"}
 COLUMNS = ["round", "order", "app", "sample", "ok", "ms", "gap_ms", "check_ms", "total_time_ms", "blitzperf_ms",
            "frames", "janky_pct", "p50_ms", "p90_ms", "p95_ms", "p99_ms", "battery_c",
-           "started", "reason"]
+           "started", "reason", "clock", "query", "rows_shown", "video_frames", "region", "hit", "miss"]
 
 
 def adb(*args, timeout=60):
@@ -28,10 +33,11 @@ def battery():
     return int(re.search(r"^\s*temperature: (\d+)", adb("shell", "dumpsys battery"), re.M)[1]) / 10
 
 
-def instrument(app, test, run, timeout, expect):
+def instrument(app, test, run, timeout, expect, name):
     """Returns one dict per sample the APK reported."""
     command = (f"am instrument -w -r --user 0 -e app {app} -e test {test} -e run {run}"
                f" -e timeout {timeout}" + (f" -e expect {expect}" if expect else "")
+               + (f" -e name {name}" if name else "")
                + f" {PKG}/.Bench")
     try:
         out = adb("shell", command, timeout=2 * timeout + 120)
@@ -47,6 +53,18 @@ def instrument(app, test, run, timeout, expect):
             samples.append(current)
             current = {}
     return samples or [{"sample": test, "ok": "0", "reason": "no result (instrumentation died)"}]
+
+
+def version(app):
+    found = re.search(r"versionName=(\S+)", adb("shell", f"dumpsys package {PACKAGES[app]}"))
+    return f"{app} {found[1] if found else 'version unknown'}"
+
+
+def check_search_set():
+    missing = fixtures.not_indexed(adb)
+    if missing:
+        sys.exit(f"Stopped: MediaStore lacks {len(missing)} of the search test set."
+                 " Run ./make_fixtures.sh --search")
 
 
 def add_blitzperf(samples, test, since):
@@ -90,11 +108,9 @@ def summarise(rows):
     order = list(dict.fromkeys(k[0] for k in keys))
     for sample, app in sorted(keys, key=lambda k: (order.index(k[0]), k[1])):
         mine = [r for r in rows if (r["sample"], r["app"]) == (sample, app)]
-        if all(r["ok"] == "-" for r in mine):
-            lines.append(f"{sample:22} {app:8} not possible: {mine[0]['reason']}")
-            continue
         good = [r for r in mine if r["ok"] == "1"]
-        head = f"{sample:22} {app:8} runs={len(mine)} failures={len(mine) - len(good)}"
+        head = (f"{sample:22} {app:8} runs={len(mine)} failures={len(mine) - len(good)}"
+                f" clock={mine[0].get('clock') or '-'}")
         lines.append(head)
         for column in ["ms", "total_time_ms", "gap_ms", "check_ms", "frames", "janky_pct", "p50_ms", "p90_ms",
                        "p95_ms", "p99_ms"]:
@@ -105,12 +121,19 @@ def summarise(rows):
         if pairs:
             lines.append(f"    ours - BlitzPerf ({len(pairs)} paired runs): "
                          + spread([round(a - b, 1) for a, b in pairs]))
+        shown = [r["rows_shown"] for r in mine if r.get("rows_shown")]
+        if shown:
+            lines.append(f"    rows in the list when not found: {', '.join(shown)}")
         reasons = [r["reason"] for r in mine if r["ok"] != "1"]
         for reason in dict.fromkeys(reasons):
             lines.append(f"    failed {reasons.count(reason)}x: {reason}")
-    gaps = [float(r["gap_ms"]) for r in rows if r.get("gap_ms")]
-    if gaps:
-        lines += ["", f"Measurement error (gap_ms) over {len(gaps)} timings: {spread(gaps)}"]
+    for clock in ("screen", "accessibility"):
+        gaps = [float(r["gap_ms"]) for r in rows if r.get("gap_ms") and r.get("clock") == clock]
+        if gaps:
+            lines += ["", f"{clock} clock: measurement error (gap_ms) over {len(gaps)} timings:"
+                          f" {spread(gaps)}"]
+    if len({r.get("clock") for r in rows if r.get("ms")}) > 1:
+        lines.append("Times from the two clocks cannot be compared with each other.")
     temps = [r["battery_c"] for r in rows if r.get("battery_c")]
     if temps:
         lines.append(f"Battery {min(temps)} to {max(temps)} C")
@@ -118,34 +141,42 @@ def summarise(rows):
 
 
 def main():
-    results, apps, tests, runs, timeout, expect, try_anyway, limit = sys.argv[1:9]
+    results, apps, tests, runs, timeout, expect, limit, work = sys.argv[1:9]
     apps, tests = apps.split(","), tests.split(",")
-    runs, timeout = int(runs), int(timeout)
+    timeout = int(timeout)
+    rounds = {t: int(runs or (SCREEN_ROUNDS if t in SCREEN_TESTS else ROUNDS)) for t in tests}
     stamp = time.strftime("%Y%m%d-%H%M%S") + ("-negative" if expect else "")
     path = os.path.join(results, f"raw-{stamp}.csv")
     rows, blocked = [], {}
-    notes = []
+    screen = [t for t in tests if t in SCREEN_TESTS]
+    if screen:
+        for test in screen:  # fails early if there are too few names
+            fixtures.query(test, fixtures.APPS[-1], rounds[test])
+        check_search_set()
+    seconds = sum(SECONDS[t] * rounds[t] * len(apps) for t in tests)
+    print(f"Estimated phone time: about {seconds / 60:.0f} min"
+          + (" plus up to 5 min of cooling" if limit else ""), flush=True)
+    notes = ["Versions: " + ", ".join(version(app) for app in apps)]
     if limit:
         notes.append(cool(float(limit)))
-        print(notes[0], flush=True)
+        print(notes[-1], flush=True)
     began = time.time()
     with open(path, "w", newline="") as file:
         writer = csv.DictWriter(file, COLUMNS, restval="", extrasaction="ignore")
         writer.writeheader()
         try:
-            for run in range(1, runs + 1):
+            for run in range(1, max(rounds.values()) + 1):
                 for test in tests:
+                    if run > rounds[test]:
+                        continue
                     shift = (run - 1) % len(apps)
                     for order, app in enumerate(apps[shift:] + apps[:shift], 1):
-                        common = {"round": run, "order": order, "app": app}
-                        if (app, test) in NOT_POSSIBLE and not try_anyway:
-                            if run == 1:
-                                row = {**common, "sample": test, "ok": "-",
-                                       "reason": NOT_POSSIBLE[app, test]}
-                                rows.append(row)
-                                writer.writerow(row)
-                                print(f"{app:8} {test}: not possible, skipped", flush=True)
-                            continue
+                        clock = "screen" if test in SCREEN_TESTS else "accessibility"
+                        common = {"round": run, "order": order, "app": app,
+                                  "clock": "" if test == "scroll" else clock}
+                        name = ""
+                        if test in SCREEN_TESTS:
+                            name = common["query"] = expect or fixtures.query(test, app, run)
                         if app in blocked:
                             # Still recorded: a run that did not happen is a failure.
                             samples = [{"sample": test, "ok": "0", "reason": blocked[app]}]
@@ -154,7 +185,14 @@ def main():
                             common["battery_c"] = battery()
                             since = adb("shell", "date '+%m-%d %H:%M:%S.000'").strip()
                             common["started"] = since
-                            samples = instrument(app, test, run, timeout, expect)
+                            try:
+                                samples = instrument(app, test, run, timeout, expect, name)
+                                if test in SCREEN_TESTS:
+                                    for sample in samples:
+                                        screen_clock.time_sample(adb, work, sample)
+                            finally:
+                                if test in SCREEN_TESTS:  # also after a failure or Ctrl-C
+                                    screen_clock.delete(adb, os.path.join(work, "recording.mp4"))
                             if app == "blitz":
                                 add_blitzperf(samples, test, since)
                         for sample in samples:
@@ -173,8 +211,9 @@ def main():
                                 blocked[app] = reason
         finally:
             if rows:
-                notes.append(f"Battery at the end: {battery()} C. {runs} round(s) took"
-                             f" {time.time() - began:.0f} s.")
+                notes.append(f"Battery at the end: {battery()} C. "
+                             + ", ".join(f"{t} {n}" for t, n in rounds.items())
+                             + f" round(s) took {time.time() - began:.0f} s.")
                 summary = summarise(rows) + "\n".join(notes) + "\n"
                 with open(os.path.join(results, f"summary-{stamp}.txt"), "w") as out:
                     out.write(summary)

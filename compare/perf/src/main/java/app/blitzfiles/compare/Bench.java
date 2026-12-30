@@ -6,10 +6,13 @@ import android.app.Instrumentation;
 import android.app.KeyguardManager;
 import android.app.UiAutomation;
 import android.graphics.Rect;
+import android.hardware.display.DisplayManager;
 import android.os.Bundle;
 import android.os.ParcelFileDescriptor;
 import android.os.PowerManager;
 import android.os.SystemClock;
+import android.util.DisplayMetrics;
+import android.view.Display;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
@@ -33,6 +36,11 @@ public class Bench extends Instrumentation {
     private static final Want FLAT_ROWS = Want.rows("Folder \\d+|file_\\d+\\.\\w+", 3);
     private static final Want TREE_FILES =
             Want.rows("(" + WORDS + ")_\\d+\\.(pdf|jpg|txt|docx|mp4)", 3);
+
+    /** How long after the text is set the app is left alone. Far above any time seen. */
+    private static final long WINDOW_MS = 3_000;
+    /** How much longer a missing row is waited for, to tell late from absent. */
+    private static final long LATE_MS = 7_000;
 
     /** A run that cannot go on. */
     private static final class Failed extends RuntimeException {
@@ -59,6 +67,8 @@ public class Bench extends Instrumentation {
     private long timeoutNs;
     /** The sample being measured, so that a failure is filed under the right name. */
     private String sample;
+    /** Rows in the result list when the wanted one is not; -1 while that has not happened. */
+    private int rowsShown = -1;
 
     @Override
     public void onCreate(Bundle a) {
@@ -132,14 +142,9 @@ public class Bench extends Instrumentation {
             case "openFolder50":
                 openFolder("invoice_0", new String[] {"tree", "group_0", "set_0"}, TREE_FILES, expect, false);
                 break;
-            case "search":
-                search(expect != null ? expect : fileName(run));
-                break;
             case "searchFolder":
-                search(expect != null ? expect : folderName(run));
-                break;
             case "searchFile":
-                search(expect != null ? expect : dummyName(run));
+                search(expect != null ? expect : args.getString("name"));
                 break;
             case "scroll":
                 scroll();
@@ -147,33 +152,6 @@ public class Bench extends Instrumentation {
             default:
                 throw new Failed("unknown test");
         }
-    }
-
-    // Fixture names, as make_fixtures.sh creates them
-
-    /** A different file for each run: odd runs one in flat10k, even runs one deep in tree. */
-    private static String fileName(int run) {
-        if (run % 2 == 1) {
-            int i = (121 + run * 617) % 9000 + 100;
-            String[] ext = {"txt", "json", "md", "csv", "log", "xml", "html", "css", "js", "dat"};
-            return "file_" + i + "." + ext[i % 10];
-        }
-        int n = (1100 + run * 1237) % 49000 + 1000;
-        String[] ext = {"pdf", "jpg", "txt", "docx", "mp4"};
-        return WORDS.split("\\|")[n % 10] + "_" + n + "." + ext[n / 10 % 5];
-    }
-
-    /** Three digits, so no folder name is part of another. */
-    private static String folderName(int run) {
-        int d = 100 + (run * 137) % 900;
-        return WORDS.split("\\|")[d % 10] + "_" + d;
-    }
-
-    /** One of the dummy documents in BlitzSearchTest, a new word each run. */
-    private static String dummyName(int run) {
-        String[] words = {"amber", "birch", "cobalt", "delta", "ember", "fjord", "garnet", "harbor",
-                "indigo", "juniper"};
-        return "zq" + words[(run - 1) % words.length] + (run % 2 == 1 ? "_paper_1.txt" : "_paper_2.pdf");
     }
 
     // Tests
@@ -221,7 +199,13 @@ public class Bench extends Instrumentation {
         report(timing(hit));
     }
 
+    /**
+     * Timed from the screen, not through accessibility: the screen is recorded, the text is set,
+     * and nothing is asked of the app for {@link #WINDOW_MS}. Then the row is looked up once, for
+     * its rectangle, and the Mac finds the frame it first looked like that in.
+     */
     private void search(String name) throws IOException {
+        if (name == null) throw new Failed("no name to search for");
         launch();
         tap(appear(app.search));
         AccessibilityNodeInfo field = null;
@@ -236,13 +220,83 @@ public class Bench extends Instrumentation {
         listId = app.searchListId;
         Want want = Want.row(name);
         requireAbsent(want);
+        requireInFront();
         Bundle text = new Bundle();
         text.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, name);
-        long t0 = SystemClock.elapsedRealtimeNanos();
-        if (!field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, text)) throw new Failed("set text refused");
-        long[] hit = await(want, t0);
-        if (hit == null) timedOut();
-        report(timing(hit));
+        Recording recording = Recording.start(ua);
+        if (recording == null) throw new Failed("screenrecord did not start, or one is already running");
+        boolean stopped = false;
+        try {
+            long t0 = SystemClock.elapsedRealtimeNanos();
+            if (!field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, text)) {
+                throw new Failed("set text refused");
+            }
+            SystemClock.sleep(WINDOW_MS);
+            long looked = SystemClock.elapsedRealtimeNanos();
+            AccessibilityNodeInfo root = root();
+            AccessibilityNodeInfo row = root == null ? null : want.wholeRow(ua, root, listId);
+            Rect r = row == null ? null : aboveKeyboard(bounds(row));
+            recording.stop();
+            stopped = true;
+            if (row == null) notFound(want);
+            Display display = getContext().getSystemService(DisplayManager.class)
+                    .getDisplay(Display.DEFAULT_DISPLAY);
+            DisplayMetrics screen = new DisplayMetrics();
+            display.getRealMetrics(screen);
+            if (!r.intersect(0, 0, screen.widthPixels, screen.heightPixels)) {
+                throw new Failed("row is off the screen");
+            }
+            Bundle b = new Bundle();
+            b.putString("t0_ns", Long.toString(t0));
+            b.putString("looked_ns", Long.toString(looked));
+            b.putString("rect", r.left + "," + r.top + "," + r.width() + "," + r.height());
+            b.putString("screen", screen.widthPixels + "x" + screen.heightPixels);
+            b.putString("hz", Float.toString(display.getRefreshRate()));
+            report(b);
+        } finally {
+            if (!stopped) recording.stop();
+        }
+    }
+
+    /** The part of a row that the keyboard does not cover. */
+    private Rect aboveKeyboard(Rect row) {
+        int height = row.height();
+        for (AccessibilityWindowInfo w : ua.getWindows()) {
+            if (w.getType() != AccessibilityWindowInfo.TYPE_INPUT_METHOD) continue;
+            Rect keys = new Rect();
+            w.getBoundsInScreen(keys);
+            if (keys.top < row.bottom && keys.bottom > row.top) row.bottom = Math.max(row.top, keys.top);
+        }
+        if (row.height() * 2 < height) throw new Failed("row is behind the keyboard");
+        return row;
+    }
+
+    /**
+     * Makes "not found" a statement: waits on, with no clock, to tell a late row from an absent
+     * one, and counts (never reads) what the result list shows instead.
+     */
+    private void notFound(Want want) {
+        boolean late = false;
+        for (long end = SystemClock.uptimeMillis() + LATE_MS; !late && SystemClock.uptimeMillis() < end; ) {
+            SystemClock.sleep(500);
+            AccessibilityNodeInfo root = root();
+            late = root != null && find(want, root) != null;
+        }
+        if (late) throw new Failed("row appeared only after the recording window");
+        AccessibilityNodeInfo root = root();
+        if (root == null) wrongScreen("app not in front");
+        int rows = 0;
+        boolean list = false;
+        for (AccessibilityNodeInfo n : root.findAccessibilityNodeInfosByViewId(listId)) {
+            list = true;
+            for (int i = 0; i < n.getChildCount(); i++) {
+                AccessibilityNodeInfo child = n.getChild(i);
+                if (child != null && child.isVisibleToUser()) rows++;
+            }
+        }
+        rowsShown = list ? rows : 0;
+        throw new Failed("row not found " + (WINDOW_MS + LATE_MS) / 1000 + " s after the input: "
+                + (rows == 0 ? "empty result" : "other rows shown"));
     }
 
     private void scroll() throws IOException {
@@ -501,7 +555,7 @@ public class Bench extends Instrumentation {
         return new ParcelFileDescriptor.AutoCloseInputStream(ua.executeShellCommand(command));
     }
 
-    private static String read(InputStream in) throws IOException {
+    static String read(InputStream in) throws IOException {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         byte[] buffer = new byte[4096];
         for (int n; (n = in.read(buffer)) > 0; ) out.write(buffer, 0, n);
@@ -533,6 +587,7 @@ public class Bench extends Instrumentation {
         b.putString("sample", sample);
         b.putString("ok", "0");
         b.putString("reason", reason);
+        if (rowsShown >= 0) b.putString("rows_shown", Integer.toString(rowsShown));
         sendStatus(0, b);
     }
 }

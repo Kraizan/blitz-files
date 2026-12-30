@@ -69,14 +69,27 @@ final class Want {
             }
             return null;
         }
+        AccessibilityNodeInfo[] found = inList(ua, root, listId);
+        return found == null ? null : found[1];
+    }
+
+    /** The list's child that holds the match: the whole row, however the app builds it. */
+    AccessibilityNodeInfo wholeRow(UiAutomation ua, AccessibilityNodeInfo root, String listId) {
+        AccessibilityNodeInfo[] found = inList(ua, root, listId);
+        return found == null ? null : found[0];
+    }
+
+    /** {the list's child, the matching node in it}, or null. */
+    private AccessibilityNodeInfo[] inList(UiAutomation ua, AccessibilityNodeInfo root, String listId) {
         // A walk reads cached nodes, which may be old; every check asks the app afresh.
         ua.clearCache();
         for (AccessibilityNodeInfo list : root.findAccessibilityNodeInfosByViewId(listId)) {
             int count = list.getChildCount();
             if (children > 0) count = Math.min(count, children);
             for (int i = 0; i < count; i++) {
-                AccessibilityNodeInfo found = walk(child(list, i));
-                if (found != null) return found;
+                AccessibilityNodeInfo row = child(list, i);
+                AccessibilityNodeInfo match = walk(row);
+                if (match != null) return new AccessibilityNodeInfo[] {row, match};
             }
         }
         return null;
