@@ -64,7 +64,9 @@ class ManifestTest {
     @Test
     fun onlySettingsFavouritesAndCollectionsAreBackedUp() {
         val wanted =
-            setOf("sharedpref:settings.xml", "file:favourites.bin", "file:collections.bin")
+            setOf("sharedpref:settings.xml", "file:favourites.bin", "file:collections.bin",
+                // Which suggestions were answered, as hashes. Searches are never backed up.
+                "file:suggestions.bin")
         fun included(element: Element) = element.all("include")
             .map { "${it.getAttribute("domain")}:${it.getAttribute("path")}" }.toSet()
         val old = parse("src/main/res/xml/backup_rules.xml")

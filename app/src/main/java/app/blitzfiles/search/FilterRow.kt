@@ -1,5 +1,7 @@
 package app.blitzfiles.search
 
+import kotlin.math.ceil
+import app.blitzfiles.design.Style
 import android.annotation.SuppressLint
 import android.content.Context
 import android.view.MotionEvent
@@ -59,6 +61,7 @@ class FilterRow(
             count = on
             button.text = if (on == 0) "" else on.toString()
             paintChip(button, null, on > 0, context.dp(BUTTON_PAD))
+            padButton()
             button.compoundDrawablePadding = if (on > 0) context.dp(ICON_GAP) else 0
             button.setCompoundDrawablesRelativeWithIntrinsicBounds(context.icon(
                 R.drawable.ic_filters, if (on > 0) R.color.on_strong else R.color.ink),
@@ -84,10 +87,28 @@ class FilterRow(
         requestLayout()
     }
 
+    /**
+     * How wide the button is whatever it counts: room for the icon and one digit. A wider button
+     * would take from the chips, which would all change width as a filter is turned on.
+     */
+    private val buttonWide get() = context.dp(BUTTON_PAD * 2 + Style.ICON + ICON_GAP) +
+        ceil(button.paint.measureText("0")).toInt()
+
+    /** Centres what the button holds in [buttonWide]. */
+    private fun padButton() {
+        val words = button.text.toString()
+        val held = context.dp(Style.ICON) + if (words.isEmpty()) 0
+            else context.dp(ICON_GAP) + ceil(button.paint.measureText(words)).toInt()
+        val spare = maxOf(0, buttonWide - held)
+        button.setPadding(spare / 2, 0, spare - spare / 2, 0)
+    }
+
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val width = MeasureSpec.getSize(widthMeasureSpec)
         val free = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
-        button.measure(free, free)
+        // Again each time: the text size may have been changed.
+        padButton()
+        button.measure(MeasureSpec.makeMeasureSpec(buttonWide, MeasureSpec.EXACTLY), free)
         // The same margin at both ends.
         val room = width - context.dp(Space.EDGE) * 2
         val gap = context.dp(CHIP_GAP)

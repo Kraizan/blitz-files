@@ -21,6 +21,8 @@ import app.blitzfiles.browse.Menus
 import app.blitzfiles.browse.RowFactory
 import app.blitzfiles.browse.TopBar
 import app.blitzfiles.collections.Collections
+import app.blitzfiles.collections.Suggestions
+import app.blitzfiles.external.Modes
 import app.blitzfiles.core.FrameInterval
 import app.blitzfiles.core.Listing
 import app.blitzfiles.core.PackedList
@@ -183,15 +185,27 @@ class Search(
             if (focused && !searching) open()
         }
         views.searchField.setOnEditorActionListener { _, action, _ ->
-            if (action == EditorInfo.IME_ACTION_SEARCH) views.hideKeyboard()
+            if (action == EditorInfo.IME_ACTION_SEARCH) {
+                views.hideKeyboard()
+                used()
+            }
             action == EditorInfo.IME_ACTION_SEARCH
         }
+    }
+
+    /**
+     * The user has made use of the results: opened one, or asked for them. A search that is
+     * repeated is offered to be saved. Not with filters, nor while picking for another app.
+     */
+    fun used() {
+        if (!wantsResults || filters.active || Modes.active || Session.pick != null) return
+        Suggestions.searched(activity, views.searchField.text.toString())
     }
 
     fun save(state: Bundle) {
         state.putBoolean(STATE_SEARCHING, searching)
         state.putString(STATE_FILTERS, filters.save())
-        // Kept in memory only: what was searched for is never saved.
+        // Kept in memory only. See [used] for what is remembered of searches.
         Session.query = views.searchField.text.toString()
     }
 

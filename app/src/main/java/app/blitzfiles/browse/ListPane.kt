@@ -51,6 +51,7 @@ class ListPane(
         val made = FileListAdapter(
             activity, views.list, RowFactory(activity, root, art),
             onOpen = { listing, i ->
+                if (listing.isResults) search.used()
                 if (listing.list.type(i) == PackedList.DIRECTORY) browser.openFolder(listing.path(i))
                 else if (listing.archive != null) actions.archive.open(listing, i)
                 else if (!opener.openEntry(listing, i)) files.open(listing.path(i))

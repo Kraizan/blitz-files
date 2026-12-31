@@ -9,6 +9,7 @@ import app.blitzfiles.browse.Lister
 import app.blitzfiles.browse.TopBar
 import app.blitzfiles.cleanup.Cleanup
 import app.blitzfiles.cleanup.CleanupStore
+import app.blitzfiles.collections.SuggestionScreen
 import app.blitzfiles.search.Search
 
 /**
@@ -30,6 +31,10 @@ class Actions(
 
     lateinit var topBar: TopBar
     private lateinit var browser: Browser
+
+    /** The screen of suggested collections, once there is one. */
+    var review: SuggestionScreen? = null
+    private val openReview get() = review?.takeIf { it.showing }
 
     /** Made when first needed. */
     private var freeing: Cleanup? = null
@@ -77,6 +82,7 @@ class Actions(
         views.setDockBar(when {
             // Settings has nothing to search.
             views.pageShown -> views.noBar
+            openReview != null -> openReview?.bar ?: views.noBar
             naming.naming -> naming.bar()
             pick != null -> picker.bar(pick)
             // With nothing selected there is nothing to do, and the list has the room.
@@ -92,6 +98,7 @@ class Actions(
     fun render() {
         views.showOverlay(when {
             bin.inBin -> bin.view()
+            openReview != null -> openReview?.view
             browser.showingCollections -> browser.home.collectionsScreen.view
             else -> openCleanup?.overlay()
         })

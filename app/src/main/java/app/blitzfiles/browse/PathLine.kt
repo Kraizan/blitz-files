@@ -1,5 +1,7 @@
 package app.blitzfiles.browse
 
+import app.blitzfiles.design.style
+import app.blitzfiles.design.TextStyle
 import app.blitzfiles.core.Volumes
 import android.annotation.SuppressLint
 import android.content.Context
@@ -89,8 +91,7 @@ class PathLine(context: Context, private val onPart: (dir: ByteArray, current: B
     }
 
     private fun part(at: Int): TextView = row.getChildAt(at) as TextView? ?: TextView(context).apply {
-        textSize = Style.SECONDARY
-        typeface = Style.MEDIUM
+        style(TextStyle.NAME_SMALL)
         isSingleLine = true
         gravity = Gravity.CENTER
         minWidth = context.dp(Space.TOUCH)
@@ -103,8 +104,7 @@ class PathLine(context: Context, private val onPart: (dir: ByteArray, current: B
 
     private fun separator(at: Int): View = row.getChildAt(at) ?: TextView(context).apply {
         text = "\u203a"
-        textSize = Style.BODY
-        setTextColor(context.getColor(R.color.ink_soft))
+        style(TextStyle.BODY_SOFT)
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         gravity = Gravity.CENTER
         minHeight = context.dp(Space.TOUCH)

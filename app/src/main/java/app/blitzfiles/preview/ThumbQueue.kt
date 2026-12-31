@@ -13,6 +13,8 @@ class ThumbQueue<T : ThumbQueue.Item> {
         /** On screen now. */
         var visible = true
         var slow = false
+        /** A soft picture of it is already up. */
+        var shown = false
         /** Has a lane of its own: a slow PDF must not hold up photos and videos. */
         var pdf = false
         var running = false
@@ -43,17 +45,39 @@ class ThumbQueue<T : ThumbQueue.Item> {
         return old.values.filter { it.running }
     }
 
-    /** The next for the quick lane or the slow one, now marked as being made. */
+    /**
+     * The next for the quick lane or the slow one, now marked as being made. The slow lane makes
+     * the blank cells on screen, then betters the soft ones there, and only then looks ahead.
+     */
     fun take(slow: Boolean, pdf: Boolean = false): T? {
+        var best: T? = null
+        var bestRank = Int.MAX_VALUE
         for (group in groups) {
             for (item in group.items) {
                 if (item.running || item.pdf != pdf || !pdf && item.slow != slow ||
                     (slow || pdf) && !item.visible && !idle) continue
-                item.running = true
-                return item
+                val rank = if (!slow) 0
+                    else (if (item.visible) 0 else 2) + (if (item.shown) 1 else 0)
+                if (rank >= bestRank) continue
+                best = item
+                bestRank = rank
             }
         }
-        return null
+        best?.running = true
+        return best
+    }
+
+    /** Forgets all that is only ahead, as when nothing is seen. Returns those being made. */
+    fun dropHidden(): List<T> {
+        val dropped = ArrayList<T>()
+        for (group in groups) {
+            group.items.removeAll { item ->
+                if (!item.visible && item.running) dropped.add(item)
+                !item.visible
+            }
+        }
+        groups.removeAll { it.items.isEmpty() }
+        return dropped
     }
 
     /** [item], taken from the quick lane, has to be made by the slow one. */

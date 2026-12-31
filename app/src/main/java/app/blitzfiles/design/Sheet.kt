@@ -16,6 +16,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.annotation.DrawableRes
@@ -26,8 +27,12 @@ private const val ENTRY_HIGH = 56
 private const val SWITCH_LINE = 2
 private const val SWITCH_KNOB = 14
 
+/** How far the info button stands from the row's end, and the room kept for it, dp. */
+private const val INFO_END = Space.EDGE + 44 + Space.SMALL
+
 /**
- * A line of the menu or of settings. Without an [action] it is a section's name. [checked] is null
+ * A line of the menu or of settings. Without an [action] it is a section's name, or if [quiet] a
+ * footnote. [checked] is null
  * unless it is a choice; [single] marks one of several, and otherwise it is on or off.
  */
 class SheetItem(
@@ -41,6 +46,8 @@ class SheetItem(
     val quiet: Boolean = false,
     /** Drawn before the label, in a sheet. */
     @param:DrawableRes val icon: Int = 0,
+    /** A button that says more about the line, and its name for a screen reader. */
+    val info: Pair<String, () -> Unit>? = null,
     val action: (() -> Unit)? = null,
 )
 
@@ -49,25 +56,45 @@ fun showItems(context: Context, column: LinearLayout, items: List<SheetItem>) {
     if (column.childCount != items.size) {
         column.removeAllViews()
         items.forEach {
-            column.addView(itemView(context, it.action == null), ViewGroup.LayoutParams(
+            column.addView(itemRow(context, it), ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
     }
-    items.forEachIndexed { i, item -> bind(context, column.getChildAt(i) as TextView, item) }
+    items.forEachIndexed { i, item ->
+        val row = column.getChildAt(i)
+        bind(context, row as? TextView ?: (row as ViewGroup).getChildAt(0) as TextView, item)
+    }
 }
 
-private fun itemView(context: Context, section: Boolean) = TextView(context).apply {
+/** The line's words, with its info button over them if it has one. */
+private fun itemRow(context: Context, item: SheetItem): View {
+    val words = itemView(context, item)
+    val (name, open) = item.info ?: return words
+    // The words stop short of the button, which stands before the switch.
+    words.compoundDrawablePadding = context.dp(Space.TOUCH + Space.SMALL)
+    return FrameLayout(context).apply {
+        addView(words, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        val button = context.iconButton(R.drawable.ic_info, R.string.details, open)
+        button.contentDescription = name
+        addView(button, FrameLayout.LayoutParams(context.dp(Space.TOUCH), context.dp(Space.TOUCH),
+            Gravity.END or Gravity.CENTER_VERTICAL).apply { marginEnd = context.dp(INFO_END) })
+    }
+}
+
+private fun itemView(context: Context, item: SheetItem) = TextView(context).apply {
     gravity = Gravity.CENTER_VERTICAL
     val side = context.dp(Space.EDGE)
-    if (section) {
-        textSize = Style.DETAIL
-        typeface = Style.BOLD
-        setTextColor(context.getColor(R.color.ink_soft))
+    if (item.action == null && item.quiet) {
+        style(TextStyle.DETAIL)
+        gravity = Gravity.CENTER_HORIZONTAL
+        setPadding(side, context.dp(Space.SECTION), side, context.dp(Space.EDGE))
+    } else if (item.action == null) {
+        style(TextStyle.GROUP)
         setPadding(side, context.dp(Space.MID), side, context.dp(Space.TIGHT))
         isAccessibilityHeading = true
     } else {
-        textSize = Style.BODY
-        setTextColor(context.getColor(R.color.ink))
+        style(TextStyle.ENTRY)
         minHeight = context.dp(ENTRY_HIGH)
         setPadding(side, context.dp(Space.SMALL), side, context.dp(Space.SMALL))
         foreground = context.pressTint()
@@ -78,7 +105,7 @@ private fun bind(context: Context, view: TextView, item: SheetItem) {
     view.text = if (item.detail == null) item.label else {
         SpannableString("${item.label}\n${item.detail}").apply {
             val from = item.label.length + 1
-            setSpan(RelativeSizeSpan(13f / 16f), from, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            setSpan(RelativeSizeSpan(TextStyle.DETAIL.sp / TextStyle.ENTRY.sp), from, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             setSpan(ForegroundColorSpan(context.getColor(R.color.ink_soft)), from, length,
                 Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
@@ -87,8 +114,7 @@ private fun bind(context: Context, view: TextView, item: SheetItem) {
     view.setOnClickListener { action() }
     val checked = item.checked
     if (item.quiet) {
-        view.textSize = Style.DETAIL
-        view.setTextColor(context.getColor(R.color.ink_soft))
+        view.style(TextStyle.DETAIL)
     }
     // One of several is ticked; on or off is a switch; a value is written out.
     val end = when {

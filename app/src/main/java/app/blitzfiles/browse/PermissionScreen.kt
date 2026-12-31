@@ -1,5 +1,7 @@
 package app.blitzfiles.browse
 
+import app.blitzfiles.design.style
+import app.blitzfiles.design.TextStyle
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.ActivityNotFoundException
@@ -79,8 +81,7 @@ fun permissionScreen(activity: Activity): View = LinearLayout(activity).apply {
     column.addView(Gap(activity), LinearLayout.LayoutParams(MATCH, 0, 1f))
     column.addView(TextView(activity).apply {
         setText(R.string.permission_message)
-        textSize = Style.BODY
-        setTextColor(activity.getColor(R.color.ink_soft))
+        style(TextStyle.BODY_SOFT)
         setPadding(0, edge, 0, 0)
     })
     addView(ScrollView(activity).apply {

@@ -1,9 +1,9 @@
 package app.blitzfiles.cleanup
 
 /*
- * Photos into sets of almost the same ones. Every photo is compared with the best of a set, never
- * with another member, so that a set can't drift through a chain of small differences. Needs no
- * Android.
+ * Photos into sets of almost the same ones. Every photo is compared with the first of a set in
+ * [BEST_FIRST] order, never with another member, so that a set can't drift through a chain of
+ * small differences. Which member is shown as the best is [bestFirst]'s. Needs no Android.
  */
 
 /** The bits of both hashes, 128 together, that may differ between photos worth comparing. */
@@ -31,6 +31,7 @@ class Photo(
     val hash: Long,
     val hash2: Long,
     val featureless: Boolean,
+    val sharpness: Float = 0f,
 ) {
     val pixels get() = width.toLong() * height
 
@@ -49,6 +50,34 @@ internal val BEST_FIRST = Comparator<Photo> { a, b ->
     if (order == 0) order = a.time.compareTo(b.time)
     if (order == 0) order = comparePaths(a.path, b.path)
     order
+}
+
+/** A photo this close to the sharpest, as a share of its score, is as sharp: the rest is noise. */
+private const val AS_SHARP = 0.85f
+
+/**
+ * A set in the order it is offered: the most pixels, then the sharpest, then as [BEST_FIRST].
+ * Scores are first put into ranks, each headed by the sharpest not yet ranked, so that near ones
+ * tie and the order stays transitive, which "within so much of each other" would not be.
+ */
+internal fun bestFirst(set: List<Photo>): List<Photo> {
+    val ranks = HashMap<Photo, Int>()
+    var head = set[0]
+    var rank = 0
+    for (photo in set.sortedWith(compareByDescending<Photo> { it.pixels }
+        .thenByDescending { it.sharpness })) {
+        if (ranks.isEmpty() || photo.pixels != head.pixels ||
+            photo.sharpness < head.sharpness * AS_SHARP
+        ) {
+            head = photo
+            rank++
+        }
+        ranks[photo] = rank
+    }
+    return set.sortedWith { a, b ->
+        val order = ranks.getValue(a).compareTo(ranks.getValue(b))
+        if (order != 0) order else BEST_FIRST.compare(a, b)
+    }
 }
 
 private fun comparePaths(a: ByteArray, b: ByteArray): Int {
@@ -152,6 +181,7 @@ class Similar(
             }
         }
         return members.filter { it.size > 1 }.map(::withoutTwins).filter { it.size > 1 }
+            .map(::bestFirst)
             .sortedWith { a, b ->
                 val order2 = spare(b).compareTo(spare(a))
                 if (order2 != 0) order2 else comparePaths(a[0].path, b[0].path)

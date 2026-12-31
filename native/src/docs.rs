@@ -5,6 +5,7 @@ use crate::{bounds, bytes, cancellable_or, confine, current_index, int_call, loc
     source_paths, EINVAL, EIO};
 use blitz_core::docs::alike::similar;
 use blitz_core::docs::search::{search, Query};
+use blitz_core::docs::series::proposals;
 use blitz_core::docs::{Found, Reading, Store, View, DOCUMENT_ENDINGS, READ};
 use blitz_core::index::Filter;
 use blitz_core::packed;
@@ -345,5 +346,36 @@ pub extern "system" fn Java_app_blitzfiles_documents_NativeDocs_similar<'a>(
             out.extend(kept.iter().flat_map(|a| a.likeness.to_le_bytes()));
             out
         })
+    })
+}
+
+/// What could be a collection. `members` is a packed list of the files of the user's collections,
+/// each one's type byte saying which collection it is of. An i32 count, then for each: an i32 for
+/// the collection (-1 for a series), an i32 length and a name (UTF-8, may be empty), an i32
+/// length and a packed list of files.
+#[no_mangle]
+pub extern "system" fn Java_app_blitzfiles_documents_NativeDocs_suggest<'a>(
+    env: JNIEnv<'a>, _class: JClass<'a>, members: JByteArray<'a>,
+) -> JByteArray<'a> {
+    packed_call(&env, || {
+        let members = bytes(&env, &members)?;
+        let members = packed::Reader::new(&members).ok_or(EINVAL)?;
+        let mut collections: Vec<Vec<Vec<u8>>> = vec![Vec::new(); 256];
+        for i in 0..members.count() {
+            let path = members.name(i).ok_or(EINVAL)?;
+            collections[usize::from(members.kind(i).ok_or(EINVAL)?)].push(path.to_vec());
+        }
+        let view = view().unwrap_or_default();
+        let found = proposals(&view, &collections);
+        let mut out = (found.len() as i32).to_le_bytes().to_vec();
+        for one in found {
+            out.extend_from_slice(&one.into.map_or(-1, |c| c as i32).to_le_bytes());
+            out.extend_from_slice(&(one.name.len() as i32).to_le_bytes());
+            out.extend_from_slice(one.name.as_bytes());
+            let list = packed::pack(one.docs.iter().map(|d| (d.path.as_slice(), 0)));
+            out.extend_from_slice(&(list.len() as i32).to_le_bytes());
+            out.extend_from_slice(&list);
+        }
+        Ok(out)
     })
 }

@@ -1,5 +1,7 @@
 package app.blitzfiles.browse
 
+import app.blitzfiles.design.style
+import app.blitzfiles.design.TextStyle
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.text.LineBreaker
@@ -11,15 +13,12 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.annotation.StringRes
-import app.blitzfiles.R
 import app.blitzfiles.design.Space
-import app.blitzfiles.design.Style
 import app.blitzfiles.design.dp
 import app.blitzfiles.design.title
 import app.blitzfiles.ops.Look
 import app.blitzfiles.ops.textButton
 
-private const val HEADLINE = 22f
 /** Where the middle of it all stands, of the height there is. */
 private const val MIDDLE = 0.45f
 /** A smaller picture than this is left out. */
@@ -42,14 +41,13 @@ class Empty(
 @SuppressLint("ViewConstructor")
 class EmptyState(context: Context) : ScrollView(context) {
     private val picture = EmptyPicture(context)
-    private fun words(size: Float, color: Int) = TextView(context).apply {
-        textSize = size
-        setTextColor(context.getColor(color))
+    private fun words(style: TextStyle) = TextView(context).apply {
+        style(style)
         gravity = Gravity.CENTER_HORIZONTAL
         breakStrategy = LineBreaker.BREAK_STRATEGY_BALANCED
     }
-    private val headline = words(HEADLINE, R.color.ink)
-    private val line = words(Style.BODY, R.color.ink_soft).apply {
+    private val headline = words(TextStyle.EMPTY_TITLE)
+    private val line = words(TextStyle.BODY_SOFT).apply {
         setPadding(0, context.dp(UNDER_HEADLINE), 0, 0)
     }
     private var button: Button? = null

@@ -1,5 +1,7 @@
 package app.blitzfiles.apps
 
+import app.blitzfiles.design.style
+import app.blitzfiles.design.TextStyle
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
@@ -76,9 +78,7 @@ class AppAdapter(private val actions: AppActions) :
     }
 
     private fun words(context: Context, heading: Boolean) = TextView(context).apply {
-        textSize = if (heading) Style.BODY else Style.DETAIL
-        if (heading) typeface = Style.BOLD
-        setTextColor(context.getColor(if (heading) R.color.ink else R.color.ink_soft))
+        style(if (heading) TextStyle.GROUP else TextStyle.DETAIL)
         setPadding(context.dp(Space.EDGE), context.dp(if (heading) Space.SECTION else Space.SMALL),
             context.dp(Space.EDGE), context.dp(Space.TIGHT))
         isAccessibilityHeading = heading
@@ -133,8 +133,7 @@ class AppAdapter(private val actions: AppActions) :
                 return true
             }
         }.apply {
-            textSize = Style.BODY
-            typeface = Style.MEDIUM
+            style(TextStyle.ITEM)
             minHeight = context.dp(Space.ROW)
             gravity = Gravity.CENTER_VERTICAL
             compoundDrawablePadding = context.dp(Space.PICTURE_GAP)
@@ -191,7 +190,7 @@ class AppAdapter(private val actions: AppActions) :
                     setSpan(span, from, to, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 val sized = detail.indexOf(size)
                 if (sized >= 0) {
-                    set(StyleSpan(android.graphics.Typeface.BOLD), at + sized, at + sized + size.length)
+                    set(StyleSpan(Style.BOLD.style), at + sized, at + sized + size.length)
                     set(ForegroundColorSpan(ink), at + sized, at + sized + size.length)
                 }
             }

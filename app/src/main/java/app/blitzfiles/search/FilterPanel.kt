@@ -1,5 +1,7 @@
 package app.blitzfiles.search
 
+import app.blitzfiles.design.style
+import app.blitzfiles.design.TextStyle
 import android.app.Activity
 import android.app.DatePickerDialog
 import android.text.Editable
@@ -24,7 +26,6 @@ import app.blitzfiles.core.Work
 import app.blitzfiles.design.CHIP_PAD
 import app.blitzfiles.design.Fill
 import app.blitzfiles.design.Flow
-import app.blitzfiles.design.Fonts
 import app.blitzfiles.design.Frame
 import app.blitzfiles.design.PartView
 import app.blitzfiles.design.PartsRow
@@ -41,8 +42,6 @@ import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.ZoneId
 
-private const val TITLE_SIZE = 20f
-private const val TITLE_HIGH = 28f
 /** More folders than this in one are not offered one by one. */
 private const val MOST_FOLDERS = 500
 
@@ -102,13 +101,10 @@ class FilterPanel(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
         ).apply { topMargin = activity.dp(above) })
 
-    private fun title(text: String) = activity.sheetText(
-        text, TITLE_SIZE, TITLE_HIGH, face = Fonts.face(activity, text),
-    ).apply { isAccessibilityHeading = true }
+    private fun title(text: String) = activity.sheetText(text, TextStyle.SHEET_TITLE).apply { isAccessibilityHeading = true }
 
     private fun group(label: Int): Flow {
-        put(activity.sheetText(activity.getString(label), Style.DETAIL, Style.DETAIL_LINE,
-            R.color.ink_soft, Style.BOLD).apply {
+        put(activity.sheetText(activity.getString(label), TextStyle.GROUP).apply {
             isAccessibilityHeading = true
             gapUnder(Space.TIGHT)
         }, Frame.LABEL_ABOVE)
@@ -148,11 +144,11 @@ class FilterPanel(
             }
         }
         buttons(
-            PartView(activity, activity.getString(R.string.clear_all), Fill.QUIET, null, Style.MARK) {
+            PartView(activity, activity.getString(R.string.clear_all), Fill.QUIET, null, TextStyle.SHEET_BUTTON) {
                 draft = SearchFilters.NONE
                 build()
             },
-            PartView(activity, activity.getString(R.string.show_files), Fill.FILLED, null, Style.MARK) {
+            PartView(activity, activity.getString(R.string.show_files), Fill.FILLED, null, TextStyle.SHEET_BUTTON) {
                 chosen = draft
                 views.hideSheet()
             }.also { show = it })
@@ -218,8 +214,7 @@ class FilterPanel(
         fun field(hint: Int, now: Long, set: (Long) -> Unit) = EditText(activity).apply {
             setHint(hint)
             contentDescription = activity.getString(hint)
-            textSize = Style.BODY
-            setTextColor(activity.getColor(R.color.ink))
+            style(TextStyle.ENTRY)
             setHintTextColor(activity.getColor(R.color.ink_soft))
             isSingleLine = true
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
@@ -309,8 +304,7 @@ class FilterPanel(
         put(title(name))
         fun row(text: String, go: () -> Unit) = put(TextView(activity).apply {
             this.text = text
-            textSize = Style.BODY
-            setTextColor(activity.getColor(R.color.ink))
+            style(TextStyle.ENTRY)
             gravity = Gravity.CENTER_VERTICAL
             minHeight = activity.dp(Space.TOUCH)
             setPadding(0, activity.dp(Space.SMALL), 0, activity.dp(Space.SMALL))
@@ -325,14 +319,14 @@ class FilterPanel(
             }
         }
         inside.forEach { (label, to) -> row(label) { browse(to) } }
-        val back = PartView(activity, activity.getString(R.string.cancel), Fill.QUIET, null, Style.MARK) {
+        val back = PartView(activity, activity.getString(R.string.cancel), Fill.QUIET, null, TextStyle.SHEET_BUTTON) {
             build()
         }
         if (path == null) {
             buttons(back)
         } else {
             buttons(back, PartView(activity, activity.getString(R.string.use_this_folder), Fill.FILLED,
-                null, Style.MARK) {
+                null, TextStyle.SHEET_BUTTON) {
                 draft = draft.copy(folder = path)
                 build()
             })

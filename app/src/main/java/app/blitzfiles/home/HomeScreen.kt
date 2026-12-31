@@ -18,6 +18,9 @@ import app.blitzfiles.collections.CollectionActions
 import app.blitzfiles.collections.Collections
 import app.blitzfiles.collections.CollectionsScreen
 import app.blitzfiles.collections.HomeCollection
+import app.blitzfiles.collections.Suggestions
+import app.blitzfiles.archive.isArchiveName
+import app.blitzfiles.collections.SuggestionScreen
 import app.blitzfiles.core.DOT
 import app.blitzfiles.core.ICON_FOLDER
 import app.blitzfiles.core.Work
@@ -67,8 +70,29 @@ class HomeScreen(
         CollectionActions(activity, views, files, browser).also { it.onChanged = ::changed }
     }
 
+    private val suggestions: SuggestionScreen by lazy {
+        SuggestionScreen(activity, views, root, onOpenFile = ::check, onShown = {
+            actions.render()
+            topBar.update()
+        }) {
+            // The user's own answer: home and the list may follow it.
+            view?.showSuggestions(suggested())
+            changed()
+        }.also { actions.review = it }
+    }
+
+    /** A suggested file, to see what it is. Back returns to the suggestion. */
+    private fun check(path: ByteArray) {
+        // An archive opens as a folder, which the suggestion would cover.
+        if (isArchiveName(path)) suggestions.close()
+        if (!opener.openFile(path)) files.open(path)
+    }
+
+    private fun suggested() =
+        if (Modes.active || Session.pick != null) emptyList() else Suggestions.home()
+
     val collectionsScreen by lazy {
-        CollectionsScreen(activity, collections) {
+        CollectionsScreen(activity, collections, { suggestions.open() }) {
             if (it.search != null) search.openSaved(it.id)
             else browser.openFolder(collectionPlace(it.id))
         }
@@ -99,6 +123,7 @@ class HomeScreen(
             onOther = ::showOther,
             onCollection = ::openCollection,
             onCollectionHeld = { collections.menu(it.id) },
+            onSuggestion = { suggestions.open(it) },
         ).also {
             view = it
             it.show(saved)
@@ -108,6 +133,12 @@ class HomeScreen(
         // Room for the row is settled before home is on screen, from whether there was one.
         shown.reserveCollections(row?.isNotEmpty() ?: HomeStore.collectionsExpected)
         row?.let(shown::showCollections)
+        // Only here, before home is on screen: what is worked out meanwhile waits for next time.
+        val offered = suggested()
+        shown.showSuggestions(offered)
+        if (offered.isNotEmpty()) Work.collections.execute {
+            Suggestions.seen(activity.applicationContext, offered)
+        }
         views.showHome(shown.view)
         topBar.update()
         if (startup.started) {
@@ -145,6 +176,7 @@ class HomeScreen(
     private fun changed() {
         if (browser.showingCollections) collectionsScreen.refresh()
         readCollections()
+        Suggestions.later(activity)
         if (!views.homeShown) topBar.update()
     }
 

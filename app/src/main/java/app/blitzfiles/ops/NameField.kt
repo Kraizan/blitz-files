@@ -1,5 +1,7 @@
 package app.blitzfiles.ops
 
+import app.blitzfiles.design.style
+import app.blitzfiles.design.TextStyle
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
@@ -93,8 +95,7 @@ fun nameField(
     context: Context, done: () -> Unit, changed: () -> Unit, @ColorRes fill: Int = R.color.field,
 ) = NameField(context).apply {
     this.fill = fill
-    textSize = Style.BODY
-    setTextColor(context.getColor(R.color.ink))
+    style(TextStyle.ENTRY)
     setHintTextColor(context.getColor(R.color.ink_soft))
     background = fieldShape(context, fill, false)
     padField(this)
@@ -125,7 +126,7 @@ fun nameField(
 /** The button beside a name field, which [setUsable] fills or greys. */
 fun nameButton(activity: Activity, onClick: () -> Unit) =
     activity.textButton("", onClick = onClick).apply {
-        textSize = Style.MARK
+        textSize = TextStyle.SHEET_BUTTON.sp
         minHeight = activity.dp(Frame.FIELD_HIGH)
         minimumHeight = activity.dp(Frame.FIELD_HIGH)
         setPadding(0, 0, 0, 0)

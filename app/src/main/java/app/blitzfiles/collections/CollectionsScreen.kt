@@ -1,5 +1,7 @@
 package app.blitzfiles.collections
 
+import app.blitzfiles.design.style
+import app.blitzfiles.design.TextStyle
 import android.app.Activity
 import android.text.TextUtils
 import android.text.format.Formatter
@@ -20,7 +22,6 @@ import app.blitzfiles.browse.Shape
 import app.blitzfiles.core.DOT
 import app.blitzfiles.core.Work
 import app.blitzfiles.design.Space
-import app.blitzfiles.design.Style
 import app.blitzfiles.design.dp
 import app.blitzfiles.design.iconButton
 import app.blitzfiles.design.pressTint
@@ -34,6 +35,7 @@ private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
 class CollectionsScreen(
     private val activity: Activity,
     private val actions: CollectionActions,
+    private val onSuggestions: () -> Unit,
     private val onOpen: (CollectionInfo) -> Unit,
 ) {
     private val rows = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
@@ -102,6 +104,16 @@ class CollectionsScreen(
         rows.addView(row(plus, activity.getString(R.string.new_collection), null).apply {
             setOnClickListener { actions.create() }
         })
+        val suggested = Suggestions.all.size
+        if (suggested > 0) {
+            val mark = ImageView(activity).apply {
+                setImageDrawable(activity.tintedIcon(R.drawable.ic_collection))
+                scaleType = ImageView.ScaleType.CENTER
+            }
+            rows.addView(row(mark, activity.getString(R.string.suggested_collections),
+                activity.resources.getQuantityString(R.plurals.suggestions, suggested, suggested))
+                .apply { setOnClickListener { onSuggestions() } })
+        }
         for (info in infos) {
             val detail = if (info.search != null) activity.getString(R.string.saved_search)
                 else activity.resources.getQuantityString(
@@ -137,15 +149,14 @@ class CollectionsScreen(
         addView(LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-            addView(words(name, Style.BODY, R.color.ink))
-            detail?.let { addView(words(it, Style.DETAIL, R.color.ink_soft)) }
+            addView(words(name, TextStyle.ITEM))
+            detail?.let { addView(words(it, TextStyle.DETAIL)) }
         }, LinearLayout.LayoutParams(0, WRAP, 1f))
     }
 
-    private fun words(value: String, size: Float, color: Int) = TextView(activity).apply {
+    private fun words(value: String, style: TextStyle) = TextView(activity).apply {
         text = value
-        textSize = size
-        setTextColor(activity.getColor(color))
+        style(style)
         maxLines = 2
         ellipsize = TextUtils.TruncateAt.END
     }

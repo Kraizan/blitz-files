@@ -1,5 +1,7 @@
 package app.blitzfiles.view
 
+import app.blitzfiles.design.style
+import app.blitzfiles.design.TextStyle
 import android.app.Activity
 import android.content.res.Configuration
 import android.graphics.Insets
@@ -112,7 +114,7 @@ class Viewer(
         setPadding(side, side, side, side)
     }
     private val cantText = TextView(activity).apply {
-        textSize = Style.BODY
+        style(TextStyle.ENTRY)
         gravity = Gravity.CENTER
         setPadding(0, activity.dp(Space.MID), 0, activity.dp(Space.MID))
     }
@@ -128,11 +130,9 @@ class Viewer(
         cantShow.addView(cantText, LinearLayout.LayoutParams(WRAP, WRAP))
         cantShow.addView(TextView(activity).apply {
             setText(R.string.open_with)
-            textSize = Style.SECONDARY
-            typeface = Style.BOLD
+            style(TextStyle.BUTTON, R.color.on_spark)
             gravity = Gravity.CENTER
             minHeight = activity.dp(Space.TOUCH)
-            setTextColor(activity.getColor(R.color.on_spark))
             // The slant of the player's play button.
             slantFill(R.color.spark, Style.CORNER)
             isFocusable = true

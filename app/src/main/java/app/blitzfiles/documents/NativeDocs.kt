@@ -77,4 +77,11 @@ object NativeDocs {
      * a document with no text. Cancelled by [NativeCore.indexCancel].
      */
     external fun similar(path: ByteArray, limit: Int, ticket: Int): ByteArray
+
+    /**
+     * What could be a collection. [members] packs the files of the user's collections, each
+     * one's type saying which. An i32 count, then for each: an i32 collection (-1 for a
+     * series), an i32 length and a name, an i32 length and a packed list of files.
+     */
+    external fun suggest(members: ByteArray): ByteArray
 }

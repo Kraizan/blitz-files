@@ -1,5 +1,7 @@
 package app.blitzfiles.view
 
+import app.blitzfiles.design.style
+import app.blitzfiles.design.TextStyle
 import android.content.res.ColorStateList
 import android.widget.CheckBox
 import android.app.Activity
@@ -17,7 +19,6 @@ import androidx.annotation.StringRes
 import app.blitzfiles.R
 import app.blitzfiles.design.Motion
 import app.blitzfiles.design.Space
-import app.blitzfiles.design.Style
 import app.blitzfiles.design.dp
 import app.blitzfiles.design.icon
 import app.blitzfiles.ops.ActionButton
@@ -39,21 +40,19 @@ class ViewerBars(
 
     private val wrapLines = CheckBox(activity).apply {
         setText(R.string.text_wrap)
-        textSize = Style.DETAIL
-        setTextColor(activity.getColor(ink))
+        style(TextStyle.DETAIL, ink)
         buttonTintList = ColorStateList.valueOf(activity.getColor(ink))
         minHeight = activity.dp(Space.TOUCH)
         visibility = View.GONE
         setOnClickListener { onWrap(isChecked) }
     }
 
-    private val name = words(Style.BODY, ink).apply {
-        typeface = Style.MEDIUM
+    private val name = words(TextStyle.ITEM, ink).apply {
         isSingleLine = true
         ellipsize = TextUtils.TruncateAt.MIDDLE
         isAccessibilityHeading = true
     }
-    private val second = words(Style.DETAIL, if (themed) R.color.ink_soft else R.color.viewer_ink_soft).apply { maxLines = 2 }
+    private val second = words(TextStyle.DETAIL, if (themed) R.color.ink_soft else R.color.viewer_ink_soft).apply { maxLines = 2 }
 
     val top = LinearLayout(activity).apply {
         gravity = Gravity.CENTER_VERTICAL
@@ -131,9 +130,8 @@ class ViewerBars(
     var shown = true
         private set
 
-    private fun words(size: Float, color: Int) = TextView(activity).apply {
-        textSize = size
-        setTextColor(activity.getColor(color))
+    private fun words(style: TextStyle, color: Int) = TextView(activity).apply {
+        style(style, color)
     }
 
     private fun pressed() = StateListDrawable().apply {

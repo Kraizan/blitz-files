@@ -35,13 +35,22 @@ object Style {
     const val FOLDER_TAB_END = 16f
     const val FOLDER_TAB_HIGH = 6f
 
-    // Line heights, sp.
+    // Line heights, sp. [TextStyle] says which words take which.
+    const val TITLE_LINE = 28f
+    const val ENTRY_LINE = 24f
+    const val VALUE_LINE = 20f
+    const val FIGURE_LINE = 52f
     const val SMALL_LINE = 16f
     const val DETAIL_LINE = 18f
     const val MARK_LINE = 21f
     const val BODY_LINE = 22f
 
     // Text sizes, sp.
+    const val FIGURE = 44f
+    const val EMPTY_TITLE = 22f
+    const val TITLE = 20f
+    /** The extension drawn large over a file's preview. */
+    const val PREVIEW_MARK = 56f
     const val SCREEN_TITLE = 30f
     /** The app's name over home. */
     const val WORDMARK = 17f
@@ -57,6 +66,7 @@ object Style {
     val MEDIUM: Typeface get() = Typeface.create("sans-serif-medium", Typeface.NORMAL)
     val BOLD: Typeface get() = Typeface.DEFAULT_BOLD
     val REGULAR: Typeface get() = Typeface.DEFAULT
+    val MONO: Typeface get() = Typeface.MONOSPACE
     /** Extension marks. */
     val CONDENSED: Typeface get() = Typeface.create("sans-serif-condensed", Typeface.BOLD)
 }

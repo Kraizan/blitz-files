@@ -83,4 +83,62 @@ class ThumbnailTest {
         queue.idle = true
         assertEquals("ahead", next(slow = true))
     }
+
+    /** Sends [items] to the slow lane, as the quick one does; those [soft] have a picture up. */
+    private fun slowed(owner: Any, items: List<ThumbQueue.Item>, soft: Set<String> = emptySet()) {
+        queue.replace(owner, items, first = true)
+        repeat(items.size) {
+            val item = queue.take(false)!!
+            item.shown = item.key in soft
+            queue.toSlow(item)
+        }
+    }
+
+    @Test
+    fun blankCellsOnScreenComeBeforeSoftOnesAndThoseBeforeWhatIsAhead() {
+        slowed(Any(), items("card"))
+        slowed(Any(), items("soft", "blank") + items("aheadSoft", "ahead", visible = false),
+            soft = setOf("soft", "aheadSoft"))
+        assertEquals(listOf("blank", "card", "soft", "ahead", "aheadSoft", null),
+            List(6) { next(slow = true) })
+    }
+
+    @Test
+    fun aSoftPictureSentBackWaitsForTheBlankOnes() {
+        slowed(Any(), items("1", "2"))
+        val first = queue.take(true)!!
+        first.shown = true
+        queue.toSlow(first)
+        assertEquals("2", next(slow = true))
+        assertEquals("1", next(slow = true))
+    }
+
+    @Test
+    fun whatScrolledIntoSightGoesAheadOfWhatWasAlreadyAhead() {
+        val list = Any()
+        slowed(list, items("1") + items("2", "3", visible = false))
+        queue.replace(list, items("3") + items("2", visible = false), first = true)
+        assertEquals("3", next(slow = true))
+    }
+
+    @Test
+    fun leavingTheScreenDropsOnlyWhatIsAhead() {
+        val list = Any()
+        queue.replace(list, items("seen") + items("running", "waiting", visible = false),
+            first = true)
+        queue.take(false)
+        val running = queue.take(false)!!
+        assertEquals(listOf(running), queue.dropHidden())
+        assertFalse(queue.done(running))
+        assertNull(next())
+    }
+
+    @Test
+    fun anEmbeddedThumbnailMustShowTheWholePicture() {
+        assertTrue(sameShape(512, 384, 4000, 3000))
+        assertTrue(sameShape(160, 120, 8160, 6120))
+        // Black bars round a 16:9 picture.
+        assertFalse(sameShape(160, 120, 4000, 2250))
+        assertFalse(sameShape(160, 120, -1, -1))
+    }
 }

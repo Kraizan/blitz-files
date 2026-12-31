@@ -1,5 +1,7 @@
 package app.blitzfiles.home
 
+import app.blitzfiles.design.style
+import app.blitzfiles.design.TextStyle
 import app.blitzfiles.view.Box as ScreenBox
 import android.annotation.SuppressLint
 import android.app.Activity
@@ -56,8 +58,11 @@ import app.blitzfiles.favourites.FavouritesRow
 import app.blitzfiles.design.cutChipHeight
 import app.blitzfiles.collections.CollectionsRow
 import app.blitzfiles.collections.HomeCollection
+import app.blitzfiles.collections.Suggestion
+import app.blitzfiles.collections.SuggestionsRow
 import app.blitzfiles.ops.textButton
 import app.blitzfiles.preview.PlayMark
+import app.blitzfiles.preview.PictureHolder
 import app.blitzfiles.preview.Thumbnails
 import kotlin.math.ceil
 
@@ -126,11 +131,12 @@ private fun paired(places: List<HomePlace>) = places.lastOrNull()?.id == R.id.ho
 @SuppressLint("ViewConstructor")
 private class RecentThumb(
     context: Context, private val names: Array<String>, private val root: String,
-) : TapView(context) {
+) : TapView(context), PictureHolder {
     var path = ""
         private set
     private var kind = ICON_FILE
     private var thumb: Thumbnails.Thumb? = null
+    override val held get() = thumb
     private var request: Thumbnails.Want? = null
     private val name = context.textPaint(Style.SMALL, R.color.ink, Style.MEDIUM)
     private val from = context.textPaint(Style.TINY, R.color.tile_count)
@@ -496,6 +502,8 @@ class HomeView(
     /** A collection was pressed, or held. */
     private val onCollection: (HomeCollection) -> Unit,
     private val onCollectionHeld: (HomeCollection) -> Unit,
+    /** A suggested collection was pressed, or with null See all of them. */
+    private val onSuggestion: (Suggestion?) -> Unit,
 ) {
     private val rootPath = String(root, Charsets.UTF_8)
     private val typeNames = activity.resources.getStringArray(R.array.type_names)
@@ -544,9 +552,7 @@ class HomeView(
 
     private fun heading(@StringRes label: Int) = TextView(activity).apply {
         setText(label)
-        textSize = Style.MARK
-        typeface = Style.BOLD
-        setTextColor(activity.getColor(R.color.ink))
+        style(TextStyle.HOME_HEADING)
         isAccessibilityHeading = true
         tag = HEADING
         setPadding(activity.dp(Space.EDGE), 0, activity.dp(Space.EDGE), 0)
@@ -555,20 +561,26 @@ class HomeView(
     private val recentHead = heading(R.string.recent)
 
     /** Its target reaches over the gaps above and below the heading it shares a line with. */
-    private fun seeAllOf(place: ByteArray) =
-        activity.textButton(activity.getString(R.string.see_all)) { onOpenPlace(place) }.apply {
+    private fun seeAllOf(open: () -> Unit) =
+        activity.textButton(activity.getString(R.string.see_all), onClick = open).apply {
             setTextColor(activity.getColor(R.color.strong))
             minWidth = activity.dp(SEE_ALL_WIDE)
             // Ahead of what it reaches over.
             translationZ = 1f
         }
 
-    private val seeAll = seeAllOf(Category.RECENT.place)
+    private val seeAll = seeAllOf { onOpenPlace(Category.RECENT.place) }
 
     private val collectionsHead = heading(R.string.collections)
-    private val seeCollections = seeAllOf(Category.COLLECTION.place).apply {
+    private val seeCollections = seeAllOf { onOpenPlace(Category.COLLECTION.place) }.apply {
         contentDescription = activity.getString(R.string.see_all_collections)
     }
+
+    private val suggestionsHead = heading(R.string.suggested)
+    private val seeSuggestions = seeAllOf { onSuggestion(null) }.apply {
+        contentDescription = activity.getString(R.string.see_all_suggestions)
+    }
+    private val suggestions = SuggestionsRow(activity, onSuggestion)
 
     private val recent = SidewaysRow(activity).apply {
         id = R.id.home_recent
@@ -674,6 +686,8 @@ class HomeView(
 
             override fun collection() = activity.cutChipHeight()
 
+            override fun suggestionsHead() = beside(suggestionsHead, seeSuggestions)
+
             override fun cardText(): Int {
                 val card = strip.getChildAt(0) as RecentThumb? ?: return dp(CARD_TEXT)
                 return card.textTall
@@ -754,7 +768,7 @@ class HomeView(
             val hasRecent = hasRecent
             val plan = homePlan(width, viewport, resources.displayMetrics.density,
                 resources.configuration.fontScale >= 1.5f, hasRecent, measures,
-                !favourites.empty, places.size, collected, paired(shownShortcuts))
+                !favourites.empty, places.size, collected, paired(shownShortcuts), !suggestions.empty)
             cards(plan.cardWidth, plan.picture)
             free.folded = plan.folded
             put(name, plan.title)
@@ -764,6 +778,8 @@ class HomeView(
             put(recent, plan.recent)
             putBeside(collectionsHead, seeCollections, plan.collectionsHead)
             put(collections.view, plan.collections)
+            putBeside(suggestionsHead, seeSuggestions, plan.suggestionsHead)
+            put(suggestions.view, plan.suggestions)
             putHeading(favouritesHead, plan.favouritesHead)
             put(favourites.view, plan.favourites)
             putHeading(typesHead, plan.typesHead)
@@ -794,6 +810,9 @@ class HomeView(
         addView(collectionsHead)
         addView(seeCollections)
         addView(collections.view)
+        addView(suggestionsHead)
+        addView(seeSuggestions)
+        addView(suggestions.view)
         addView(favouritesHead)
         addView(favourites.view)
         addView(typesHead)
@@ -856,6 +875,11 @@ class HomeView(
 
     /** Fills the room kept for the row, which moves nothing else. */
     fun showCollections(shown: List<HomeCollection>) = collections.show(shown)
+
+    /** As home comes on screen, or after an answer of the user's: never by itself. */
+    fun showSuggestions(shown: List<Suggestion>) {
+        if (suggestions.show(shown)) body.requestLayout()
+    }
 
     fun showFavourites(shown: List<Favourite>) {
         if (favourites.show(shown)) body.requestLayout()

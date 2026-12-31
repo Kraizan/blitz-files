@@ -50,7 +50,7 @@ class TopBar(
             return
         }
         // The screen of collections has a header of its own.
-        if (browser.showingCollections) {
+        if (browser.showingCollections || actions.review?.showing == true) {
             views.showHeader(false)
             actions.render()
             return

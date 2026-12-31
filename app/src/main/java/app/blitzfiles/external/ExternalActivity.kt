@@ -1,13 +1,12 @@
 package app.blitzfiles.external
 
+import app.blitzfiles.design.style
+import app.blitzfiles.design.TextStyle
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.os.CancellationSignal
-import android.os.Parcelable
-import android.text.TextUtils
 import android.text.format.Formatter
-import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import app.blitzfiles.MainActivity
@@ -20,16 +19,12 @@ import app.blitzfiles.core.Work
 import app.blitzfiles.core.childPath
 import app.blitzfiles.core.keyOf
 import app.blitzfiles.core.storageRootPath
-import app.blitzfiles.design.Space
-import app.blitzfiles.design.Style
 import app.blitzfiles.design.dp
-import app.blitzfiles.ops.Look
 import app.blitzfiles.ops.OpKind
 import app.blitzfiles.ops.Operations
 import app.blitzfiles.ops.Pick
 import app.blitzfiles.ops.SaveTarget
 import app.blitzfiles.ops.Session
-import app.blitzfiles.ops.textButton
 import app.blitzfiles.view.viewKind
 import java.io.File
 import java.io.FileOutputStream
@@ -40,7 +35,6 @@ import java.util.UUID
 private const val SLOW_MS = 300L
 private const val TICK_MS = 100L
 /** The room inside a sheet at each side, dp. */
-private const val SHEET_SIDE = 20
 
 /** A file another app asked to have shown: itself, or a copy in the cache. */
 private class Shown(val path: ByteArray, val copy: Boolean)
@@ -433,32 +427,12 @@ class ExternalActivity : MainActivity() {
     // Sheets
 
     private fun detail() = TextView(this).apply {
-        textSize = Style.DETAIL
-        setTextColor(getColor(R.color.ink_soft))
+        style(TextStyle.DETAIL)
     }
 
     private fun panel(
         title: String, words: TextView, button: Int, pressed: () -> Unit, closed: () -> Unit,
-    ) {
-        val column = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            val side = dp(SHEET_SIDE)
-            setPadding(side, side, side, side)
-            addView(TextView(context).apply {
-                text = title
-                textSize = Style.BODY
-                typeface = Style.BOLD
-                setTextColor(getColor(R.color.ink))
-                maxLines = 2
-                ellipsize = TextUtils.TruncateAt.MIDDLE
-                setPadding(0, 0, 0, dp(Space.TITLE_LINE))
-            })
-            addView(words)
-            addView(textButton(getString(button), Look.TONAL, pressed),
-                LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(Space.MID) })
-        }
-        parts.views.sheets.custom(title, column, closed)
-    }
+    ) = parts.views.sheets.panel(title, words, getString(button), pressed, closed)
 
     private companion object {
         var current: WeakReference<ExternalActivity>? = null

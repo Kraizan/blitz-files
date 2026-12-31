@@ -1,33 +1,27 @@
 package app.blitzfiles.archive
 
+import app.blitzfiles.design.style
+import app.blitzfiles.design.TextStyle
 import android.app.Activity
-import android.text.TextUtils
 import android.view.View
-import android.widget.LinearLayout
 import android.widget.TextView
 import app.blitzfiles.NativeOps
 import app.blitzfiles.R
 import app.blitzfiles.browse.BrowserViews
 import app.blitzfiles.core.Listing
 import app.blitzfiles.core.Work
-import app.blitzfiles.core.childPath
 import app.blitzfiles.core.nameIn
-import app.blitzfiles.core.packList
 import app.blitzfiles.core.parentPath
 import app.blitzfiles.design.SheetItem
-import app.blitzfiles.design.Space
-import app.blitzfiles.design.Style
 import app.blitzfiles.design.dp
 import app.blitzfiles.ops.ActionButton
 import app.blitzfiles.ops.ActionRow
 import app.blitzfiles.ops.Actions
 import app.blitzfiles.ops.FileActions
-import app.blitzfiles.ops.Look
 import app.blitzfiles.ops.OpKind
 import app.blitzfiles.ops.Picked
 import app.blitzfiles.ops.Plan
 import app.blitzfiles.ops.Session
-import app.blitzfiles.ops.textButton
 import java.io.File
 import java.security.MessageDigest
 
@@ -37,7 +31,6 @@ private const val COPIES_KEPT = 100L shl 20
 private const val SLOW_MS = 300L
 private const val TICK_MS = 100L
 /** The room inside a sheet at each side, dp. */
-private const val SHEET_SIDE = 20
 /** ECANCELED, as Android numbers it. */
 private const val CANCELLED = 125
 private const val ENOSPC = 28
@@ -108,8 +101,7 @@ class ArchiveActions(
         var closed = false
         val values = LongArray(4)
         val line = TextView(activity).apply {
-            textSize = Style.DETAIL
-            setTextColor(activity.getColor(R.color.ink_soft))
+            style(TextStyle.DETAIL)
         }
         val slow = object : Runnable {
             override fun run() {
@@ -154,26 +146,9 @@ class ArchiveActions(
         }, "blitz-zip").start()
     }
 
-    private fun showOpening(name: String, line: TextView, cancel: () -> Unit) {
-        val column = LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
-            val side = activity.dp(SHEET_SIDE)
-            setPadding(side, side, side, side)
-            addView(TextView(activity).apply {
-                text = name
-                textSize = Style.BODY
-                typeface = Style.BOLD
-                setTextColor(activity.getColor(R.color.ink))
-                maxLines = 2
-                ellipsize = TextUtils.TruncateAt.MIDDLE
-                setPadding(0, 0, 0, activity.dp(Space.TITLE_LINE))
-            })
-            addView(line)
-            addView(activity.textButton(activity.getString(R.string.cancel), Look.TONAL) { views.hideSheet() },
-                LinearLayout.LayoutParams(-1, -2).apply { topMargin = activity.dp(Space.MID) })
-        }
-        views.sheets.custom(name, column, cancel)
-    }
+    private fun showOpening(name: String, line: TextView, cancel: () -> Unit) =
+        views.sheets.panel(name, line, activity.getString(R.string.cancel),
+            { views.hideSheet() }, cancel)
 
     /** Off the main thread. */
     private fun extractCopy(

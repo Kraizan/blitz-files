@@ -1,5 +1,8 @@
 package app.blitzfiles.cleanup
 
+import app.blitzfiles.design.statusStyle
+import app.blitzfiles.design.style
+import app.blitzfiles.design.TextStyle
 import android.app.Activity
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
@@ -44,16 +47,19 @@ class CleanupScreen(
         title.title(activity.getString(R.string.free_up_space))
     }
 
-    private fun words(size: Float, color: Int) = TextView(activity).apply {
-        textSize = size
-        setTextColor(activity.getColor(color))
+    private fun words() = TextView(activity).apply {
         setPadding(activity.dp(Space.EDGE), activity.dp(Space.SMALL), activity.dp(Space.EDGE),
             activity.dp(Space.SMALL))
     }
 
-    private val note = words(Style.DETAIL, R.color.ink_soft).apply { setText(R.string.cleanup_note) }
+    private val note = words().apply {
+        style(TextStyle.DETAIL)
+        setText(R.string.cleanup_note)
+    }
     private val rows = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
-    private val looking = words(Style.BODY, R.color.ink_soft).apply {
+    private val looking = words().apply {
+        statusStyle()
+        setPadding(paddingLeft, activity.dp(Space.EDGE), paddingRight, activity.dp(Space.EDGE))
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
     }
 
@@ -213,9 +219,7 @@ class CleanupScreen(
 
     private fun row(entry: Entry): Row {
         val words = TextView(activity).apply {
-            textSize = Style.BODY
-            typeface = Style.MEDIUM
-            setTextColor(activity.getColor(R.color.ink))
+            style(TextStyle.ITEM)
             gravity = Gravity.CENTER_VERTICAL
             compoundDrawablePadding = activity.dp(Space.PICTURE_GAP)
             val side = activity.dp(Space.PICTURE)
@@ -227,9 +231,7 @@ class CleanupScreen(
             setCompoundDrawablesRelative(framed, null, null, null)
         }
         val figure = TextView(activity).apply {
-            textSize = Style.BODY
-            typeface = Style.BOLD
-            setTextColor(activity.getColor(R.color.ink))
+            style(TextStyle.SUBJECT)
             setPadding(activity.dp(Space.SMALL), 0, 0, 0)
         }
         val view = LinearLayout(activity).apply {

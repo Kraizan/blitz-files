@@ -1,5 +1,6 @@
 package app.blitzfiles.browse
 
+import app.blitzfiles.design.TextStyle
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.Configuration
@@ -20,7 +21,6 @@ import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import app.blitzfiles.R
 import app.blitzfiles.design.Space
-import app.blitzfiles.design.Style
 import app.blitzfiles.design.dp
 import app.blitzfiles.design.iconButton
 import app.blitzfiles.design.spPx
@@ -43,7 +43,7 @@ internal fun titleShift(height: Int, foot: Int, lastBaseline: Int) = height - fo
  */
 @SuppressLint("ViewConstructor", "AppCompatCustomView")
 class TitleView(context: Context) : TextView(context) {
-    private val full = context.spPx(Style.SCREEN_TITLE)
+    private val full = context.spPx(TextStyle.SCREEN_TITLE.sp)
     private val least = context.spPx(SMALLEST_TITLE)
     private var two = false
     /** The face at its full size, to measure with. */

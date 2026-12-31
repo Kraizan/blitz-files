@@ -7,7 +7,7 @@ import java.io.DataOutputStream
 import java.io.File
 import java.io.IOException
 
-private const val MAGIC = 0x424c4d01
+private const val MAGIC = 0x424c4d02
 /** Bounds on the file, far past any phone's photos: about 90 bytes a photo and 9 a pair. */
 private const val MOST_PHOTOS = 100_000
 private const val MOST_PAIRS = 500_000
@@ -69,7 +69,7 @@ class PhotoMemo {
         val known = get(item) ?: return@mapNotNull null
         val it = known.summary ?: return@mapNotNull null
         Photo(known.id, known.path, known.size, known.time, it.width, it.height, it.hash, it.hash2,
-            it.featureless)
+            it.featureless, it.sharpness)
     }
 
     @Synchronized
@@ -102,6 +102,7 @@ class PhotoMemo {
                         writeLong(summary.hash)
                         writeLong(summary.hash2)
                         writeBoolean(summary.featureless)
+                        writeFloat(summary.sharpness)
                     }
                 }
             }
@@ -143,7 +144,7 @@ class PhotoMemo {
                         val size = readLong()
                         val time = readLong()
                         val summary = if (!readBoolean()) null else PrintCache.Summary(
-                            readInt(), readInt(), readLong(), readLong(), readBoolean())
+                            readInt(), readInt(), readLong(), readLong(), readBoolean(), readFloat())
                         memo.photos[keyOf(path)] = Known(id, path, size, time, summary)
                         memo.nextId = maxOf(memo.nextId, id + 1)
                         ids.add(id)

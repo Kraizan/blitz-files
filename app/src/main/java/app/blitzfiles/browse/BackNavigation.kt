@@ -57,7 +57,7 @@ class BackNavigation(
         if (Build.VERSION.SDK_INT < 33) return
         val callback = backCallback as OnBackInvokedCallback? ?: return
         val wanted = opener.showing || views.sheetShown || actions.naming.naming || actions.selection.selecting || actions.bin.inBin ||
-            actions.selection.picking || actions.openCleanup?.handlesBack == true || views.pageShown || search.searching || browser.target.isNotEmpty()
+            actions.selection.picking || actions.review?.showing == true || actions.openCleanup?.handlesBack == true || views.pageShown || search.searching || browser.target.isNotEmpty()
         if (wanted == takesBack) return
         takesBack = wanted
         if (wanted) {
@@ -69,7 +69,7 @@ class BackNavigation(
     }
 
     /** Whether back now leaves a folder. */
-    private fun goesUp() = browser.target.isNotEmpty() && !views.sheetShown && !opener.showing &&
+    private fun goesUp() = browser.target.isNotEmpty() && actions.review?.showing != true && !views.sheetShown && !opener.showing &&
         !actions.naming.naming && !actions.selection.selecting && !actions.bin.inBin && !views.pageShown && !search.searching &&
         !browser.canReturn &&
         actions.openCleanup?.showing != true
@@ -78,6 +78,7 @@ class BackNavigation(
         when {
             views.sheetShown -> views.hideSheet()
             opener.showing -> opener.close()
+            actions.review?.showing == true -> actions.review?.back()
             actions.naming.naming -> actions.naming.cancelNaming()
             actions.selection.selecting -> actions.selection.dismiss()
             actions.bin.inBin -> actions.bin.backInBin()

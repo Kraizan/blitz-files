@@ -1,5 +1,6 @@
 package app.blitzfiles.design
 
+import app.blitzfiles.home.Face
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
@@ -40,11 +41,6 @@ private const val TILE_CUT_WIDE = 5
 private const val TILE_CUT_HIGH = 20
 private const val SWITCH_WIDE = 44
 private const val SWITCH_HIGH = 24
-// A sheet's heading and a menu's entry, sp.
-private const val HEADING_SIZE = 20f
-private const val HEADING_LINE = 28f
-private const val ENTRY_LINE = 24f
-
 private const val LINES = 200
 /** The tag of a sheet's buttons, which stay in sight while the rest scrolls. */
 const val STICKY = "sticky"
@@ -80,17 +76,16 @@ class Group(val label: String, val items: List<SheetItem>)
  * below it stands where the drawing has it.
  */
 fun Context.sheetText(
-    value: CharSequence, sp: Float, line: Float, @ColorRes color: Int = R.color.ink,
-    face: android.graphics.Typeface = Style.REGULAR,
+    value: CharSequence, style: TextStyle, @ColorRes color: Int = style.color,
 ) = TextView(this).apply {
     text = value
-    textSize = sp
-    typeface = face
-    setTextColor(getColor(color))
+    style(style, color)
+    // The face first: the line's height is worked out from it.
+    if (style.face == Face.DISPLAY) typeface = Fonts.face(context, value)
     includeFontPadding = false
     isFallbackLineSpacing = false
     val metrics = paint.fontMetricsInt
-    val extra = spPx(line).toInt() - (metrics.descent - metrics.ascent)
+    val extra = spPx(style.line).toInt() - (metrics.descent - metrics.ascent)
     setLineSpacing(extra.toFloat(), 1f)
     // Half above the first line and half below the last, as the drawing sets a line.
     setPadding(0, extra / 2, 0, extra - extra / 2)
@@ -107,7 +102,7 @@ private class Tile(context: Context, private val about: About) : View(context) {
     private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = context.getColor(if (counted) R.color.on_fill_on else tone.on)
         textSize = resources.displayMetrics.density * if (counted) Style.MARK else Style.TINY
-        typeface = if (counted) android.graphics.Typeface.DEFAULT_BOLD else Style.CONDENSED
+        typeface = if (counted) Style.BOLD else Style.CONDENSED
         textAlign = Paint.Align.CENTER
     }
     private val shape = Path()
@@ -238,12 +233,12 @@ class Sheets(
             Thumbnails.load(path, about.kind == ICON_VIDEO, side, side) { tile.picture = it }
         }
         val words = content()
-        words.put(activity.sheetText(title, Style.BODY, Style.BODY_LINE, face = Style.BOLD).apply {
+        words.put(activity.sheetText(title, TextStyle.SUBJECT).apply {
             maxLines = 3
             ellipsize = TextUtils.TruncateAt.END
             if (title != about.name) isAccessibilityHeading = true
         })
-        val under = activity.sheetText(meta.orEmpty(), Style.DETAIL, Style.DETAIL_LINE, R.color.ink_soft).apply {
+        val under = activity.sheetText(meta.orEmpty(), TextStyle.DETAIL).apply {
             maxLines = 2
             ellipsize = TextUtils.TruncateAt.END
         }
@@ -267,21 +262,20 @@ class Sheets(
     }
 
     private fun heading(title: String, meta: String?) = content().apply {
-        // The face first: the line's height is worked out from it.
-        put(activity.sheetText(title, HEADING_SIZE, HEADING_LINE, face = Fonts.face(activity, title)).apply {
+        put(activity.sheetText(title, TextStyle.SHEET_TITLE).apply {
             isAccessibilityHeading = true
         })
-        meta?.let { put(activity.sheetText(it, Style.DETAIL, Style.DETAIL_LINE, R.color.ink_soft)) }
+        meta?.let { put(activity.sheetText(it, TextStyle.DETAIL)) }
     }
 
-    private fun say(text: String) = activity.sheetText(text, Style.MARK, Style.MARK_LINE)
+    private fun say(text: String) = activity.sheetText(text, TextStyle.SAY)
 
     private fun LinearLayout.say(text: String, last: Boolean) =
         put(say(text).apply { if (last) gapUnder(Frame.TEXT_TO_BUTTONS) }, Frame.TEXT_ABOVE)
 
     /** A button that does nothing once its sheet has gone. */
     private fun button(sheet: () -> View?, label: String, fill: Fill, action: () -> Unit) =
-        PartView(activity, label, fill, null, Style.MARK) {
+        PartView(activity, label, fill, null, TextStyle.SHEET_BUTTON) {
             if (shown !== sheet()) return@PartView
             dismiss()
             action()
@@ -341,7 +335,7 @@ class Sheets(
         content.put(heading(title, null))
         kept.forEachIndexed { i, line ->
             if (line !in headings) return@forEachIndexed content.say(line, i == kept.lastIndex)
-            content.put(activity.sheetText(line, Style.MARK, Style.MARK_LINE, face = Style.BOLD)
+            content.put(activity.sheetText(line, TextStyle.GROUP)
                 .apply { isAccessibilityHeading = true }, Frame.LABEL_ABOVE)
         }
         // Dragged or tapped away, unless a screen reader is on.
@@ -386,7 +380,7 @@ class Sheets(
         val content = content()
         content.put(heading(title, meta))
         for (group in groups) {
-            content.put(activity.sheetText(group.label, Style.DETAIL, Style.DETAIL_LINE, R.color.ink_soft, Style.BOLD)
+            content.put(activity.sheetText(group.label, TextStyle.GROUP)
                 .apply {
                     isAccessibilityHeading = true
                     gapUnder(Space.HEAD)
@@ -394,7 +388,7 @@ class Sheets(
             content.put(buttons(group.items.map { item ->
                 val on = item.checked == true
                 PartView(activity, item.label, if (on) Fill.FILLED else Fill.QUIET, on,
-                    Style.SECONDARY) { item.action?.invoke() }
+                    TextStyle.BUTTON) { item.action?.invoke() }
             }))
         }
         // Without icons beside them, they start where the headings do.
@@ -406,6 +400,26 @@ class Sheets(
     fun custom(title: String, content: View, onClose: () -> Unit) {
         open(title, content)
         closed = onClose
+    }
+
+    /**
+     * Something under way or just done: its title, [body] and one button, which leaves closing to
+     * [pressed]. [onClose] is told once the sheet has gone.
+     */
+    fun panel(title: String, body: View, button: String, pressed: () -> Unit, onClose: () -> Unit) {
+        val content = content()
+        content.put(heading(title, null).apply {
+            // A title may be a file's name, of any length.
+            (getChildAt(0) as TextView).apply {
+                maxLines = 2
+                ellipsize = TextUtils.TruncateAt.MIDDLE
+            }
+        })
+        content.put(body, Frame.TEXT_ABOVE)
+        content.put(buttons(listOf(
+            PartView(activity, button, Fill.QUIET, null, TextStyle.SHEET_BUTTON, pressed))),
+            Frame.TEXT_TO_BUTTONS)
+        custom(title, content, onClose)
     }
 
     /** A sheet of its own content under its [title]. */
@@ -435,9 +449,9 @@ class Sheets(
             })
         }
         val words = content()
-        words.put(activity.sheetText(item.label, Style.BODY, ENTRY_LINE))
+        words.put(activity.sheetText(item.label, TextStyle.ENTRY))
         item.detail?.takeIf { details }?.let {
-            words.put(activity.sheetText(it, Style.DETAIL, Style.DETAIL_LINE, R.color.ink_soft))
+            words.put(activity.sheetText(it, TextStyle.DETAIL))
         }
         addView(words, LinearLayout.LayoutParams(0, WRAP, 1f))
         val on = item.checked

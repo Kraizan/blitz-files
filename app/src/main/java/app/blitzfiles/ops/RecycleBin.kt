@@ -1,10 +1,13 @@
 package app.blitzfiles.ops
 
+import app.blitzfiles.design.statusStyle
+import app.blitzfiles.design.textPaint
+import app.blitzfiles.design.style
+import app.blitzfiles.design.TextStyle
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
 import android.graphics.Canvas
-import android.graphics.text.LineBreaker
 import android.os.Bundle
 import android.text.TextUtils
 import android.text.format.Formatter
@@ -43,7 +46,6 @@ import app.blitzfiles.design.listWidth
 import app.blitzfiles.design.pressShape
 import app.blitzfiles.design.slantFill
 import app.blitzfiles.design.slanted
-import app.blitzfiles.design.spPx
 import app.blitzfiles.design.title
 import app.blitzfiles.design.twoLines
 import app.blitzfiles.similar.Part
@@ -78,10 +80,7 @@ class BinScreen(
     /** Documents' titles, by the item's id. */
     private var titles = emptyMap<String, String>()
     private val detailPaint by lazy {
-        android.text.TextPaint().apply {
-            textSize = activity.spPx(Style.DETAIL)
-            typeface = Style.MEDIUM
-        }
+        activity.textPaint(TextStyle.DETAIL_STRONG)
     }
     private val dates = Dates()
     private val adapter = Adapter()
@@ -107,22 +106,17 @@ class BinScreen(
     private val sizes = HashMap<String, Long>()
     private val art = TypeArt(activity)
     private val message = TextView(activity).apply {
-        textSize = Style.BODY
-        setTextColor(activity.getColor(R.color.ink_soft))
-        gravity = Gravity.CENTER_HORIZONTAL
+        statusStyle()
         setPadding(activity.dp(Space.EDGE), activity.dp(Space.EDGE), activity.dp(Space.EDGE),
             activity.dp(Space.EDGE))
-        breakStrategy = LineBreaker.BREAK_STRATEGY_BALANCED
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
     }
-    private fun leftoverLine(face: android.graphics.Typeface) = TextView(activity).apply {
-        textSize = Style.BODY
-        typeface = face
-        setTextColor(activity.getColor(R.color.ink))
+    private fun leftoverLine(style: TextStyle) = TextView(activity).apply {
+        style(style)
         setPadding(activity.dp(Space.EDGE), 0, activity.dp(Space.EDGE), activity.dp(Space.TIGHT))
     }
-    private val leftoverTitle = leftoverLine(Style.BOLD).apply { isAccessibilityHeading = true }
-    private val leftoverText = leftoverLine(Style.REGULAR)
+    private val leftoverTitle = leftoverLine(TextStyle.GROUP).apply { isAccessibilityHeading = true }
+    private val leftoverText = leftoverLine(TextStyle.ENTRY)
     private val leftoverRow = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL
         visibility = View.GONE
@@ -381,9 +375,7 @@ class BinScreen(
             context.dp(Style.SELECTED_INSET))
 
         init {
-            textSize = Style.BODY
-            typeface = Style.MEDIUM
-            setTextColor(context.getColor(R.color.ink))
+            style(TextStyle.ITEM)
             minHeight = context.dp(Space.ROW)
             gravity = Gravity.CENTER_VERTICAL
             compoundDrawablePadding = context.dp(Space.PICTURE_GAP)

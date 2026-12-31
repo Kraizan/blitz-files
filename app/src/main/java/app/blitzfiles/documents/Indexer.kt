@@ -6,6 +6,7 @@ import android.os.BatteryManager
 import android.os.PowerManager
 import android.os.SystemClock
 import app.blitzfiles.NativeCore
+import app.blitzfiles.collections.Suggestions
 import app.blitzfiles.core.Cancel
 import app.blitzfiles.core.PackedList
 import app.blitzfiles.core.Perf
@@ -191,6 +192,10 @@ object Indexer {
             val progress = Documents.progress(context)
             Perf.log("docsBatch ms=${Perf.ms(batch)} read=$read left=${progress.pending} " +
                 "indexBytes=${progress.bytes}")
+        }
+        // After the reading, and only if something they come from has changed.
+        if (!run.cancel.cancelled) {
+            Turns.take(Priority.READING, run.cancel) { Suggestions.refresh(context) }
         }
         return left
     }

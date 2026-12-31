@@ -68,7 +68,7 @@ class MessageView(private val activity: Activity) : FrameLayout(activity) {
     private val icon = ImageView(activity).apply {
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
     }
-    private val words = activity.sheetText("", Style.DETAIL, Style.DETAIL_LINE, face = Style.MEDIUM).apply {
+    private val words = activity.sheetText("", TextStyle.DETAIL_STRONG).apply {
         maxLines = 2
         ellipsize = TextUtils.TruncateAt.END
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
@@ -82,8 +82,7 @@ class MessageView(private val activity: Activity) : FrameLayout(activity) {
         })
     }
     private fun makeButton() = TextView(activity).apply {
-        textSize = Style.SECONDARY
-        typeface = Style.BOLD
+        style(TextStyle.BUTTON)
         gravity = Gravity.CENTER
         minHeight = activity.dp(Space.TOUCH)
         minWidth = activity.dp(BUTTON_WIDE)

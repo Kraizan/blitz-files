@@ -3,14 +3,18 @@
     <string name="inside_pdfs">Inside PDFs</string>
     <string name="inside_line">p. %1$d \u00b7 %2$s</string>
     <string name="search_in_pdfs">Search inside PDFs</string>
+    <string name="pdfs_summary">Finds words in your PDFs</string>
+    <string name="pdfs_about">About search inside PDFs</string>
     <string name="pdfs_reading">Reading PDFs: %1$,d of %2$,d</string>
     <plurals name="pdfs_searchable">
-        <item quantity="one">%1$,d PDF searchable.</item>
-        <item quantity="other">%1$,d PDFs searchable.</item>
+        <item quantity="one">%1$,d PDF searchable</item>
+        <item quantity="other">%1$,d PDFs searchable</item>
     </plurals>
     <plurals name="pdfs_unreadable">
-        <item quantity="one">%1$,d has no text or is locked.</item>
-        <item quantity="other">%1$,d have no text or are locked.</item>
+        <item quantity="one">%1$,d PDF can\'t be searched: it has no text or is locked.</item>
+        <item quantity="other">%1$,d PDFs can\'t be searched: they have no text or are locked.</item>
     </plurals>
-    <string name="pdfs_private">Everything stays on this phone.</string>
+    <string name="pdfs_what">Search finds words written in the PDFs on this phone\'s own storage, from the first 50 pages of each.</string>
+    <string name="pdfs_when">They are read a little at a time while you aren\'t touching Blitz, and the rest while charging, so the first pass can take a while. This uses some battery and storage, and stops on low battery or in battery saver.</string>
+    <string name="pdfs_private">Nothing leaves your phone. Turning this off deletes what was read.</string>
 </resources>

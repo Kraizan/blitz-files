@@ -7,7 +7,6 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Rect
-import android.graphics.Typeface
 import android.os.Build
 import android.os.SystemClock
 import android.text.TextPaint
@@ -245,13 +244,13 @@ class TextContentView(context: Context) : View(context), SelectionHost, AccessHo
         selection.clear()
         val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             textSize = context.spPx(sizeSp)
-            typeface = if (kind.mono) Typeface.MONOSPACE else Typeface.DEFAULT
+            typeface = if (kind.mono) Style.MONO else Style.REGULAR
             color = context.getColor(R.color.ink)
             density = resources.displayMetrics.density
         }
         val numberPaint = Paint(paint).apply {
             color = context.getColor(R.color.ink_soft)
-            typeface = Typeface.MONOSPACE
+            typeface = Style.MONO
             textAlign = Paint.Align.RIGHT
         }
         val numbered = kind.numbered && !now.table

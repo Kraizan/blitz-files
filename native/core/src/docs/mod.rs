@@ -14,6 +14,7 @@ pub mod alike;
 pub mod names;
 pub mod search;
 mod segment;
+pub mod series;
 pub mod words;
 
 use segment::{checksum, Segment, Writer};

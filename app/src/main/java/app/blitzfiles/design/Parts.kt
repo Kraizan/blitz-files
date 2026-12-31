@@ -5,7 +5,6 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.Typeface
 import android.text.TextPaint
 import android.util.TypedValue
 import android.view.View
@@ -38,12 +37,12 @@ class PartView(
     private var label: String,
     private val fill: Fill,
     private val choice: Boolean?,
-    sp: Float,
+    style: TextStyle,
     onClick: () -> Unit,
 ) : View(context) {
     private val bold = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-        textSize = context.spPx(sp)
-        typeface = Typeface.DEFAULT_BOLD
+        textSize = context.spPx(style.sp)
+        typeface = Style.BOLD
         color = context.getColor(fill.ink)
     }
     private val paint = if (choice != false) bold

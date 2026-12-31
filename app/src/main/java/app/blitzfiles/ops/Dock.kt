@@ -1,5 +1,8 @@
 package app.blitzfiles.ops
 
+import app.blitzfiles.design.textPaint
+import app.blitzfiles.design.style
+import app.blitzfiles.design.TextStyle
 import androidx.annotation.ColorRes
 import android.annotation.SuppressLint
 import android.content.Context
@@ -8,8 +11,6 @@ import android.graphics.Paint
 import android.graphics.drawable.ColorDrawable
 import android.text.Layout
 import android.text.StaticLayout
-import android.text.TextPaint
-import android.util.TypedValue
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
@@ -86,12 +87,7 @@ class ActionButton(
     onClick: () -> Unit,
 ) : TapView(context) {
     private val icon = context.icon(iconId, tint)
-    private val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-        textSize = TypedValue.applyDimension(
-            TypedValue.COMPLEX_UNIT_SP, Style.SMALL, resources.displayMetrics)
-        typeface = Style.BOLD
-        color = context.getColor(tint)
-    }
+    private val paint = context.textPaint(TextStyle.ACTION, tint)
     private val iconSize = context.dp(Style.ICON)
     private val gap = context.dp(Space.TIGHT)
 
@@ -198,13 +194,11 @@ fun Context.textButton(
 ) = Button(this).apply {
     this.text = text
     isAllCaps = false
-    textSize = Style.SECONDARY
-    typeface = Style.BOLD
-    setTextColor(getColor(when (look) {
+    style(TextStyle.BUTTON, when (look) {
         Look.FILLED -> R.color.on_strong
         Look.DANGER -> R.color.on_danger
         else -> R.color.ink
-    }))
+    })
     background = when (look) {
         Look.PLAIN -> null
         Look.TONAL -> ColorDrawable(getColor(R.color.tonal))

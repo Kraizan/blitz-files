@@ -1,5 +1,7 @@
 package app.blitzfiles.browse
 
+import app.blitzfiles.design.style
+import app.blitzfiles.design.TextStyle
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
@@ -55,8 +57,7 @@ class FastScroll(
     private val hideLater = Runnable { if (!accessibility.isEnabled) thumb.visibility = View.GONE }
 
     private val bubble = TextView(activity).apply {
-        textSize = Style.BODY
-        setTextColor(activity.getColor(R.color.on_strong))
+        style(TextStyle.ENTRY, R.color.on_strong)
         background = Slant(activity.getColor(R.color.strong), 0f,
             activity.dp(Style.BUBBLE_CUT).toFloat())
         gravity = Gravity.CENTER

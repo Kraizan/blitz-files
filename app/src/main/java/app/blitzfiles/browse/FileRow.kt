@@ -20,6 +20,7 @@ import app.blitzfiles.design.slanted
 import app.blitzfiles.ops.SelectionMark
 import app.blitzfiles.preview.PlayMark
 import app.blitzfiles.preview.ScrollStats
+import app.blitzfiles.preview.PictureHolder
 import app.blitzfiles.preview.Thumbnails
 
 /** The tick on a picked cell's corner, and its mark, dp. */
@@ -36,7 +37,7 @@ class FileRow(
     private val metrics: RowMetrics,
     private val typeNames: Array<String>,
     val grid: Boolean,
-) : TapView(context) {
+) : TapView(context), PictureHolder {
     var text: RowText? = null
         private set
 
@@ -48,6 +49,7 @@ class FileRow(
     var onStale: (() -> Unit)? = null
 
     private var thumb: Thumbnails.Thumb? = null
+    override val held get() = thumb
     /** The picture's path once the row has been drawn, and since when it has lacked it. */
     private var counted: String? = null
     private var missingSince = 0L
@@ -143,6 +145,10 @@ class FileRow(
         if (accessibility.isEnabled) {
             parent?.notifySubtreeAccessibilityStateChanged(this, this, 0)
         }
+    }
+
+    fun dropThumbnail() {
+        thumb = null
     }
 
     /** Takes this row's picture if it has arrived and the row lacks it. */

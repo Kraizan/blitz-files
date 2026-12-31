@@ -1,5 +1,7 @@
 package app.blitzfiles.view.pdf
 
+import app.blitzfiles.design.style
+import app.blitzfiles.design.TextStyle
 import android.annotation.SuppressLint
 import android.content.ComponentCallbacks2
 import android.content.Context
@@ -64,8 +66,7 @@ class PdfView(context: Context) : FrameLayout(context), ComponentCallbacks2 {
 
     private val handle = PageHandle(context, ::track, ::jump, ::rested)
     private val bubble = TextView(context).apply {
-        textSize = Style.BODY
-        setTextColor(context.getColor(R.color.pdf_on_bubble))
+        style(TextStyle.ENTRY, R.color.pdf_on_bubble)
         background = Slant(context.getColor(R.color.pdf_bubble), 0f,
             context.dp(Style.BUBBLE_CUT).toFloat())
         gravity = Gravity.CENTER

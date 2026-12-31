@@ -1,5 +1,6 @@
 package app.blitzfiles.apps
 
+import app.blitzfiles.design.statusStyle
 import android.app.Activity
 import android.graphics.Insets
 import android.text.format.Formatter
@@ -60,9 +61,7 @@ class AppsViews(
     }
 
     private val looking = TextView(activity).apply {
-        textSize = Style.BODY
-        setTextColor(activity.getColor(R.color.ink_soft))
-        gravity = Gravity.CENTER_HORIZONTAL
+        statusStyle()
         setPadding(activity.dp(Space.EDGE), activity.dp(Space.EDGE), activity.dp(Space.EDGE),
             activity.dp(Space.EDGE))
         setText(R.string.apps_looking)

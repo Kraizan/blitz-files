@@ -1,5 +1,7 @@
 package app.blitzfiles.core
 
+import app.blitzfiles.design.style
+import app.blitzfiles.design.TextStyle
 import android.app.Activity
 import android.os.Environment
 import android.view.Gravity
@@ -7,7 +9,6 @@ import android.view.View
 import android.widget.TextView
 import app.blitzfiles.BuildConfig
 import app.blitzfiles.R
-import app.blitzfiles.design.Style
 
 /**
  * The app's one storage root: the phone's internal storage, or in a test build (-PtestRoot) the
@@ -31,10 +32,8 @@ fun Activity.testBanner(): View? {
     return TextView(this).apply {
         text = BuildConfig.TEST_LABEL
         tag = "testbar"
-        textSize = Style.DETAIL
-        typeface = Style.BOLD
+        style(TextStyle.GROUP, R.color.on_spark)
         gravity = Gravity.CENTER_HORIZONTAL
         setBackgroundColor(getColor(R.color.spark))
-        setTextColor(getColor(R.color.on_spark))
     }
 }

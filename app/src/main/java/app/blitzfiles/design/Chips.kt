@@ -27,8 +27,7 @@ const val RADIO_ROLE = "android.widget.RadioButton"
 fun filterChip(
     context: Context, role: String? = TOGGLE_ROLE, onClick: () -> Unit,
 ) = TextView(context).apply {
-    textSize = Style.SECONDARY
-    typeface = Style.BOLD
+    style(TextStyle.BUTTON)
     gravity = Gravity.CENTER
     maxLines = 1
     // The shape, 12dp less, grows with its words.

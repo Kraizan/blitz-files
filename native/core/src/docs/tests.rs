@@ -141,3 +141,104 @@ fn a_name_is_said_to_say_nothing_by_its_shape_or_by_how_many_share_it() {
     assert!(!nothing("/s/Rent agreement (1).pdf"));
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// `count` words of their own, led by `of`.
+fn text(of: &str, count: usize) -> String {
+    (0..count).map(|i| {
+        let tail = [(i / 26) as u8, (i % 26) as u8].map(|n| (b'a' + n) as char);
+        format!("{of}{}{} ", tail[0], tail[1])
+    }).collect()
+}
+
+fn filled(name: &str, files: &[(&str, &str, Option<&str>)]) -> (Store, PathBuf) {
+    let dir = folder(name);
+    let mut store = open(&dir);
+    store.sync(files.iter().enumerate().map(|(i, f)| found(f.0, i as u64 + 1)).collect(),
+        &HashSet::new(), true).unwrap();
+    store.add(files.iter().enumerate()
+        .map(|(i, f)| reading(f.0, i as u64 + 1, f.1, f.2)).collect()).unwrap();
+    (store, dir)
+}
+
+fn paths(proposal: &series::Proposal) -> Vec<String> {
+    let mut all: Vec<String> = proposal.docs.iter()
+        .map(|d| String::from_utf8_lossy(&d.path).into_owned()).collect();
+    all.sort();
+    all
+}
+
+#[test]
+fn a_series_takes_three_that_are_all_alike_and_is_named_by_what_their_names_share() {
+    let rent = text("rent", 40);
+    let (march, april, may) =
+        (format!("{rent} march"), format!("{rent} april"), format!("{rent} may"));
+    let (two_a, two_b) = (text("bank", 40), format!("{} more", text("bank", 40)));
+    let (short_a, short_b, short_c) =
+        (text("stamp", 8), format!("{} x1", text("stamp", 8)), format!("{} x2", text("stamp", 8)));
+    let other = text("other", 40);
+    let (store, dir) = filled("series", &[
+        ("/s/Rent receipt March.pdf", &march, None),
+        ("/s/Rent receipt April.pdf", &april, None),
+        ("/s/Rent receipt May.pdf", &may, None),
+        // Only two, and too little said.
+        ("/s/Bank one.pdf", &two_a, None), ("/s/Bank two.pdf", &two_b, None),
+        ("/s/a.pdf", &short_a, None), ("/s/b.pdf", &short_b, None), ("/s/c.pdf", &short_c, None),
+        ("/s/Other.pdf", &other, None),
+    ]);
+    let view = store.view();
+    let found = series::proposals(&view, &[]);
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].into, None);
+    assert_eq!(found[0].name, "Rent receipt");
+    assert_eq!(paths(&found[0]), [
+        "/s/Rent receipt April.pdf", "/s/Rent receipt March.pdf", "/s/Rent receipt May.pdf",
+    ]);
+    // Files that are in a collection are not offered as a series again.
+    let own = vec![vec![b"/s/Rent receipt May.pdf".to_vec()]];
+    assert!(series::proposals(&view, &own).is_empty());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_series_with_no_name_to_rely_on_has_none_and_a_shared_title_is_one() {
+    let a = text("slip", 40);
+    let (b, c) = (format!("{a} one"), format!("{a} two"));
+    let (x, y) = (text("other", 40), text("else", 40));
+    let (store, dir) = filled("unnamed", &[
+        ("/s/1001.pdf", &a, None), ("/s/1002.pdf", &b, None), ("/s/1003.pdf", &c, None),
+        ("/s/x.pdf", &x, None), ("/s/y.pdf", &y, None),
+    ]);
+    assert_eq!(series::proposals(&store.view(), &[])[0].name, "");
+    std::fs::remove_dir_all(dir).unwrap();
+    let (store, dir) = filled("titled", &[
+        ("/s/1001.pdf", &a, Some("Salary Slip")), ("/s/1002.pdf", &b, Some("Salary Slip")),
+        ("/s/1003.pdf", &c, Some("Salary Slip")),
+        ("/s/x.pdf", &x, None), ("/s/y.pdf", &y, None),
+    ]);
+    assert_eq!(series::proposals(&store.view(), &[])[0].name, "Salary Slip");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn files_like_two_of_a_collection_are_offered_to_it_when_there_are_three() {
+    let base = text("lease", 40);
+    let all: Vec<String> = ["one", "two", "three", "four", "five"].iter()
+        .map(|n| format!("{base} {n}")).collect();
+    let other = text("other", 40);
+    let (store, dir) = filled("additions", &[
+        ("/s/1.pdf", &all[0], None), ("/s/2.pdf", &all[1], None), ("/s/3.pdf", &all[2], None),
+        ("/s/4.pdf", &all[3], None), ("/s/5.pdf", &all[4], None), ("/s/6.pdf", &other, None),
+    ]);
+    let view = store.view();
+    let own = |names: &[&str]| vec![names.iter().map(|n| n.as_bytes().to_vec()).collect()];
+    // The three are a series of their own too: which of the two is offered is the app's to say.
+    let found = series::proposals(&view, &own(&["/s/1.pdf", "/s/2.pdf"]));
+    assert_eq!(found.len(), 2);
+    assert_eq!(found[0].into, Some(0));
+    assert_eq!(paths(&found[0]), ["/s/3.pdf", "/s/4.pdf", "/s/5.pdf"]);
+    // One file says too little of a collection, and two candidates are too few.
+    assert!(series::proposals(&view, &own(&["/s/1.pdf"])).iter().all(|p| p.into.is_none()));
+    assert!(series::proposals(&view, &own(&["/s/1.pdf", "/s/2.pdf", "/s/3.pdf"]))
+        .iter().all(|p| p.into.is_none()));
+    std::fs::remove_dir_all(dir).unwrap();
+}

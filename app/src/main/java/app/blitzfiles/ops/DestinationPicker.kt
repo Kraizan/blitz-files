@@ -1,5 +1,7 @@
 package app.blitzfiles.ops
 
+import app.blitzfiles.design.style
+import app.blitzfiles.design.TextStyle
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.view.MotionEvent
@@ -184,8 +186,7 @@ class DestinationPicker(
         // TalkBack announces it as it appears.
         bar.accessibilityPaneTitle = activity.getString(R.string.choose_destination)
         pickReason = TextView(activity).apply {
-            textSize = Style.DETAIL
-            setTextColor(activity.getColor(R.color.ink_soft))
+            style(TextStyle.DETAIL)
             // In line with the page's edge, though the bar starts before it.
             setPadding(activity.dp(Frame.DOCK_START - Space.BUTTON_EDGE), 0, 0,
                 activity.dp(Space.TIGHT))

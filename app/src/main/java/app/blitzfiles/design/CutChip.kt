@@ -12,11 +12,7 @@ import app.blitzfiles.R
 import kotlin.math.ceil
 
 private const val ICON = 20
-private fun Context.chipText() = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-    textSize = spPx(Style.SMALL)
-    typeface = Style.MEDIUM
-    color = getColor(R.color.ink)
-}
+private fun Context.chipText() = textPaint(TextStyle.CHIP_SMALL)
 
 private fun Context.chipHigh(text: TextPaint) =
     maxOf(dp(Space.TOUCH), ceil(text.fontSpacing).toInt() + dp(Space.MID))

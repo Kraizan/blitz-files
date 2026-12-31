@@ -1,5 +1,7 @@
 package app.blitzfiles.view.audio
 
+import app.blitzfiles.design.style
+import app.blitzfiles.design.TextStyle
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.graphics.Bitmap
@@ -203,6 +205,13 @@ class Audio(private val activity: Activity, private val views: BrowserViews) : P
         view.findViewById<View>(R.id.player_speed).setOnClickListener {
             player.player.setPlaybackSpeed(nextSpeed(player.player.playbackParameters.speed))
         }
+        view.findViewById<TextView>(R.id.player_title).style(TextStyle.SUBJECT_LARGE)
+        view.findViewById<TextView>(R.id.player_sub).style(TextStyle.DETAIL)
+        for (id in listOf(R.id.player_of, androidx.media3.ui.R.id.exo_position,
+            androidx.media3.ui.R.id.exo_duration)) {
+            view.findViewById<TextView>(id).style(TextStyle.LABEL)
+        }
+        view.findViewById<TextView>(R.id.player_speed).style(TextStyle.NAME_SMALL)
         full = view
         view.player = player.player
         views.sheets.custom(activity.getString(R.string.media_player), view) {
@@ -225,6 +234,8 @@ class Audio(private val activity: Activity, private val views: BrowserViews) : P
 
         init {
             addView(controls)
+            findViewById<TextView>(R.id.player_title).style(TextStyle.NAME_SMALL)
+            findViewById<TextView>(R.id.player_sub).style(TextStyle.LABEL)
             setBackgroundColor(activity.getColor(R.color.player))
             outlineProvider = object : ViewOutlineProvider() {
                 private val shape = Path()

@@ -63,6 +63,8 @@ class Print(
     val grey: ByteArray,
     /** Luma and two colour differences for each cell. */
     val colour: ByteArray,
+    /** How crisp it is, to choose among shots of one resolution. See [Print.sharpness]. */
+    val sharpness: Float = 0f,
 ) {
     fun write(out: DataOutput) {
         out.writeInt(width)
@@ -72,6 +74,7 @@ class Print(
         out.writeByte((if (featureless) 1 else 0) or (if (strict) 2 else 0))
         out.write(grey)
         out.write(colour)
+        out.writeFloat(sharpness)
     }
 
     companion object {
@@ -83,7 +86,8 @@ class Print(
             val flags = from.readByte().toInt()
             val grey = ByteArray(GREY * GREY).also(from::readFully)
             val colour = ByteArray(COLOUR * COLOUR * 3).also(from::readFully)
-            return Print(width, height, hash, hash2, flags and 1 != 0, flags and 2 != 0, grey, colour)
+            return Print(width, height, hash, hash2, flags and 1 != 0, flags and 2 != 0, grey, colour,
+                from.readFloat())
         }
 
         /**
@@ -130,7 +134,32 @@ class Print(
             return Print(width, height, spectrumHash(small),
                 stepHash(shrink(luma, wide, high, SPECTRUM + 1, SPECTRUM)),
                 unevenness(small) < LEAST_DETAIL || mean < LEAST_LIGHT, strict,
-                ByteArray(grey.size) { byte(grey[it]) }, colour)
+                ByteArray(grey.size) { byte(grey[it]) }, colour, sharpness(luma, wide, high))
+        }
+
+        /**
+         * The variance of the Laplacian, over that of the grey so that a brighter or darker shot
+         * of the same thing scores alike. Taken on the decoded pixels, as the smaller pictures
+         * have lost the blur. It depends on the size decoded, so only photos of one size compare.
+         */
+        private fun sharpness(luma: FloatArray, wide: Int, high: Int): Float {
+            var edges = 0.0
+            var edgesSquared = 0.0
+            var greys = 0.0
+            var greysSquared = 0.0
+            for (y in 1 until high - 1) {
+                for (i in y * wide + 1 until y * wide + wide - 1) {
+                    val here = luma[i]
+                    val edge = luma[i - 1] + luma[i + 1] + luma[i - wide] + luma[i + wide] - 4 * here
+                    edges += edge
+                    edgesSquared += edge * edge
+                    greys += here
+                    greysSquared += here * here
+                }
+            }
+            val count = (wide - 2) * (high - 2)
+            val spread = greysSquared - greys * greys / count
+            return if (spread > 0) ((edgesSquared - edges * edges / count) / spread).toFloat() else 0f
         }
 
         private fun sharpShare(cells: FloatArray): Float {

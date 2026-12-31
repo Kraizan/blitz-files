@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Android 11: only settings, favourites, collections and each folder's sorting. -->
+<!-- Android 11: only settings, favourites, collections, which suggestions
+     were answered and each folder's sorting. -->
 <full-backup-content>
     <include domain="sharedpref" path="settings.xml" />
     <include domain="file" path="favourites.bin" />
     <include domain="file" path="collections.bin" />
+    <include domain="file" path="suggestions.bin" />
 </full-backup-content>

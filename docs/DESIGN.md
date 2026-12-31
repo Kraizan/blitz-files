@@ -54,7 +54,8 @@ Never claim a number that has not been measured on a real device.
 - No INTERNET permission, analytics or ads, so no cloud or network storage.
 - What other apps ask for (share to Blitz, pick a file, open with Blitz) runs in `external/`, in a
   process of its own, so that it can't disturb Blitz as the user left it.
-- Android backup takes settings, favourites and folder sorting, nothing else (res/xml).
+- Android backup takes settings, favourites, folder sorting, collections and which suggestions
+  were answered (hashes only), nothing else (res/xml).
 - applicationId and namespace `app.blitzfiles`. It is permanent once published.
 
 ## Layout
@@ -157,6 +158,28 @@ createDir, listTrash and listLeftovers. Operations return a report with a result
 - The storage map's areas follow the sizes, within the least width each name and size needs
   (`home/StorageMap.kt`, plain sums with tests). Its order and rows are remembered between runs.
 
+## Suggested collections
+
+- Offered, never made: nothing changes until one is accepted. Three files at least.
+- Series of documents (`docs/series.rs`): every two share half their weighed words, 30 words at
+  least each, copies counted once, none already in a collection. Named by the title they all have
+  or the words their names all start with; else the name is asked for. Documents like two or more
+  of a collection's are offered to it. One pass over the word index, after reading, only when the
+  documents, collections or searches have changed.
+- A search made three times, ten minutes apart or more, that found 3 to 50 files is offered as a
+  saved search. A search counts when a result of it is opened or the keyboard's search key is
+  pressed, with no filter on. The last 100, for 90 days, in `noBackupFilesDir`, never backed up.
+- An answered one stays away (`collections/Suggest.kt`). `filesDir/suggestions.bin` holds hashes
+  of its files (path; size and time; name and size) and of the search. A series is the same while
+  half of the smaller set is shared, and what joins it is added to the answer; from another source,
+  half of what is offered has to be shared. After two refusals nothing is offered to a collection.
+- Home shows three as they were last worked out, from its first frame, and never changes them by
+  itself. One shown on seven days with no answer is only in the list.
+- A suggestion is looked at on a screen of its own (`collections/SuggestionScreen.kt`): each
+  file with its picture, name, document title, folder and date; a tap opens it and Back returns.
+  A file can be left out, and counts as answered with the rest. A search with files left out
+  becomes a collection of the ones kept, not a saved search.
+
 ## Free up space
 
 - The last results are shown at once, and only what changed since is worked out: new photos are
@@ -254,6 +277,19 @@ match can cost a photo, so every limit leans towards missing one. `cleanup/`: `F
   cleanup, apps, ops, preview, view, design, core.
 - No layers for their own sake: no DI, base classes, or interfaces with a single implementation.
 - Nothing on the main thread that reads storage, and no allocation while drawing.
+
+## Styles
+
+- `design/TextStyle.kt` is the stylesheet: size, face, colour and line height for each kind of
+  words. Views take one with `style()`, sheets with `sheetText()`, canvas drawing with
+  `textPaint()`. Layout files set no text looks; code styles their views after inflating.
+- Sizes are in `Style`, spacing in `Space` and `Frame`, colours in the two `colors.xml`.
+- Headers, one style a level: a screen's title (`SCREEN_TITLE`, in `TitleView`), a sheet's
+  (`SHEET_TITLE`), a section's in a list, sheet or page (`GROUP`), home's (`HOME_HEADING`), the
+  name a sheet is about (`SUBJECT`, or `SUBJECT_LARGE` with a large picture).
+- A chip is as large selected as not, and nothing beside it moves.
+- Words drawn to fit a space (home's map and tiles, list rows, marks on file pictures) take
+  their sizes and faces from `Style`.
 
 ## Safety
 

@@ -17,7 +17,7 @@ import java.nio.BufferUnderflowException
 import java.nio.ByteBuffer
 
 /** Changes with anything that changes what a [Print] holds. */
-private const val MAGIC = 0x424c5a01
+private const val MAGIC = 0x424c5a02
 private const val HEADER = 4L
 private const val LARGEST_RECORD = 64 * 1024
 /** Read at a time while the file is indexed. */
@@ -44,6 +44,7 @@ class PrintCache(private val file: File) {
 
     class Summary(
         val width: Int, val height: Int, val hash: Long, val hash2: Long, val featureless: Boolean,
+        val sharpness: Float = 0f,
     )
 
     private val entries = HashMap<String, Entry>()
@@ -117,11 +118,16 @@ class PrintCache(private val file: File) {
                 val height = from.int
                 val hash = from.long
                 val hash2 = from.long
-                Summary(width, height, hash, hash2, from.get().toInt() and 1 != 0)
+                val featureless = from.get().toInt() and 1 != 0
+                from.position(from.position() + GREY * GREY + COLOUR * COLOUR * 3)
+                Summary(width, height, hash, hash2, featureless, from.float)
             }
             entries[keyOf(path)] = Entry(fileSize, time, at, summary)
             true
         } catch (e: BufferUnderflowException) {
+            false
+        } catch (e: IllegalArgumentException) {
+            // A record too short to skip through.
             false
         }
     }
@@ -173,7 +179,7 @@ class PrintCache(private val file: File) {
         }
         val at = end
         val entry = Entry(size, time, at, print?.let {
-            Summary(it.width, it.height, it.hash, it.hash2, it.featureless)
+            Summary(it.width, it.height, it.hash, it.hash2, it.featureless, it.sharpness)
         })
         entries[keyOf(path)] = entry
         // Held even when it can't be written, so that this visit still has it.

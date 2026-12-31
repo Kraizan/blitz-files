@@ -38,7 +38,7 @@ object ScrollStats {
         val worst = if (waited == 0) 0f else waits[waited - 1]
         Perf.log("thumbs shown=$shown missing=$missing medianMs=${"%.1f".format(median)}" +
             " worstMs=${"%.1f".format(worst)} memory=$memory ready=${made[0]}" +
-            " android=${made[1]} original=${made[2]}")
+            " android=${made[1]} original=${made[2]} embedded=${made[3]}")
         shown = 0
         missing = 0
         memory = 0

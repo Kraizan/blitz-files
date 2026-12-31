@@ -38,4 +38,27 @@
     <string name="no_collections_line">Put files and folders together. They stay where they are.</string>
     <string name="no_collection_files">Nothing in this collection</string>
     <string name="no_collection_files_line">Select files, then More, then Add to collection.</string>
+
+    <!-- Suggested collections. -->
+    <string name="dismiss">Dismiss</string>
+    <string name="suggested">Suggested</string>
+    <string name="suggested_collections">Suggested collections</string>
+    <string name="see_all_suggestions">See all suggested collections</string>
+    <string name="suggest_add_to">Add to %1$s</string>
+    <string name="suggest_alike">Similar documents</string>
+    <string name="suggest_why_add">Like files already in it</string>
+    <string name="suggest_why_series">They look alike</string>
+    <string name="suggest_why_search">You often search for this</string>
+    <string name="suggest_create">Create</string>
+    <string name="suggest_add">Add</string>
+    <string name="suggest_created">%1$s created</string>
+    <string name="suggest_dismissed">Dismissed. It won\'t be suggested again.</string>
+    <string name="suggest_none">Nothing to suggest right now.</string>
+    <string name="suggest_picked">%1$,d of %2$,d picked · tap a file to check it</string>
+    <string name="suggest_pick_one">Pick at least one file</string>
+    <string name="suggest_include">Include %1$s</string>
+    <plurals name="suggestions">
+        <item quantity="one">%1$,d suggestion</item>
+        <item quantity="other">%1$,d suggestions</item>
+    </plurals>
 </resources>

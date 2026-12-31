@@ -33,6 +33,9 @@ interface HomeMeasure {
     fun collectionsHead(): Heading = recentHead()
     /** The height of the row of collections, known before the collections are. */
     fun collection(): Int = 0
+    fun suggestionsHead(): Heading = recentHead()
+    /** The height of the row of suggested collections. */
+    fun suggestion(): Int = collection()
 }
 
 /**
@@ -51,10 +54,12 @@ class HomePlan(
     val favouritesHead: Box? = null, val favourites: Box? = null,
     val collectionsHead: Box? = null, val seeCollections: Box? = null,
     val collections: Box? = null,
+    val suggestionsHead: Box? = null, val seeSuggestions: Box? = null,
+    val suggestions: Box? = null,
 ) {
     /** Every part on screen. None overlaps another. */
     val boxes get() = listOfNotNull(title, free, map, recentHead, recent, collectionsHead,
-        collections, favouritesHead, favourites, typesHead) + places + types
+        collections, suggestionsHead, suggestions, favouritesHead, favourites, typesHead) + places + types
 }
 
 private const val TYPES = 8
@@ -110,9 +115,9 @@ private const val WORDS_HALF = 10
 fun homePlan(
     width: Int, viewport: Int, density: Float, large: Boolean, hasRecent: Boolean,
     measure: HomeMeasure, hasFavourites: Boolean = false, placeCount: Int = 3,
-    hasCollections: Boolean = false, paired: Boolean = true,
+    hasCollections: Boolean = false, paired: Boolean = true, hasSuggestions: Boolean = false,
 ): HomePlan = HomePlanner(width, viewport, density, large, hasRecent, measure, hasFavourites,
-    placeCount, hasCollections, paired).plan()
+    placeCount, hasCollections, paired, hasSuggestions).plan()
 
 private class HomePlanner(
     private val width: Int, private val viewport: Int, private val density: Float,
@@ -121,6 +126,7 @@ private class HomePlanner(
     private val hasCollections: Boolean,
     /** The last two places share a row. */
     private val paired: Boolean,
+    private val hasSuggestions: Boolean,
 ) {
     private fun dp(value: Int) = (value * density + 0.5f).toInt()
     private val edge = dp(Space.EDGE)
@@ -145,6 +151,21 @@ private class HomePlanner(
     private var collectionsHead: Box? = null
     private var allCollections: Box? = null
     private var collections: Box? = null
+
+    private var suggestionsHead: Box? = null
+    private var allSuggestions: Box? = null
+    private var suggestions: Box? = null
+
+    /** The suggestions and their heading, as [recentAt]; returns where they end. */
+    private fun suggestionsAt(top: Int): Int {
+        val beside = measure.suggestionsHead()
+        val ink = Box(0, top, width, top + beside.ink)
+        suggestionsHead = ink
+        allSuggestions = Box(0, ink.top - beside.over, width, ink.bottom + beside.under)
+        val end = ink.bottom + heading + measure.suggestion()
+        suggestions = Box(0, ink.bottom + heading, width, end)
+        return end
+    }
 
     /** The collections and their heading, as [recentAt]; returns where they end. */
     private fun collectionsAt(top: Int): Int {
@@ -229,13 +250,15 @@ private class HomePlanner(
         var end = if (!hasRecent) bar.bottom
             else recentAt(0, bar.bottom + section, width, picture, heading)
         if (hasCollections) end = collectionsAt(end + section)
+        if (hasSuggestions) end = suggestionsAt(end + section)
         if (hasFavourites) end = favouritesAt(end + section, heading)
         val named = typesAt(end + section)
         val (kinds, under) = types(named.bottom + heading, if (wide) 4 else 2, dp(LARGE_TILE))
         val (spots, bottom) = places(under + mid, dp(LARGE_PLACE), true)
         return HomePlan(title, bar, null, head, recent, named, kinds, spots, dp(LARGE_CARD), picture,
             true, bottom + dp(Space.SMALL), all, favouritesHead, favourites,
-            collectionsHead, allCollections, collections)
+            collectionsHead, allCollections, collections,
+            suggestionsHead, allSuggestions, suggestions)
     }
 
     /** With the map [lower] than it is by itself, to make the title's room. */
@@ -258,6 +281,7 @@ private class HomePlanner(
             else if (hasRecent) recentAt(0, y + section, width, picture, heading)
             else y
         if (hasCollections) y = collectionsAt(y + section)
+        if (hasSuggestions) y = suggestionsAt(y + section)
         if (hasFavourites) y = favouritesAt(y + section, heading)
         var named: Box? = null
         if (viewport >= dp(SHORT)) {
@@ -273,6 +297,9 @@ private class HomePlanner(
         if (hasCollections) {
             rows += section + measure.collectionsHead().ink + heading + measure.collection()
         }
+        if (hasSuggestions) {
+            rows += section + measure.suggestionsHead().ink + heading + measure.suggestion()
+        }
         if (hasFavourites) {
             rows += section + measure.favouritesHead().ink + heading + measure.favourite()
         }
@@ -281,7 +308,8 @@ private class HomePlanner(
         if (lower == 0 && !beside && over > 0 && over <= start) return wideWindow(over)
         return HomePlan(title, bar, map, head, recent, named, kinds, spots, dp(WIDE_CARD), picture,
             false, bottom + dp(Space.SMALL), all, favouritesHead, favourites,
-            collectionsHead, allCollections, collections)
+            collectionsHead, allCollections, collections,
+            suggestionsHead, allSuggestions, suggestions)
     }
 
     private fun phone(): HomePlan {
@@ -299,6 +327,7 @@ private class HomePlanner(
         var y = map?.bottom ?: bar.bottom
         if (hasRecent) y = recentAt(0, y + section, width, picture, heading)
         if (hasCollections) y = collectionsAt(y + section)
+        if (hasSuggestions) y = suggestionsAt(y + section)
         if (hasFavourites) y = favouritesAt(y + section, heading)
         var named = if (small) null else typesAt(y + section)
         y = if (named == null) y + mid else named.bottom + heading
@@ -318,7 +347,8 @@ private class HomePlanner(
         }
         return HomePlan(title, bar, map, head, recent, named, kinds, spots, dp(NARROW_CARD), picture,
             folded, bottom + dp(OVER_FIELD - Space.SMALL), all, favouritesHead, favourites,
-            collectionsHead, allCollections, collections)
+            collectionsHead, allCollections, collections,
+            suggestionsHead, allSuggestions, suggestions)
     }
 
     /**

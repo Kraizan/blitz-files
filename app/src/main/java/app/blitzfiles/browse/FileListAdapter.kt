@@ -12,7 +12,7 @@ import app.blitzfiles.core.PackedList
 import app.blitzfiles.core.Perf
 import app.blitzfiles.core.iconFor
 import app.blitzfiles.design.listWidth
-import app.blitzfiles.home.HomeStore
+import app.blitzfiles.home.loadMediaIds
 import app.blitzfiles.ops.SelectionActions
 import app.blitzfiles.preview.ScrollStats
 import app.blitzfiles.preview.Thumbnails
@@ -99,9 +99,8 @@ class FileListAdapter(
         val last = layout.findLastVisibleItemPosition()
         val wants = ArrayList<Thumbnails.Want>()
         if (first >= 0) {
-            if (Thumbnails.ids == null) HomeStore.fillIds(context)
-            // Without the ids every picture is a slow one, made only for what is seen.
-            val ahead = if (dragging || Thumbnails.ids == null) 0 else (last - first + 1) * 2
+            if (Thumbnails.ids == null) loadMediaIds(context)
+            val ahead = if (dragging) 0 else (last - first + 1) * 2
             for (i in first..last) want(i, true, wants)
             for (i in 1..ahead) want(if (forwards) last + i else first - i, false, wants)
         }
@@ -151,6 +150,9 @@ class FileListAdapter(
     }
 
     override fun onViewAttachedToWindow(holder: Holder) = holder.row.takeThumbnail()
+
+    /** A row waiting to be used again keeps no picture alive. */
+    override fun onViewRecycled(holder: Holder) = holder.row.dropThumbnail()
 
     override fun getItemCount() = listing.list.count
 

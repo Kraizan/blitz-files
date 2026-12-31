@@ -7,12 +7,14 @@ import android.content.ContentResolver
 import android.content.ContentUris
 import android.content.res.Resources
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.ImageDecoder
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Rect
+import android.media.ExifInterface
 import android.media.ThumbnailUtils
 import android.os.CancellationSignal
 import android.os.Environment
@@ -22,8 +24,11 @@ import android.util.LruCache
 import android.util.Size
 import androidx.annotation.ColorInt
 import app.blitzfiles.core.StorageFolders
+import app.blitzfiles.core.Perf
 import app.blitzfiles.core.Work
+import app.blitzfiles.view.Orientation
 import java.io.File
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
@@ -31,7 +36,12 @@ import kotlin.math.ceil
 
 /** Threads that decode ready previews, and that make pictures; how long an idle one lasts. */
 private const val QUICK_THREADS = 2
-private const val SLOW_THREADS = 1
+/** A second slow thread where there are cores to spare: each may hold a large decode. */
+private val SLOW_THREADS = if (Runtime.getRuntime().availableProcessors() >= 8) 2 else 1
+/** The longest the slow lane waits for MediaStore's ids before decoding files itself. */
+private const val IDS_WAIT_MS = 1000L
+/** How far apart, as a part, an embedded thumbnail's shape and its picture's may be. */
+private const val SHAPE_SLACK = 0.03f
 private const val PDF_THREADS = 1
 private const val PDF_LANE = 2
 /** A page is asked for this much taller than its cell, so that a tall one is as wide as it. */
@@ -50,6 +60,8 @@ enum class ThumbSource {
     ANDROID,
     /** Decoded from the file itself. */
     ORIGINAL,
+    /** The small picture a camera puts inside its JPEG. */
+    EMBEDDED,
 }
 
 /**
@@ -66,10 +78,23 @@ fun thumbSource(id: Long, readyModified: Long, fileModified: Long): ThumbSource 
 fun coversCell(width: Int, height: Int, cellWidth: Int, cellHeight: Int) =
     width >= cellWidth && height >= cellHeight
 
+/** Whether an embedded thumbnail shows the whole picture: some have black bars, or are old. */
+fun sameShape(width: Int, height: Int, fullWidth: Int, fullHeight: Int): Boolean {
+    if (width <= 0 || height <= 0 || fullWidth <= 0 || fullHeight <= 0) return false
+    val ratio = width.toFloat() * fullHeight / (height.toFloat() * fullWidth)
+    return ratio > 1 - SHAPE_SLACK && ratio < 1 + SHAPE_SLACK
+}
+
+/** A view that draws a picture from [Thumbnails] and holds on to it. */
+interface PictureHolder {
+    val held: Thumbnails.Thumb?
+}
+
 /**
  * Pictures of images and videos, filled and cropped to the size they are drawn at. A ready
- * preview is decoded in the quick lane; everything else waits in a slow lane of its own. A preview
- * smaller than its cell is shown first, and the slow lane follows with one from the file.
+ * preview, or a JPEG's embedded thumbnail, is decoded in the quick lane; everything else waits in
+ * a slow lane of its own. A picture smaller than its cell is shown first, and the slow lane
+ * follows with a sharp one once nothing on screen is blank.
  */
 object Thumbnails {
     /** [bitmap] is null if no picture could be made. */
@@ -104,6 +129,41 @@ object Thumbnails {
     /** Null until MediaStore has been read, which [HomeStore] does. */
     @Volatile
     var ids: MediaIds? = null
+
+    /** Open once the read that [loadIds] started has ended. */
+    @Volatile
+    private var idsRead: CountDownLatch? = null
+    /** Raised by [dropIds], so that a read begun before it is thrown away. */
+    @Volatile
+    private var idsAge = 0
+
+    /**
+     * Has [read] fetch the ids on a thread of its own, unless that is under way. Not left to
+     * [HomeStore], whose read is cancelled by opening a folder. Main thread.
+     */
+    fun loadIds(read: () -> MediaIds?) {
+        if (ids != null || idsRead?.count == 1L) return
+        val done = CountDownLatch(1)
+        idsRead = done
+        val age = idsAge
+        Thread({
+            try {
+                val made = read()
+                if (age == idsAge && made != null) ids = made
+            } catch (e: Exception) {
+                // Pictures are then made from the files.
+            } finally {
+                done.countDown()
+            }
+        }, "blitz-ids").start()
+    }
+
+    /** A path may now be another file's. Main thread. */
+    fun dropIds() {
+        idsAge++
+        idsRead = null
+        ids = null
+    }
 
     /** Set before the first picture. */
     lateinit var resolver: ContentResolver
@@ -172,6 +232,23 @@ object Thumbnails {
         return want
     }
 
+    /**
+     * The app has left the screen: forgets what was only ahead, and every picture but those
+     * [held] by views, which stay in memory whatever is done here.
+     */
+    fun trim(held: Set<Thumb>) {
+        synchronized(queue) { queue.dropHidden().forEach { it.signal?.cancel() } }
+        var freed = 0L
+        for ((key, thumb) in cache.snapshot()) {
+            if (thumb in held) continue
+            cache.remove(key)
+            freed += thumb.bitmap?.allocationByteCount ?: 0
+        }
+        Perf.log("thumbTrim held=${held.size} freedKB=${freed / 1024}")
+        // A bitmap's memory goes only once it is collected, which an idle app may not do.
+        if (freed > 0) Work.home.execute { Runtime.getRuntime().gc() }
+    }
+
     fun cancel(request: Want) {
         synchronized(queue) {
             queue.replace(request, emptyList(), first = false).forEach { it.signal?.cancel() }
@@ -211,10 +288,10 @@ object Thumbnails {
             }
         }
         if (want.pdf) return firstPage(want)
-        want.first?.let {
-            if (slow) sharpen(want, it) else synchronized(queue) { queue.toSlow(want) }
-            return
-        }
+        val first = want.first
+        // From the file itself: MediaStore's own would be made from the same embedded thumbnail.
+        if (first != null) return if (slow) sharpen(want, first) else later(want)
+        if (slow && ids == null) idsRead?.await(IDS_WAIT_MS, TimeUnit.MILLISECONDS)
         val file = File(want.path)
         val modified = file.lastModified()
         val id = ids?.find(want.path) ?: -1
@@ -222,22 +299,57 @@ object Thumbnails {
             "${if (want.video) StorageFolders.MOVIE_PREVIEWS
                 else StorageFolders.PICTURE_PREVIEWS}/$id.jpg")
         val source = thumbSource(id, ready?.lastModified() ?: 0, modified)
-        val got = if (!slow) {
-            val quick = if (source == ThumbSource.READY) decodeReady(ready!!, want) else null
-            if (quick == null) {
-                synchronized(queue) { queue.toSlow(want) }
-                return
-            }
-            quick
-        } else {
-            makeNew(want, file, id, source) ?: return
+        // In either lane: the ids may have arrived since the quick one looked.
+        var got = if (source == ThumbSource.READY) decodeReady(ready!!, want) else null
+        if (got == null) {
+            got = if (slow) makeNew(want, file, id, source) ?: return
+                else embedded(want) ?: return later(want)
         }
         val thumb = Thumb(got.bitmap, modified / 1000, want.video, got.source,
             got.soft && got.bitmap != null, got.ratio)
         cache.put(want.key, thumb)
         if (!thumb.soft) return deliver(want, thumb)
         showFirst(want, thumb)
-        if (slow) sharpen(want, thumb) else synchronized(queue) { queue.toSlow(want) }
+        later(want)
+    }
+
+    /** To the slow lane, which takes it when its turn comes. */
+    private fun later(want: Want) = synchronized(queue) { queue.toSlow(want) }
+
+    /**
+     * The thumbnail inside a JPEG: read from the head of the file, far sooner than the picture
+     * itself. Null if there is none that will do.
+     */
+    private fun embedded(want: Want): Got? {
+        if (want.video || !(want.path.endsWith(".jpg", true) ||
+                want.path.endsWith(".jpeg", true))) return null
+        var soft = false
+        var ratio = 0f
+        val bitmap = try {
+            val exif = ExifInterface(want.path)
+            val raw = exif.thumbnailBytes ?: return null
+            val full = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(want.path, full)
+            val small = BitmapFactory.decodeByteArray(raw, 0, raw.size) ?: return null
+            if (!sameShape(small.width, small.height, full.outWidth, full.outHeight)) return null
+            val turn = exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, 1)
+            val way = Orientation(turn, small.width, small.height)
+            ratio = Orientation(turn, full.outWidth, full.outHeight)
+                .let { it.width.toFloat() / it.height }
+            soft = !coversCell(way.width, way.height, want.width, want.height)
+            val m = way.matrix()
+            val turned = Bitmap.createBitmap(small, 0, 0, small.width, small.height,
+                Matrix().apply {
+                    setValues(floatArrayOf(m[0], m[1], m[2], m[3], m[4], m[5], 0f, 0f, 1f))
+                }, true)
+            if (turned !== small) small.recycle()
+            fit(turned, want)
+        } catch (e: Exception) {
+            return null
+        } catch (e: OutOfMemoryError) {
+            return null
+        }
+        return Got(bitmap, ThumbSource.EMBEDDED, soft, ratio)
     }
 
     private fun firstPage(want: Want) {
@@ -296,16 +408,18 @@ object Thumbnails {
         if (bitmap == null && !signal.isCanceled) {
             source = ThumbSource.ORIGINAL
             soft = false
-            // A picture's embedded thumbnail is too small for a cell this wide.
-            val large = want.width > Resources.getSystem().displayMetrics.widthPixels / 2
+            // Android's way takes a HEIF's embedded picture, which is far quicker than the
+            // whole; too small for a cell this wide. A JPEG's was [embedded]'s to take.
+            val heif = (want.path.endsWith(".heic", true) || want.path.endsWith(".heif", true)) &&
+                want.width <= Resources.getSystem().displayMetrics.widthPixels / 2
             bitmap = attempt {
                 when {
                     want.video -> frame(file, want, signal, sized)
-                    large -> decode(file, want, sized)
-                    else -> ThumbnailUtils.createImageThumbnail(file, size, signal).let {
+                    heif -> ThumbnailUtils.createImageThumbnail(file, size, signal).let {
                         sized(it.width, it.height)
                         fit(it, want)
                     }
+                    else -> decode(file, want, sized)
                 }
             }
         }
@@ -333,6 +447,7 @@ object Thumbnails {
 
     private fun showFirst(want: Want, thumb: Thumb) {
         want.first = thumb
+        synchronized(queue) { want.shown = thumb.bitmap != null }
         Work.main.post {
             if (synchronized(queue) { queue.has(want) }) want.done(thumb)
         }

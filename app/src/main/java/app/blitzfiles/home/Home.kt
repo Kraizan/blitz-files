@@ -14,6 +14,7 @@ import app.blitzfiles.R
 import app.blitzfiles.cleanup.CleanupStore
 import app.blitzfiles.collections.Collections
 import app.blitzfiles.collections.Member
+import app.blitzfiles.collections.Suggestions
 import app.blitzfiles.core.ICON_APK
 import app.blitzfiles.core.ICON_ARCHIVE
 import app.blitzfiles.core.ICON_AUDIO
@@ -267,6 +268,8 @@ object HomeStore {
         Favourites.load(context)
         HomeVolumes.load(context)
         collectionsExpected = Collections.onHome(context)
+        // What was suggested before is on home from its first frame, or not until next time.
+        Suggestions.load(context)
         val file = file(context)
         // Where it was before, which Android may clear.
         if (!file.exists()) File(context.cacheDir, CACHE_NAME).renameTo(file)
@@ -357,18 +360,9 @@ object HomeStore {
         }
     }
 
-    /**
-     * Reads MediaStore's ids if there are none yet, as after opening a folder has cancelled
-     * the first [refresh].
-     */
-    fun fillIds(context: Context) {
-        if (running == null) refresh(context)
-    }
-
     /** The next [refresh] counts again even if MediaStore hasn't changed. */
     fun invalidate() {
-        // A path may now be another file's.
-        Thumbnails.ids = null
+        Thumbnails.dropIds()
         Work.home.execute { seen = null }
     }
 
@@ -501,7 +495,16 @@ object HomeStore {
 
 }
 
-/** A test build's home doesn't ask MediaStore, so the ids of its files are asked for here. */
+/**
+ * Reads the ids for a list's pictures, ahead of and apart from the home numbers: a scan of only
+ * the images and videos, which opening a folder doesn't cancel.
+ */
+fun loadMediaIds(context: Context) {
+    val app = context.applicationContext
+    Thumbnails.loadIds { queryIds(app, CancellationSignal()) }
+}
+
+/** The ids of the images and videos. A test build's home asks only for these. */
 private fun queryIds(context: Context, signal: CancellationSignal): MediaIds? = query(context,
     arrayOf(FileColumns.DATA, FileColumns._ID),
     "${FileColumns.MEDIA_TYPE} IN (${FileColumns.MEDIA_TYPE_IMAGE}," +

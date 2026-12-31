@@ -270,6 +270,20 @@ class LayoutTest {
         override fun favourite() = row
     }
 
+    @Test
+    fun suggestionsStandUnderTheCollectionsAndOverlapNothing() = each { width, height, scale, density, recent ->
+        val wide = (width * density).toInt()
+        val viewport = maxOf(0, ((height - 144) * density).toInt())
+        val plan = homePlan(wide, viewport, density, scale >= 1.5f, recent, Favoured(density, scale),
+            true, 3, hasCollections = true, hasSuggestions = true)
+        val at = "${width}x$height at $scale, density $density"
+        val row = plan.suggestions!!
+        assertTrue(at, row.top > plan.collections!!.bottom && row.bottom < plan.favourites!!.top)
+        assertTrue(at, plan.boxes.filter { it !== row }.none { overlap(it, row) })
+        assertEquals(at, (Space.HEAD * density + 0.5f).toInt(),
+            row.top - plan.suggestionsHead!!.bottom)
+    }
+
     /** The row of collections takes its own room under its heading; favourites squeeze nothing. */
     @Test
     fun theCollectionsRowKeepsItsPlaceAndItsGaps() = each { width, height, scale, density, recent ->

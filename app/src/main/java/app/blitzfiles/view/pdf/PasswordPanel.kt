@@ -1,5 +1,7 @@
 package app.blitzfiles.view.pdf
 
+import app.blitzfiles.design.style
+import app.blitzfiles.design.TextStyle
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.drawable.ColorDrawable
@@ -16,7 +18,6 @@ import android.widget.TextView
 import app.blitzfiles.R
 import app.blitzfiles.design.Slant
 import app.blitzfiles.design.Space
-import app.blitzfiles.design.Style
 import app.blitzfiles.design.dp
 
 private const val BUTTON_CUT = 12
@@ -25,11 +26,10 @@ private const val BUTTON_CUT = 12
 @SuppressLint("ViewConstructor")
 internal class PasswordPanel(context: Context, private val submit: (String) -> Unit) :
     ScrollView(context) {
-    private val wrong = text(R.string.pdf_wrong_password, Style.SECONDARY, R.color.pdf_text_soft)
+    private val wrong = text(R.string.pdf_wrong_password, TextStyle.ENTRY, R.color.pdf_text_soft)
     private val field = EditText(context).apply {
         hint = context.getString(R.string.pdf_password)
-        textSize = Style.BODY
-        setTextColor(context.getColor(R.color.pdf_text))
+        style(TextStyle.ENTRY, R.color.pdf_text)
         setHintTextColor(context.getColor(R.color.pdf_text_soft))
         background = ColorDrawable(context.getColor(R.color.pdf_field))
         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
@@ -47,8 +47,7 @@ internal class PasswordPanel(context: Context, private val submit: (String) -> U
 
     init {
         isFillViewport = true
-        val button = text(R.string.pdf_unlock, Style.BODY, R.color.pdf_on_button).apply {
-            typeface = Style.MEDIUM
+        val button = text(R.string.pdf_unlock, TextStyle.BUTTON, R.color.pdf_on_button).apply {
             gravity = Gravity.CENTER
             minHeight = context.dp(Space.TOUCH)
             background = Slant(context.getColor(R.color.pdf_button), 0f,
@@ -62,7 +61,7 @@ internal class PasswordPanel(context: Context, private val submit: (String) -> U
             gravity = Gravity.CENTER_VERTICAL
             val edge = context.dp(Space.EDGE)
             setPadding(edge, edge, edge, edge)
-            addView(text(R.string.pdf_locked, Style.BODY, R.color.pdf_text))
+            addView(text(R.string.pdf_locked, TextStyle.ENTRY, R.color.pdf_text))
             addView(wrong, below(Space.SMALL))
             addView(field, below(Space.MID))
             addView(button, below(Space.MID))
@@ -74,10 +73,9 @@ internal class PasswordPanel(context: Context, private val submit: (String) -> U
         topMargin = context.dp(gap)
     }
 
-    private fun text(words: Int, size: Float, colour: Int) = TextView(context).apply {
+    private fun text(words: Int, style: TextStyle, colour: Int) = TextView(context).apply {
         setText(words)
-        textSize = size
-        setTextColor(context.getColor(colour))
+        style(style, colour)
     }
 
     /** [again] after a password that was not right. */

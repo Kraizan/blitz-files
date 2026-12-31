@@ -5,6 +5,14 @@ version and a date.
 
 ## Unreleased
 
+- Suggested collections on the home screen: documents that look alike, more files like those in a collection, and searches you make often. Each shows its files with their pictures: open one to check it, or untick it. Nothing is made until you say so, and what you dismiss is not suggested again. Searches are remembered on the phone only.
+- Similar photos: among shots of the same resolution, the sharpest is now suggested to keep. The first visit to Free up space after updating looks at every photo again, which can take several minutes.
+- Filters above the search field keep their size when you turn one on.
+- Headings, sheet titles, buttons and lists are styled the same way on every screen.
+- Settings says less under Search inside PDFs, with the rest behind an info button, and shows the version.
+- Previews appear sooner, above all the first time you open a folder of photos: a camera photo shows its own small copy at once and then turns sharp, the next screens are prepared while you pause, and phones with eight or more processor cores make two previews at a time.
+- Blitz uses less memory in the background: previews that are not on the screen you left are let go.
+
 ## 0.5.0 - 2026-12-31
 
 - **Collections:** put files from any folder together, or save a search as one. They replace the groups that Blitz found by itself.

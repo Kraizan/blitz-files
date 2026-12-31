@@ -1,5 +1,7 @@
 package app.blitzfiles.view.media
 
+import app.blitzfiles.design.style
+import app.blitzfiles.design.TextStyle
 import android.annotation.SuppressLint
 import android.content.Context
 import android.view.Gravity
@@ -11,7 +13,6 @@ import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import app.blitzfiles.R
 import app.blitzfiles.design.Space
-import app.blitzfiles.design.Style
 import app.blitzfiles.design.dp
 import app.blitzfiles.design.iconButton
 import app.blitzfiles.design.tintedIcon
@@ -47,9 +48,7 @@ class VideoControls(context: Context, pane: VideoPane) : ViewGroup(context) {
     private val listener = ::update
 
     private fun time() = TextView(context).apply {
-        textSize = Style.SECONDARY
-        typeface = Style.MEDIUM
-        setTextColor(context.getColor(R.color.viewer_ink))
+        style(TextStyle.NAME_SMALL, R.color.viewer_ink)
         fontFeatureSettings = "tnum"
         gravity = Gravity.CENTER
         maxLines = 1

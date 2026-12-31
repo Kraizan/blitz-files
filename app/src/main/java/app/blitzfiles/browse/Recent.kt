@@ -1,11 +1,10 @@
 package app.blitzfiles.browse
 
+import app.blitzfiles.design.textPaint
+import app.blitzfiles.design.TextStyle
 import android.content.Context
 import android.graphics.Canvas
-import android.graphics.Paint
 import android.graphics.Rect
-import android.text.TextPaint
-import android.util.TypedValue
 import android.view.View
 import androidx.recyclerview.widget.RecyclerView
 import app.blitzfiles.R
@@ -17,7 +16,6 @@ import app.blitzfiles.design.CHIP_PAD
 import app.blitzfiles.design.RADIO_ROLE
 import app.blitzfiles.design.SidewaysRow
 import app.blitzfiles.design.Space
-import app.blitzfiles.design.Style
 import app.blitzfiles.design.dp
 import app.blitzfiles.design.filterChip
 import app.blitzfiles.design.paintChip
@@ -60,12 +58,7 @@ class RecentChips(private val context: Context, private val onPick: (Category) -
 /** Heads each day of the list of recent files, above its first row. */
 class DayHeaders(private val context: Context, private val listing: () -> Listing) :
     RecyclerView.ItemDecoration() {
-    private val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-        textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, Style.DETAIL,
-            context.resources.displayMetrics)
-        typeface = Style.BOLD
-        color = context.getColor(R.color.ink_soft)
-    }
+    private val paint = context.textPaint(TextStyle.GROUP)
     private val dates = Dates()
     private val zone = ZoneId.systemDefault()
 

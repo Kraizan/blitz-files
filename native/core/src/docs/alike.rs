@@ -43,14 +43,14 @@ pub struct Alike<'a> {
     pub copy: bool,
 }
 
-fn copy_key(doc: &Doc) -> (String, u64) {
+pub(super) fn copy_key(doc: &Doc) -> (String, u64) {
     let name = String::from_utf8_lossy(doc.name());
     let (stem, ending) = split(&name);
     (format!("{}.{}", original(stem), ending.to_lowercase()), doc.size)
 }
 
 /// A title as two are compared, or `None` for one that says too little.
-fn title_key(title: &str) -> Option<String> {
+pub(super) fn title_key(title: &str) -> Option<String> {
     let mut found = Vec::new();
     words::each(title, 1, |w| found.push(w.to_string()));
     (found.len() >= TITLE_WORDS).then(|| found.join(" "))

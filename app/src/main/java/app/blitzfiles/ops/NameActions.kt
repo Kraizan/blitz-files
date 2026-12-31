@@ -1,5 +1,7 @@
 package app.blitzfiles.ops
 
+import app.blitzfiles.design.style
+import app.blitzfiles.design.TextStyle
 import android.app.Activity
 import android.text.InputType
 import android.view.View
@@ -200,9 +202,7 @@ class NameActions(
 
     /** The error: its mark where a row's icon is, and its words where a row's are. */
     private fun reasonLine() = TextView(activity).apply {
-        textSize = Style.DETAIL
-        typeface = Style.BOLD
-        setTextColor(activity.getColor(R.color.danger))
+        style(TextStyle.ERROR)
         gravity = android.view.Gravity.CENTER_VERTICAL
         minHeight = activity.dp(NAME_REASON_HIGH)
         setPadding(activity.dp(Space.EDGE), 0, activity.dp(Space.EDGE), 0)

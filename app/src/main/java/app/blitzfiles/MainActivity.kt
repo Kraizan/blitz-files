@@ -1,6 +1,7 @@
 package app.blitzfiles
 
 import android.app.Activity
+import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
@@ -9,6 +10,7 @@ import android.os.Environment
 import android.os.Parcelable
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import app.blitzfiles.browse.BackNavigation
 import app.blitzfiles.browse.Browser
 import app.blitzfiles.browse.BrowserViews
@@ -51,6 +53,7 @@ import app.blitzfiles.ops.FileActions
 import app.blitzfiles.ops.Operations
 import app.blitzfiles.ops.Screen
 import app.blitzfiles.ops.Session
+import app.blitzfiles.preview.PictureHolder
 import app.blitzfiles.preview.PlayMark
 import app.blitzfiles.preview.Thumbnails
 import app.blitzfiles.search.Search
@@ -255,7 +258,18 @@ open class MainActivity : Activity() {
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (browsing) opener.viewer?.trim()
+        if (!browsing) return
+        opener.viewer?.trim()
+        // What can be made again goes once nothing is seen; what views show stays, so that
+        // coming straight back draws as it was.
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
+            Thumbnails.trim(HashSet<Thumbnails.Thumb>().also { heldUnder(views.root, it) })
+        }
+    }
+
+    private fun heldUnder(view: View, into: MutableSet<Thumbnails.Thumb>) {
+        if (view is PictureHolder) view.held?.let(into::add)
+        if (view is ViewGroup) for (i in 0 until view.childCount) heldUnder(view.getChildAt(i), into)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {

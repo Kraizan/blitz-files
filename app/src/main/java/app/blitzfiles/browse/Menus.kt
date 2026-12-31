@@ -1,6 +1,7 @@
 package app.blitzfiles.browse
 
 import android.app.Activity
+import app.blitzfiles.BuildConfig
 import app.blitzfiles.R
 import app.blitzfiles.core.DOT
 import app.blitzfiles.core.Order
@@ -107,8 +108,10 @@ class Menus(
             browser.forgetScrolls()
             showSettings()
         }
-        fun toggle(label: Int, on: Boolean, detail: String? = null, change: () -> Unit) =
-            SheetItem(activity.getString(label), on, single = false, detail = detail) {
+        fun toggle(
+            label: Int, on: Boolean, detail: String? = null,
+            info: Pair<String, () -> Unit>? = null, change: () -> Unit,
+        ) = SheetItem(activity.getString(label), on, single = false, detail = detail, info = info) {
                 change()
                 showSettings()
             }
@@ -132,13 +135,15 @@ class Menus(
                 choose(order.copy(foldersFirst = !order.foldersFirst))
             },
             if (!Documents.available) null else toggle(R.string.search_in_pdfs,
-                Prefs.searchInPdfs(activity), pdfLine()) {
+                Prefs.searchInPdfs(activity), pdfLine(), activity.getString(R.string.pdfs_about) to
+                    ::showPdfInfo) {
                 Prefs.setSearchInPdfs(activity, !Prefs.searchInPdfs(activity))
                 progress = null
                 Titles.clear()
                 Indexer.settingChanged(activity) { countPdfs() }
             },
-            SheetItem(activity.getString(R.string.licences)) { showLicences() })
+            SheetItem(activity.getString(R.string.licences)) { showLicences() },
+            SheetItem(version(), quiet = true))
         views.showPage(R.string.settings, items, listOf(
             Group(activity.getString(R.string.theme), themes),
             Group(activity.getString(R.string.default_sort), sortItems(order, ::choose)),
@@ -148,18 +153,37 @@ class Menus(
     /** What the settings page says of the PDFs, once counted. */
     private var progress: Documents.Progress? = null
 
+    /** The app's name and version, and for a test build that it is one. */
+    private fun version() = listOf(
+        "${activity.getString(R.string.app_name)} ${BuildConfig.VERSION_NAME}", BuildConfig.TEST_LABEL,
+    ).filter { it.isNotEmpty() }.joinToString(DOT)
+
+    /** One short line under the setting; [showPdfInfo] has the rest. */
     private fun pdfLine(): String {
-        val private = activity.getString(R.string.pdfs_private)
         val read = progress
-        if (read == null || !Prefs.searchInPdfs(activity)) return private
-        if (read.pending > 0) {
-            return activity.getString(R.string.pdfs_reading, read.pdfs - read.pending, read.pdfs) +
-                "\n" + private
+        if (read == null || !Prefs.searchInPdfs(activity)) {
+            return activity.getString(R.string.pdfs_summary)
         }
-        fun count(id: Int, n: Int) = activity.resources.getQuantityString(id, n, n)
-        val other = read.pdfs - read.ready
-        return count(R.plurals.pdfs_searchable, read.ready) +
-            (if (other > 0) " " + count(R.plurals.pdfs_unreadable, other) else "") + "\n" + private
+        if (read.pending > 0) {
+            return activity.getString(R.string.pdfs_reading, read.pdfs - read.pending, read.pdfs)
+        }
+        return activity.resources.getQuantityString(
+            R.plurals.pdfs_searchable, read.ready, read.ready)
+    }
+
+    private fun showPdfInfo() {
+        val lines = ArrayList<String>()
+        progress?.takeIf { Prefs.searchInPdfs(activity) }?.let { read ->
+            lines.add(pdfLine())
+            val other = read.pdfs - read.ready
+            if (read.pending == 0 && other > 0) {
+                lines.add(activity.resources.getQuantityString(
+                    R.plurals.pdfs_unreadable, other, other))
+            }
+        }
+        listOf(R.string.pdfs_what, R.string.pdfs_when, R.string.pdfs_private)
+            .forEach { lines.add(activity.getString(it)) }
+        views.sheets.list(activity.getString(R.string.search_in_pdfs), lines)
     }
 
     /** Counts what the page shows, off the main thread, and draws it again. */

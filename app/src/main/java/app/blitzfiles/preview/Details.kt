@@ -1,5 +1,6 @@
 package app.blitzfiles.preview
 
+import app.blitzfiles.design.TextStyle
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.ClipData
@@ -71,10 +72,6 @@ import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 
 // Text sizes and line heights, sp.
-private const val NAME_SIZE = 18f
-private const val NAME_LINE = 24f
-private const val TOTAL_SIZE = 44f
-private const val TOTAL_LINE = 52f
 /** The legend of several items: between its columns, and each line's swatch, dp. */
 private const val COLUMN_GAP = 24
 private const val SWATCH_WIDE = 10
@@ -152,7 +149,7 @@ class Details(
             bottomMargin = main.dp(below)
         })
 
-    private fun label(value: CharSequence) = main.sheetText(value, Style.SMALL, Style.SMALL_LINE, R.color.ink_soft)
+    private fun label(value: CharSequence) = main.sheetText(value, TextStyle.LABEL)
 
     private fun size(bytes: Long) = Formatter.formatShortFileSize(main, bytes)
 
@@ -199,7 +196,7 @@ class Details(
 
     private fun addName(column: LinearLayout, name: String) {
         // It may break after _ or -, and is never cut in the middle.
-        column.put(main.sheetText(name.replace(Regex("[_-]"), "$0\u200B"), NAME_SIZE, NAME_LINE, face = Style.BOLD)
+        column.put(main.sheetText(name.replace(Regex("[_-]"), "$0\u200B"), TextStyle.SUBJECT_LARGE)
             .apply {
                 contentDescription = name
                 isAccessibilityHeading = true
@@ -219,7 +216,7 @@ class Details(
     ): Facts {
         val facts = ArrayList<Pair<Int, TextView>>()
         fun fact(@androidx.annotation.StringRes title: Int, value: String): TextView {
-            val text = main.sheetText(value, Style.BODY, Style.BODY_LINE, face = Style.BOLD).apply {
+            val text = main.sheetText(value, TextStyle.SUBJECT).apply {
                 maxLines = 2
                 ellipsize = TextUtils.TruncateAt.END
             }
@@ -260,7 +257,7 @@ class Details(
         column.put(label(main.getString(R.string.location)), 12)
         val place = item.place
         val folder = if (place == null) main.getString(R.string.no_record) else place(parentPath(place))
-        fun line(value: String) = main.sheetText(value, Style.SECONDARY, 20f, face = Style.BOLD)
+        fun line(value: String) = main.sheetText(value, TextStyle.VALUE_SMALL)
         val binned = item.binned
         if (binned != null) {
             column.put(line(main.getString(R.string.recycle_bin)))
@@ -271,7 +268,7 @@ class Details(
             column.put(PartsRow(main).apply {
                 tag = STICKY
                 fun add(@androidx.annotation.StringRes title: Int, run: () -> Unit) =
-                    addView(PartView(main, main.getString(title), Fill.QUIET, null, Style.MARK) { run() })
+                    addView(PartView(main, main.getString(title), Fill.QUIET, null, TextStyle.SHEET_BUTTON) { run() })
                 add(R.string.restore) {
                     close()
                     binned.restore()
@@ -288,7 +285,7 @@ class Details(
             column.put(PartsRow(main).apply {
                 tag = STICKY
                 fun add(@androidx.annotation.StringRes title: Int, run: () -> Unit) =
-                    addView(PartView(main, main.getString(title), Fill.QUIET, null, Style.MARK) { run() })
+                    addView(PartView(main, main.getString(title), Fill.QUIET, null, TextStyle.SHEET_BUTTON) { run() })
                 if (item.open) add(open) {
                     close()
                     when {
@@ -408,10 +405,10 @@ class Details(
 
     private fun several(column: LinearLayout) {
         val folders = items.any { it.folder }
-        column.put(label(main.resources.getQuantityString(
+        column.put(main.sheetText(main.resources.getQuantityString(
             if (folders) R.plurals.items_selected else R.plurals.files_selected,
-            items.size, items.size)).apply { isAccessibilityHeading = true })
-        val total = main.sheetText("\u2026", TOTAL_SIZE, TOTAL_LINE, face = Fonts.face(main, "0")).apply {
+            items.size, items.size), TextStyle.SUBJECT).apply { isAccessibilityHeading = true })
+        val total = main.sheetText("\u2026", TextStyle.FIGURE).apply {
             maxLines = 1
         }
         column.put(total)
@@ -521,11 +518,11 @@ class Details(
     /** One line of the legend: mark, kind, count and size. */
     private inner class Line {
         private val mark = View(main)
-        private val kind = main.sheetText(" ", Style.DETAIL, Style.DETAIL_LINE).apply {
+        private val kind = main.sheetText(" ", TextStyle.DETAIL, R.color.ink).apply {
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         }
-        private val amount = main.sheetText(" ", Style.DETAIL, Style.DETAIL_LINE, face = Style.BOLD)
+        private val amount = main.sheetText(" ", TextStyle.GROUP, R.color.ink)
         val metrics: android.graphics.Paint.FontMetricsInt get() = amount.paint.fontMetricsInt
         val view = LinearLayout(main).apply {
             gravity = android.view.Gravity.CENTER_VERTICAL
@@ -601,7 +598,7 @@ private class Preview(context: Context, private val kind: Int, private val mark:
     }
     private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = context.getColor(if (kind == ICON_FOLDER) R.color.ink else tone.on)
-        textSize = context.spPx(56f)
+        textSize = context.spPx(Style.PREVIEW_MARK)
         typeface = Fonts.face(context, mark)
     }
     private val shape = Path()

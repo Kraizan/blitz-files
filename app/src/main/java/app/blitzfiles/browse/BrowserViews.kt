@@ -1,12 +1,14 @@
 package app.blitzfiles.browse
 
+import app.blitzfiles.design.textPaint
+import app.blitzfiles.design.statusStyle
+import app.blitzfiles.design.style
+import app.blitzfiles.design.TextStyle
 import android.app.Activity
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Insets
-import android.graphics.Paint
 import android.text.InputType
-import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -48,9 +50,7 @@ import app.blitzfiles.design.listWidth
 import app.blitzfiles.design.showItems
 import app.blitzfiles.design.tintedIcon
 import app.blitzfiles.design.title
-import app.blitzfiles.ops.Look
 import app.blitzfiles.ops.NameField
-import app.blitzfiles.ops.textButton
 import app.blitzfiles.search.SearchBar
 import kotlin.math.ceil
 
@@ -63,12 +63,7 @@ private const val CHIPS_GO = 300
 
 /** One line of soft text. A new text redraws this line only: it never asks for a layout. */
 class SoftLine(context: Context) : View(context) {
-    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        textSize = TypedValue.applyDimension(
-            TypedValue.COMPLEX_UNIT_SP, Style.DETAIL, resources.displayMetrics)
-        fontFeatureSettings = "tnum"
-        color = context.getColor(R.color.ink_soft)
-    }
+    val paint = context.textPaint(TextStyle.DETAIL).apply { fontFeatureSettings = "tnum" }
 
     var text = ""
         set(value) {
@@ -260,8 +255,7 @@ class BrowserViews(
         id = R.id.search_field
         setHint(R.string.search_hint)
         contentDescription = activity.getString(R.string.search_hint)
-        textSize = Style.BODY
-        setTextColor(activity.getColor(R.color.ink))
+        style(TextStyle.ENTRY)
         setHintTextColor(activity.getColor(R.color.ink_soft))
         isSingleLine = true
         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
@@ -407,11 +401,7 @@ class BrowserViews(
     private val message by messagePart
     private val messageLine = lazy(LazyThreadSafetyMode.NONE) {
         TextView(activity).apply {
-            textSize = Style.BODY
-            setTextColor(activity.getColor(R.color.ink_soft))
-            gravity = Gravity.CENTER_HORIZONTAL
-            setLineSpacing(0f, 1.15f)
-            breakStrategy = android.graphics.text.LineBreaker.BREAK_STRATEGY_BALANCED
+            statusStyle()
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
     }
@@ -961,9 +951,7 @@ class BrowserViews(
         for (group in groups) {
             into.addView(TextView(activity).apply {
                 text = group.label
-                textSize = Style.DETAIL
-                typeface = Style.BOLD
-                setTextColor(activity.getColor(R.color.ink_soft))
+                style(TextStyle.GROUP)
                 setPadding(side, activity.dp(Space.MID), side, 0)
                 gapUnder(Space.HEAD)
                 isAccessibilityHeading = true
@@ -972,7 +960,7 @@ class BrowserViews(
                 group.items.forEach { item ->
                     val on = item.checked == true
                     addView(PartView(activity, item.label, if (on) Fill.FILLED else Fill.QUIET, on,
-                        Style.SECONDARY) { item.action?.invoke() })
+                        TextStyle.BUTTON) { item.action?.invoke() })
                 }
             }, LinearLayout.LayoutParams(MATCH, WRAP).apply {
                 marginStart = side
