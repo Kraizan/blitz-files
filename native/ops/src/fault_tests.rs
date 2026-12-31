@@ -173,12 +173,14 @@ fn an_item_is_published_before_the_next_one_is_finished() {
 fn same_names_are_published_in_input_order() {
     let t = Temp::new();
     let slow = t.file("one/same", &big(6));
-    let quick = t.file("two/SAME", b"second");
+    // Phone storage takes these for one name; most Linux disks need the letters to agree.
+    let name = if t.0.join("ONE").exists() { "SAME" } else { "same" };
+    let quick = t.file(&format!("two/{name}"), b"second");
     let dst = t.0.join("dst");
     fs::create_dir(&dst).unwrap();
     let result = copy(&t.ops(), &[&slow, &quick], &dst, Conflict::KeepBoth, &AtomicBool::new(false));
     let kept = |name: &str| Outcome::Done(b(&dst.join(name)).to_vec());
-    assert_eq!(result, [kept("same"), kept("SAME (1)")]);
+    assert_eq!(result, [kept("same"), kept(&format!("{name} (1)"))]);
 }
 
 #[test]

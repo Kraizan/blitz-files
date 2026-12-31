@@ -1,8 +1,10 @@
-# A version tag, which release.sh makes, becomes a release: tested, built, signed and published.
-name: Release
+# Everything on main is tested. A version tag, which release.sh makes, is also built, signed and
+# published as a release.
+name: Test and release
 
 on:
   push:
+    branches: [main]
     tags: ["v[0-9]+.[0-9]+.[0-9]+"]
 
 permissions:
@@ -24,17 +26,19 @@ jobs:
           distribution: temurin
           java-version: 21
       - name: The tag, the app and the changelog name one version
+        if: github.ref_type == 'tag'
         run: .github/version.sh "$GITHUB_REF_NAME"
       - name: Install the NDK and Rust's Android targets
         run: .github/tools.sh "$NDK"
       - name: Test the Rust core
-        run: cargo test --locked --workspace
+        run: cargo test --locked --workspace --no-fail-fast
         working-directory: native
       - name: Test and lint the app
         run: ./gradlew testDebugUnitTest lintDebug
 
   release:
     needs: test
+    if: github.ref_type == 'tag'
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     # Holds the signing key, and only version tags may use it.
