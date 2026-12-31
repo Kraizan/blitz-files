@@ -3,6 +3,7 @@ package app.blitzfiles.browse
 import app.blitzfiles.core.Volumes
 import android.app.Activity
 import android.os.CancellationSignal
+import android.os.OperationCanceledException
 import app.blitzfiles.NativeCore
 import app.blitzfiles.archive.archiveListing
 import app.blitzfiles.core.Bin
@@ -10,6 +11,7 @@ import app.blitzfiles.core.Listing
 import app.blitzfiles.core.PackedList
 import app.blitzfiles.core.Perf
 import app.blitzfiles.core.Prefs
+import app.blitzfiles.core.SORT_SIZE
 import app.blitzfiles.core.Work
 import app.blitzfiles.home.Category
 import app.blitzfiles.home.homeRecent
@@ -105,7 +107,7 @@ class Lister(
                 Found(listing, Source.MEDIA, "0.0").also { it.partial = true }
             } else if (category != null) {
                 // An error if the query failed; after a cancellation, nothing reads it.
-                fromMedia(category, signal) ?: Found(
+                fromMedia(category, dir, signal) ?: Found(
                     Listing(null, PackedList(ByteArray(0)), category = category), Source.MEDIA, "")
             } else {
                 val flags = Prefs.flags(activity)
@@ -139,19 +141,23 @@ class Lister(
         // Already in its order, and always a list: there is nothing on storage to read.
         if (listing.archive != null) return then(found, pane.listRows)
         listing.grid = Prefs.grid(activity, listing.place ?: return)
-        val dir = listing.dir ?: return then(found, pane.listRows)
-        val order = Prefs.order(activity, dir)
-        if (order.isName) return then(found, pane.listRows)
+        val dir = listing.dir
+        val order = if (dir != null) Prefs.order(activity, dir) else listing.order
+        val asListed = if (dir != null) order.isName
+            else listing.category?.sortable != true || order.isNewest || listing.list.error != 0
+        if (asListed) return then(found, pane.listRows)
         fun sorted(rows: RowFactory) {
             val start = Perf.now()
-            val next = Sorting.arrange(dir, listing.raw, order, useKept = true, cancelled) ?: return
-            next.flags = listing.flags
+            val next = if (dir == null) Sorting.category(listing, order)
+                else Sorting.arrange(dir, listing.raw, order, listing.flags, useKept = true, cancelled = cancelled)
+                    ?: return
             next.grid = listing.grid
             val result = Found(next, found.source, found.nativeMs)
             result.sortMs = Perf.ms(start)
             then(result, rows)
         }
-        if (order.needsStats) Work.sort.execute { if (!cancelled()) sorted(pane.sortRows) }
+        // A category's dates and sizes came with it, but there may be a great many.
+        if (order.needsStats || dir == null) Work.sort.execute { if (!cancelled()) sorted(pane.sortRows) }
         else sorted(pane.listRows)
     }
 
@@ -180,13 +186,34 @@ class Lister(
         return Found(listing, Source.DISK, Perf.ms(start))
     }
 
-    private fun fromMedia(category: Category, signal: CancellationSignal): Found? {
+    /**
+     * The category of [shown] as MediaStore has it now, in its order, without navigating. Null
+     * if the query failed. Blocking.
+     */
+    fun query(category: Category, place: ByteArray = category.place): Listing? {
+        val found = fromMedia(category, place, CancellationSignal())?.listing ?: return null
+        if (found.list.error != 0) return null
+        return if (!category.sortable || found.order.isNewest) found
+        else Sorting.category(found, found.order)
+    }
+
+    private fun fromMedia(
+        category: Category, place: ByteArray, signal: CancellationSignal,
+    ): Found? {
         val start = Perf.now()
-        val files = queryCategory(activity, category, signal) ?: return null
+        val order = Prefs.order(activity, place)
+        // A press that turned into a scroll cancels this, which the query says by throwing.
+        val files = try {
+            queryCategory(activity, category, signal, order.by == SORT_SIZE, place)
+        } catch (e: OperationCanceledException) {
+            null
+        } ?: return null
         val listing = Listing(null, PackedList(files.list), category = category)
+        listing.order = order
         listing.dates = files.dates
         listing.sizes = files.sizes
         listing.sets = files.sets
+        if (category == Category.GROUP) listing.group = place
         return Found(listing, Source.MEDIA, Perf.ms(start))
     }
 
@@ -210,7 +237,7 @@ class Lister(
         Work.list.execute {
             if (next.signal.isCanceled) return@execute
             val category = Category.at(dir)
-            val found = if (category != null) fromMedia(category, next.signal)
+            val found = if (category != null) fromMedia(category, dir, next.signal)
                 else if (Operations.isChanged(dir)) null
                 else fromIndex(dir, Prefs.flags(activity))
             if (found == null) return@execute finish(null)

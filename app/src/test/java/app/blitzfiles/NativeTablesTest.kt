@@ -1,5 +1,8 @@
 package app.blitzfiles
 
+import app.blitzfiles.core.ARRANGE_FOLDERS_FIRST
+import app.blitzfiles.core.ARRANGE_FOLDER_SIZES
+import app.blitzfiles.core.ARRANGE_UNSORTED
 import app.blitzfiles.core.Bin
 import app.blitzfiles.core.EXTENSIONS
 import app.blitzfiles.core.ICON_APK
@@ -23,7 +26,7 @@ import app.blitzfiles.ops.TAG_PARTIAL
 import app.blitzfiles.ops.TAG_SKIPPED
 import app.blitzfiles.ops.TAG_UNCONFIRMED
 import app.blitzfiles.ops.TrashKind
-import app.blitzfiles.search.Filters
+import app.blitzfiles.search.Kind
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -41,9 +44,19 @@ class NativeTablesTest {
     fun archiveErrorsAreTheSame() {
         val kotlin = File("src/main/java/app/blitzfiles/archive/ArchiveList.kt").readText()
         val expected = constants(rust("ops/src/archive/mod.rs").replace("i32", "Int"), "E_")
-        assertEquals(6, expected.size)
+        assertEquals(8, expected.size)
         assertEquals(expected, Regex("""const val (E_\w+) = (\d+)""").findAll(kotlin)
             .associate { it.groupValues[1] to it.groupValues[2].toInt() })
+    }
+
+    @Test
+    fun documentStatusesAreTheSame() {
+        val kotlin = File("src/main/java/app/blitzfiles/documents/NativeDocs.kt").readText()
+        val rust = constants(rust("core/src/docs/mod.rs"), "")
+        val ours = Regex("""const val (\w+) = (\d+)""").findAll(kotlin)
+            .associate { it.groupValues[1] to it.groupValues[2].toInt() }
+        assertEquals(4, ours.size)
+        ours.forEach { (name, value) -> assertEquals(name, rust[name], value) }
     }
 
     /** The text between the braces that open after [start]. */
@@ -80,22 +93,19 @@ class NativeTablesTest {
             ICON_SHEET to (document or types.getValue("TYPE_SHEET")),
             ICON_DOCUMENT to document,
             ICON_APK to types.getValue("TYPE_APP"),
+            ICON_ARCHIVE to types.getValue("TYPE_ARCHIVE"),
         )
-        // The engine has no kind for archives.
-        val app = EXTENSIONS.filterKeys { it != ICON_ARCHIVE }
+        val app = EXTENSIONS
             .flatMap { (kind, list) -> list.map { it to bits.getValue(kind) } }.toMap()
         assertEquals(engine, app)
     }
 
     @Test
-    fun filterBitsAreTheEnginesTypes() {
-        // The filters' bits: the six types in the order of their chips, then PDF and Sheets.
-        val order = listOf("IMAGE", "VIDEO", "AUDIO", "DOCUMENT", "APP", "FOLDER")
-        order.forEachIndexed { bit, name ->
-            assertEquals(name, types.getValue("TYPE_$name"), Filters.types(1 shl bit))
-        }
-        assertEquals(types.getValue("TYPE_PDF"), Filters.types(1 shl 14))
-        assertEquals(types.getValue("TYPE_SHEET"), Filters.types(1 shl 15))
+    fun filterKindsAreTheEnginesTypes() {
+        val names = mapOf(Kind.PDF to "PDF", Kind.IMAGES to "IMAGE", Kind.VIDEOS to "VIDEO",
+            Kind.DOCUMENTS to "DOCUMENT", Kind.SHEETS to "SHEET", Kind.AUDIO to "AUDIO",
+            Kind.APPS to "APP", Kind.FOLDERS to "FOLDER", Kind.ARCHIVES to "ARCHIVE")
+        assertEquals(types, Kind.entries.associate { "TYPE_${names.getValue(it)}" to it.bit })
     }
 
     @Test
@@ -104,6 +114,10 @@ class NativeTablesTest {
             mapOf("FLAG_SHOW_HIDDEN" to NativeCore.FLAG_SHOW_HIDDEN))
         assertEquals(constants(rust("core/src/sort.rs"), "BY_"), mapOf("BY_NAME" to SORT_NAME,
             "BY_DATE" to SORT_DATE, "BY_SIZE" to SORT_SIZE, "BY_TYPE" to SORT_TYPE))
+        val sort = rust("core/src/sort.rs")
+        assertEquals(constants(sort, "FOLDERS_FIRST") + constants(sort, "FOLDER_SIZES") +
+            constants(sort, "UNSORTED"), mapOf("FOLDERS_FIRST" to ARRANGE_FOLDERS_FIRST,
+            "FOLDER_SIZES" to ARRANGE_FOLDER_SIZES, "UNSORTED" to ARRANGE_UNSORTED))
         assertEquals(true, "Directory = ${PackedList.DIRECTORY}," in
             block(rust("core/src/packed.rs"), "enum EntryType"))
     }
@@ -115,7 +129,7 @@ class NativeTablesTest {
             "TAG_PARTIAL" to TAG_PARTIAL, "TAG_UNCONFIRMED" to TAG_UNCONFIRMED,
             "TAG_SKIPPED" to TAG_SKIPPED, "TAG_FAILED" to TAG_FAILED))
 
-        val reasons = Regex("""SkipReason::(\w+) => (\d+),""").findAll(block(ops, "fn reason_code"))
+        val reasons = Regex("""SkipReason::(\w+)(?:\(_\))? => (\d+),""").findAll(block(ops, "fn reason_code"))
             .associate { it.groupValues[1] to it.groupValues[2].toInt() }
         // The last is the JNI layer's own.
         assertEquals(

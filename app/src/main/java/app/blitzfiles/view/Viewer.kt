@@ -37,6 +37,8 @@ import app.blitzfiles.design.Space
 import app.blitzfiles.design.Style
 import app.blitzfiles.design.TypeArt
 import app.blitzfiles.design.dp
+import app.blitzfiles.external.Modes
+import app.blitzfiles.external.isIncomingCopy
 import app.blitzfiles.ops.Actions
 import app.blitzfiles.ops.FileActions
 import app.blitzfiles.ops.OpKind
@@ -157,7 +159,8 @@ class Viewer(
     private var lightBars = 0
 
     private fun bars(themed: Boolean) = ViewerBars(activity, themed,
-        { content?.wrap = it }, { close() }, ::share, ::delete, ::details, ::openWith, ::extract)
+        { content?.wrap = it }, { close() }, ::share, ::delete, ::details, ::openWith, ::extract,
+        ::keep)
 
     /** The dark bars, or those in the app's colours, with the phone's bar icons to match. */
     private fun use(next: ViewerBars) {
@@ -305,6 +308,7 @@ class Viewer(
         cannot(false)
         showing = false
         opening++
+        Modes.viewerClosed?.invoke()
         if (alone != null || shown == null) return gone()
         source?.reveal?.invoke(shown)
         // After the list has been laid out where it now is.
@@ -533,8 +537,33 @@ class Viewer(
         file?.let { files.openWith(it) }
     }
 
-    private fun markCopy(path: ByteArray) =
-        bars.inArchive(isArchiveCopy(activity, path), copyOrigin(path) != null)
+    private fun markCopy(path: ByteArray) = bars.inArchive(
+        isArchiveCopy(activity, path), copyOrigin(path) != null, isIncomingCopy(activity, path))
+
+    private fun keep() {
+        file?.let { Modes.saveCopy?.invoke(it) }
+    }
+
+    /** Another app has changed [path]: what is on show of it is read again. */
+    fun reread(path: ByteArray) {
+        if (!showing) return
+        val single = alone
+        if (single != null) {
+            if (!single.contentEquals(path)) return
+            when (content) {
+                is PdfContent -> openAlone(single, PdfContent(activity), source)
+                is TextContent -> openAlone(single, TextContent(activity), source)
+                else -> openVideo(single, source)
+            }
+            return
+        }
+        if (album?.current != String(path, Charsets.UTF_8)) return
+        stopVideo()
+        pages.clear()
+        want()
+        stage.replaced()
+        describe()
+    }
 
     private fun extract() {
         val origin = file?.let(::copyOrigin) ?: return
@@ -545,7 +574,14 @@ class Viewer(
 
     private fun delete() {
         val bytes = file ?: return
-        actions.results.run(Plan(OpKind.TRASH, listOf(bytes), listOf(nameIn(bytes)), listOf(false)))
+        fun trash() {
+            actions.results.run(
+                Plan(OpKind.TRASH, listOf(bytes), listOf(nameIn(bytes)), listOf(false)))
+        }
+        val asked = actions.openCleanup?.confirmDelete(listOf(bytes), null) {
+            if (showing && file?.contentEquals(bytes) == true) trash()
+        }
+        if (asked != true) trash()
     }
 
     /** Files have left or come back, by an operation of ours. Keys as [keyOf] makes them. */
@@ -575,11 +611,16 @@ class Viewer(
         if (views.sheetShown) return
         val origin = copyOrigin(bytes)
         val size = album?.current?.let { pages.page(it)?.size } ?: -1
+        // A copy of another app's file is nowhere the user can go.
+        val place = if (isIncomingCopy(activity, bytes)) null else origin?.place ?: bytes
         val details = Details(activity, root, files, { folder ->
             close()
             browser.openFolder(folder)
-        }, views::say, listOf(Detailed(bytes, false, size, origin?.place ?: bytes, parentPath(bytes).isNotEmpty())),
-            false, views::hideSheet)
+        }, views::say, listOf(Detailed(bytes, false, size, place, parentPath(bytes).isNotEmpty())),
+            false, views::hideSheet, { path ->
+                close()
+                browser.showInFolder(path)
+            })
         views.sheets.custom(activity.getString(R.string.details), details.view, details::stop)
     }
 

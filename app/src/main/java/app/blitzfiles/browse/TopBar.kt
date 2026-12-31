@@ -7,10 +7,11 @@ import app.blitzfiles.core.PackedList
 import app.blitzfiles.core.Prefs
 import app.blitzfiles.core.SearchIndex
 import app.blitzfiles.design.title
+import app.blitzfiles.groups.Groups
 import app.blitzfiles.home.Category
+import app.blitzfiles.home.groupKey
 import app.blitzfiles.ops.Actions
-import app.blitzfiles.search.Filters
-import app.blitzfiles.search.SEARCH_LIMIT
+import app.blitzfiles.search.matchCount
 import app.blitzfiles.search.Search
 
 /** The title and the line under it, the sort and view buttons, and the chips that go with them. */
@@ -28,7 +29,7 @@ class TopBar(
     }
 
     fun update() {
-        if (search.searching) views.showChips(if (actions.selection.selectionShown) null else search.chips.view)
+        if (search.searching) views.showChips(if (actions.selection.selectionShown) null else search.row)
         else showRecentChips()
         if (actions.selection.header()) {
             actions.render()
@@ -65,11 +66,14 @@ class TopBar(
                 !coveredByCleanup
         }
         if (category != null) recentChips.show(category)
-        val copies = browser.folder?.category == Category.DUPLICATES && !views.homeShown &&
+        val inSets = browser.folder?.category?.takeIf {
+            it == Category.DUPLICATES || it == Category.SIMILAR_PHOTOS
+        }
+        val copies = inSets != null && !views.homeShown &&
             !views.pageShown && !actions.selection.selectionShown && !actions.selection.picking &&
             !coveredByCleanup
         views.showChips(category?.let { recentChips.view }
-            ?: if (copies) actions.cleanup.chips else null)
+            ?: if (copies) actions.cleanup.chips(inSets!!) else null)
     }
 
     fun showingResults() = search.wantsResults && SearchIndex.state != SearchIndex.State.NONE &&
@@ -77,21 +81,21 @@ class TopBar(
 
     /** How many the search found, in the title's place. */
     fun showResultsHeader() {
-        val count = pane.adapter.listing.list.count
+        val listing = pane.adapter.listing
+        val (count, first) = matchCount(listing.list.count, search.total, listing.more)
         views.showHeader(true)
         views.showTools(false, null)
         views.showPath(root, null, false)
-        views.title.title(
-            if (count >= SEARCH_LIMIT) activity.resources.getQuantityString(R.plurals.first_matches, count, count)
-            else activity.resources.getQuantityString(R.plurals.matches, count, count))
+        views.title.title(activity.resources.getQuantityString(
+            if (first) R.plurals.first_matches else R.plurals.matches, count, count))
         views.line.text =
-            if (Filters.sources(search.filters) == 0) activity.getString(R.string.in_all_folders) else ""
+            if (search.filters.placed) "" else activity.getString(R.string.in_all_folders)
     }
 
     fun updateTools() {
         val shown = browser.folder?.takeIf { !search.searching }
         // A grid would lose where one set of copies ends, and there are no previews inside a ZIP.
-        views.showTools(shown?.dir != null, shown?.takeIf { it.sets == null && it.archive == null }?.grid)
+        views.showTools(shown?.dir != null || shown?.category?.sortable == true, shown?.takeIf { it.sets == null && it.archive == null }?.grid)
     }
 
     fun updateLine() {
@@ -102,6 +106,12 @@ class TopBar(
             return
         }
         val shown = browser.folder
+        if (shown?.category == Category.SIMILAR_PHOTOS) {
+            actions.openCleanup?.comparing()?.let {
+                views.line.text = it
+                return
+            }
+        }
         views.line.text = if (shown == null) "" else {
             val count = shown.list.count
             val items = activity.resources.getQuantityString(R.plurals.items, count, count)
@@ -110,6 +120,9 @@ class TopBar(
     }
 
     private fun nameOf(place: ByteArray): String {
+        if (Category.at(place) == Category.GROUP) {
+            return Groups.known(groupKey(place))?.name ?: activity.getString(R.string.group)
+        }
         Category.at(place)?.let { return activity.getString(it.label) }
         Volumes.at(place)?.let { return it.label }
         return when {

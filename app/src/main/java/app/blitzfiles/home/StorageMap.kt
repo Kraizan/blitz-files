@@ -4,19 +4,42 @@ import app.blitzfiles.design.Style
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.pow
 
 /**
- * How wide an area must be for each type's name, in the map's unit: sets to try in turn, the
- * larger text first. [tall] is for a high row, [low] for the others.
+ * The least middle width of each type's area, in the map's unit, that holds its name and size
+ * clear of the slants: sets to try in turn, the larger text first.
  */
 class NameWidths(
+    /** For a high row, and for the others. */
     val tall: List<FloatArray>, val low: List<FloatArray>,
-    /** For name and size on one line, which a thin row tries first. */
-    val lines: List<FloatArray>,
     /** The height from which a row is high: it takes [tall], and its two lines the large figure. */
     val tallRow: Float,
+
+    /** The least height of a row whose name and size have their room over and under them. */
+    val rowLeast: Float,
+    /** And without that room, for a map too low to give it. */
+    val rowTight: Float,
+    /** For a row from [brokenRow] high, which has room for a name over two lines. */
+    val broken: List<FloatArray>,
+    val brokenRow: Float,
 )
+
+/** What a map was last laid out as, so that small changes in the sizes move nothing. */
+class MapMemory(val order: IntArray, val rows: IntArray) {
+    override fun toString() = order.joinToString("") + "/" + rows.joinToString("")
+
+    companion object {
+        fun parse(text: String?): MapMemory? {
+            val parts = text?.split('/') ?: return null
+            if (parts.size != 2) return null
+            val order = IntArray(parts[0].length) { parts[0][it] - '0' }
+            val rows = IntArray(parts[1].length) { parts[1][it] - '0' }
+            val whole = order.sorted() == (0 until StorageMap.TYPES).toList() &&
+                rows.all { it > 0 } && rows.sum() == StorageMap.TYPES
+            return if (whole) MapMemory(order, rows) else null
+        }
+    }
+}
 
 /**
  * The storage map's layout: a block of rows, each cut by slanted lines into areas. The
@@ -30,10 +53,10 @@ class StorageMap private constructor(
     val cells: Array<FloatArray>,
     /** The types, largest first. */
     val order: IntArray,
+    /** How many areas each row has, from the top. */
+    val rows: IntArray,
 ) {
-    private fun inOrder(sizes: LongArray) = (0 until TYPES).all { a ->
-        (0 until TYPES).all { b -> sizes[a] <= sizes[b] || area(a) >= area(b) - 1f }
-    }
+    val memory get() = MapMemory(order, rows)
 
     /** The type whose area holds (x, y), or -1: what is drawn there is what is touched. */
     fun hit(x: Float, y: Float): Int = cells.indices.firstOrNull { contains(cells[it], x, y) } ?: -1
@@ -90,15 +113,33 @@ class StorageMap private constructor(
                 at += 2
             }
         }
-        /** Two rows need this much height; under it there is one. */
-        private const val TWO_ROWS = 96f
+        /** A row without names to hold, which is as high as a finger needs. */
         private const val ROW = 48f
-        private const val TALL_MAP = 140f
-        private const val GENTLE = 0.11
         private const val LEAST_WIDE = 66f
         private const val LEAST_TOUCHED = 48f
-        /** Each of the two rows that a row of names too wide becomes. */
-        private const val LOW_ROW = 34f
+        private const val MOST_ROWS = 3
+        private const val SHORTFALL = 4f
+        /** A type keeps its place until another is this much larger. */
+        private const val OVERTAKES = 1.05
+        /**
+         * What a layout is marked down, beside how far its areas are from the sizes. Two rows
+         * with the higher on top are the look: one or three are for where two can't be.
+         */
+        private const val OUT_OF_ORDER = 20.0
+        private const val OUT_OF_ORDER_FOR_WORDS = 0.1
+        private const val SMALLER_WORDS = 1.5
+        private const val NOT_TWO_ROWS = 40.0
+        private const val HIGHER_BELOW = 1.0
+        private const val KEPT = 0.04
+
+        /** Every way to put the six into one, two or three rows, in order. */
+        private val SPLITS: List<IntArray> = buildList {
+            fun split(left: Int, done: IntArray) {
+                if (left == 0) add(done)
+                else if (done.size < MOST_ROWS) for (n in 1..left) split(left - n, done + n)
+            }
+            split(TYPES, IntArray(0))
+        }
 
         fun contains(p: FloatArray, x: Float, y: Float): Boolean {
             var inside = false
@@ -112,168 +153,155 @@ class StorageMap private constructor(
         }
 
         /**
-         * [sizes] of the six types. Areas follow size and are never in the other order; one too
-         * small to be to scale has the least that can still be seen and touched. With [names],
-         * that least is what the area's name takes, and a row whose names don't fit is two rows.
+         * [sizes] of the six types, laid out largest first. Each row's height follows what its
+         * types take together and each area's width its own, neither under what its words need,
+         * which the larger ones give up. Of the ways to fill the rows, the one whose areas are
+         * nearest the sizes, with no smaller type the larger, is taken; [last] is kept while it
+         * is about as good.
          */
         fun solve(
             sizes: LongArray, width: Float, height: Float,
-            /** The least width of an area, where the row has room for that and no [names]. */
+            /** The least width of an area, where there are no [names]. */
             narrowest: Float = LEAST_WIDE,
-            /** What large text adds to the lower row. */
-            grow: Float = 0f,
             names: NameWidths? = null,
+            last: MapMemory? = null,
         ): StorageMap {
-            val order = (0 until TYPES).sortedByDescending { max(0L, sizes[it]) }.toIntArray()
+            val order = orderOf(sizes, last)
             val size = DoubleArray(TYPES) { max(0L, sizes[order[it]]).toDouble() }
+            val total = size.sum()
+            val share = DoubleArray(TYPES) { if (total > 0) size[it] / total else 1.0 / TYPES }
+            val least = if (names == null) ROW
+                else if (height >= 2 * names.rowLeast) names.rowLeast else names.rowTight
+            val tiers = if (names == null) 1 else max(names.tall.size, names.low.size)
 
-            fun made(names: NameWidths?, wrap: Boolean = true): StorageMap {
-                val rows = rowsFor(size, order, width, height, narrowest, grow, names, wrap)
-                // Room for whole lines is given only where it needn't squeeze the row above.
-                val cells = lay(rows, size, order, width, height, narrowest, names, lines = true)
-                    ?: lay(rows, size, order, width, height, narrowest, names, lines = false)!!
-                return StorageMap(width, height, cells, order)
-            }
-            // A row of one area alone, or of long names, can outgrow those above it. The
-            // names then give way, step by step: the larger must have the larger area.
-            return made(names).takeIf { it.inOrder(sizes) }
-                ?: made(names, wrap = false).takeIf { it.inOrder(sizes) }
-                ?: made(null)
-        }
-
-        /**
-         * The least width of each of [count] areas from [from]: its name's, and no less than
-         * that of a smaller one's after it. The first of the sets of names that fits the row,
-         * or else the last.
-         */
-        private fun needs(
-            from: Int, count: Int, tall: Boolean,
-            order: IntArray, width: Float, narrowest: Float, names: NameWidths?,
-            lines: Boolean = true,
-        ): DoubleArray {
-            val sets = names?.let { if (tall) it.tall else if (lines) it.lines + it.low else it.low } ?: return DoubleArray(count) {
-                min(narrowest, width / count).toDouble()
-            }
-            var out = DoubleArray(count)
-            for (set in sets) {
-                out = DoubleArray(count) { max(set[order[from + it]], LEAST_TOUCHED).toDouble() }
-                for (i in count - 2 downTo 0) out[i] = max(out[i], out[i + 1])
-                if (out.sum() <= width) break
-            }
-            return out
-        }
-
-        /** Each row's first type, how many it has, and its height. */
-        private fun rowsFor(
-            size: DoubleArray, order: IntArray, width: Float, height: Float,
-            narrowest: Float, grow: Float, names: NameWidths?, wrap: Boolean,
-        ): List<Row> {
-            // One type that dwarfs the rest has the upper row to itself.
-            val first = if (height < TWO_ROWS) TYPES else if (size[1] * 8 < size[0]) 1 else 3
-            val upper = if (first == TYPES) height else {
-                // The drawing's rows: 92 over 49, and 61 over 48 where the map is shorter.
-                val lower = (if (height >= TALL_MAP) 50.5f else 49.5f) + grow
-                (height - lower).coerceIn(ROW, height - ROW)
-            }
-            val rows = ArrayList<Row>(3)
-            val rest = if (first == TYPES) 0 else first
-            val below = TYPES - rest
-            val wraps = wrap && names != null && needs(rest, below, names.tallRow <= upper && rest == 0, order, width, narrowest, names)
-                .sum() > width
-            if (first < TYPES) rows.add(Row(0, first, upper))
-            val lower = if (first == TYPES) height else height - upper
-            if (!wraps) {
-                rows.add(Row(rest, below, lower))
-            } else {
-                // The fewer and larger above, so that each is wider than any below.
-                val some = below / 2
-                var both = lower
-                if (first < TYPES) {
-                    both = max(lower, 2 * (LOW_ROW + grow)).coerceAtMost(height - LOW_ROW)
-                    rows[0] = Row(0, first, height - both)
+            var best: StorageMap? = null
+            var bestScore = Double.MAX_VALUE
+            fun attempt(tier: Int, squeeze: Boolean) {
+                for (split in SPLITS) {
+                    // A low map, as beside the recent files, still takes two rows of a little less.
+                    if (split.size > 1 && split.size * (least - SHORTFALL) > height) continue
+                    val of = DoubleArray(split.size)
+                    var at = 0
+                    split.forEachIndexed { row, count -> repeat(count) { of[row] += share[at++] } }
+                    val high = shared(of, height.toDouble(),
+                        DoubleArray(split.size) { min(least, height / split.size).toDouble() })
+                    val cells = blank()
+                    // Which areas are only as wide as their words.
+                    val held = BooleanArray(TYPES)
+                    var from = 0
+                    var top = 0f
+                    var fits = true
+                    for (row in split.indices) {
+                        val count = split[row]
+                        val tall = names != null && high[row] >= names.tallRow
+                        val set = names?.let {
+                            if (!tall) it.low else if (high[row] >= it.brokenRow) it.broken
+                            else it.tall
+                        }
+                        val floor = DoubleArray(count) {
+                            val own = set?.get(min(tier, set.lastIndex))?.get(order[from + it])
+                                ?: min(narrowest, width / count)
+                            max(own, LEAST_TOUCHED).toDouble()
+                        }
+                        // A larger type is no narrower than a smaller one, where there is room.
+                        val level = floor.copyOf()
+                        for (i in count - 2 downTo 0) level[i] = max(level[i], level[i + 1])
+                        if (level.sum() <= width) level.copyInto(floor)
+                        val sum = floor.sum()
+                        if (sum > width) {
+                            if (!squeeze) {
+                                fits = false
+                                break
+                            }
+                            for (i in floor.indices) floor[i] *= width / sum
+                        }
+                        val wide = shared(DoubleArray(count) { share[from + it] },
+                            width.toDouble(), floor)
+                        for (i in 0 until count) held[from + i] = wide[i] <= floor[i] + 0.01
+                        val foot = if (row == split.lastIndex) height else top + high[row].toFloat()
+                        row(cells, order, from, wide, top, foot, width)
+                        top = foot
+                        from += count
+                    }
+                    if (!fits) continue
+                    val map = StorageMap(width, height, cells, order, split)
+                    var score = score(map, size, share, held) + tier * SMALLER_WORDS
+                    if (split.size != 2) score += NOT_TWO_ROWS
+                    for (row in 1 until split.size) {
+                        if (high[row] > high[row - 1] + 1) score += HIGHER_BELOW
+                    }
+                    if (last != null && split.contentEquals(last.rows)) score -= KEPT
+                    if (score < bestScore) {
+                        bestScore = score
+                        best = map
+                    }
                 }
-                rows.add(Row(rest, some, both / 2))
-                rows.add(Row(rest + some, below - some, both / 2))
             }
-            return rows
+            // Smaller words only where they put the areas in order or in two rows.
+            for (tier in 0 until tiers) attempt(tier, squeeze = false)
+            if (best == null) attempt(tiers - 1, squeeze = true)
+            return best!!
         }
 
-        /**
-         * The outlines of the areas in [rows]. Null if, with room for whole [lines], a row
-         * can't have the least widths it is to have.
-         */
-        private fun lay(
-            rows: List<Row>, size: DoubleArray, order: IntArray, width: Float, height: Float,
-            narrowest: Float, names: NameWidths?, lines: Boolean,
-        ): Array<FloatArray>? {
-            val least = rows.map {
-                needs(it.from, it.count, names != null && it.high >= names.tallRow, order, width, narrowest, names, lines)
+        /** Largest first; types that were in [last] swap only when one is clearly larger. */
+        private fun orderOf(sizes: LongArray, last: MapMemory?): IntArray {
+            if (last == null) {
+                return (0 until TYPES).sortedByDescending { max(0L, sizes[it]) }.toIntArray()
             }
-            val cells = blank()
-            var top = 0f
-            var most = width.toDouble()
-            rows.forEachIndexed { at, now ->
-                val next = rows.getOrNull(at + 1)
-                if (next != null) {
-                    // A row's areas are kept wide enough that the one under it, which must fill
-                    // its width with none larger than the smallest above, can still differ
-                    // among itself, and have room for its names.
-                    val share = min(width.toDouble() / now.count,
-                        width.toDouble() / next.count * next.high / now.high * 1.25)
-                    val under = least[at + 1][0] * next.high / now.high
-                    for (i in least[at].indices) least[at][i] = maxOf(least[at][i], share, under)
+            val order = last.order.copyOf()
+            for (i in 1 until TYPES) {
+                var j = i
+                while (j > 0 && sizes[order[j]] > max(0L, sizes[order[j - 1]]) * OVERTAKES) {
+                    order[j] = order[j - 1].also { order[j - 1] = order[j] }
+                    j--
                 }
-                val sum = least[at].sum()
-                if (sum > width && lines && names != null) return null
-                if (sum > width) for (i in least[at].indices) least[at][i] *= width / sum
-                val shares = DoubleArray(now.count) {
-                    val of = size[now.from + it]
-                    // Under the first row widths follow size only gently, so that the small
-                    // types keep room for their names; the larger is still the wider.
-                    if (at == 0) of else if (of > 0) of.pow(GENTLE) else 0.0
-                }
-                val wide = widths(shares, width.toDouble(), least[at], most)
-                val foot = if (next == null) height else top + now.high
-                row(cells, order, now.from, wide, top, foot, width)
-                if (next != null) most = wide.last() * now.high / next.high
-                top = foot
             }
-            return cells
+            return order
         }
 
-        private class Row(val from: Int, val count: Int, val high: Float)
+        /** How far [map] is from showing [size]. */
+        private fun score(
+            map: StorageMap, size: DoubleArray, share: DoubleArray, held: BooleanArray,
+        ): Double {
+            val whole = (map.width * map.height).toDouble()
+            val part = DoubleArray(TYPES) { map.area(map.order[it]) / whole }
+            var score = 0.0
+            for (i in 0 until TYPES) score += abs(part[i] - share[i])
+            for (a in 0 until TYPES) for (b in 0 until TYPES) {
+                val more = part[b] - part[a]
+                if (size[a] > size[b] && more * whole > 1) {
+                    // What its words force is allowed, and costs by how much it misleads: a
+                    // little more where the two are far apart in size.
+                    score += if (held[b]) OUT_OF_ORDER_FOR_WORDS else OUT_OF_ORDER
+                    score += more * 10 * (size[a] / max(size[b], 1.0)).coerceAtMost(4.0)
+                } else if (a < b && size[a] == size[b]) {
+                    score += abs(more)
+                }
+            }
+            return score
+        }
 
-        /**
-         * Shares [whole] by [size], largest first, each between its [least], which never rises
-         * along the row, and [most].
-         */
-        private fun widths(
-            size: DoubleArray, whole: Double, least: DoubleArray, most: Double,
-        ): DoubleArray {
+        /** Shares [whole] by [size], none under its [least]. */
+        private fun shared(size: DoubleArray, whole: Double, least: DoubleArray): DoubleArray {
             val out = DoubleArray(size.size)
             fun fill(scale: Double): Double {
-                for (i in size.indices) {
-                    out[i] = (scale * size[i]).coerceIn(least[i], max(least[i], most))
-                }
+                for (i in size.indices) out[i] = max(least[i], scale * size[i])
                 return out.sum()
             }
             var low = 0.0
-            if (size[0] > 0) {
-                var high = whole / (size.filter { it > 0 }.min())
-                // Enough to place a cut to far under a pixel.
-                repeat(40) {
+            val some = size.filter { it > 0 }.minOrNull()
+            if (some != null) {
+                var high = whole / some
+                // Enough to place a cut to far under a pixel, however unlike the sizes.
+                repeat(80) {
                     val mid = (low + high) / 2
                     if (fill(mid) > whole) high = mid else low = mid
                 }
             }
             fill(low)
-            // What scaling can't place, as when all are zero, goes to those with room, alike.
-            var rest = whole - out.sum()
-            for (i in size.indices.reversed()) {
-                val add = min(rest / (i + 1), max(least[i], most) - out[i])
-                out[i] += add
-                rest -= add
-            }
+            // What scaling can't place, as when all are zero, goes to all alike.
+            val rest = (whole - out.sum()) / size.size
+            for (i in out.indices) out[i] += rest
             return out
         }
 

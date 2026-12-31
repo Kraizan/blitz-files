@@ -23,7 +23,7 @@ codegen-units = 1
 strip = true
 panic = "unwind"
 
-# File actions wait on storage, not the processor: built small to keep the APK under 2 MB.
+# File actions wait on storage, not the processor: built small to keep the APK small.
 [profile.release.package.blitz-ops]
 opt-level = "z"
 
@@ -32,3 +32,13 @@ opt-level = "z"
 
 [profile.release.package.blitz]
 opt-level = "z"
+
+# Readers of RAR and 7z. The crates that decode stay fast; the ones that read headers are small.
+[profile.release.package.rars]
+opt-level = "z"
+
+[profile.release.package.sevenz-rust2]
+opt-level = "z"
+
+[profile.release.package.lzma-rust2]
+opt-level = "s"

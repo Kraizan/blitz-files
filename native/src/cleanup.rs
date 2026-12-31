@@ -16,6 +16,7 @@ use std::sync::{Arc, LazyLock, Mutex};
 struct Scan {
     cancel: AtomicBool,
     candidates: Mutex<Vec<Candidate>>,
+    photos: Mutex<Vec<Found>>,
 }
 
 static SCANS: LazyLock<Mutex<HashMap<i64, Arc<Scan>>>> = LazyLock::new(Default::default);
@@ -104,6 +105,7 @@ pub extern "system" fn Java_app_blitzfiles_NativeCleanup_survey<'a>(
         }
         // Every volume surveyed adds to them.
         lock(&scan.candidates).extend(found.candidates);
+        lock(&scan.photos).extend(found.photos);
         Some(out)
     })
 }
@@ -121,6 +123,22 @@ pub extern "system" fn Java_app_blitzfiles_NativeCleanup_duplicates<'a>(
         let found = cleanup::duplicates(&candidates, &scan.cancel)?;
         let mut out = Vec::new();
         section(&mut out, found.iter().map(|(f, set)| (f, *set)));
+        Some(out)
+    })
+}
+
+/// One section: the photos of what was surveyed, handed over once.
+#[no_mangle]
+pub extern "system" fn Java_app_blitzfiles_NativeCleanup_photos<'a>(
+    env: JNIEnv<'a>,
+    _class: JClass<'a>,
+    handle: jlong,
+) -> JByteArray<'a> {
+    answer(&env, || {
+        let scan = scan(handle)?;
+        let found = std::mem::take(&mut *lock(&scan.photos));
+        let mut out = Vec::new();
+        section(&mut out, found.iter().map(|f| (f, 0)));
         Some(out)
     })
 }

@@ -8,7 +8,13 @@ import app.blitzfiles.core.Prefs
 import app.blitzfiles.core.SORT_DATE
 import app.blitzfiles.core.SORT_SIZE
 import app.blitzfiles.design.Group
+import app.blitzfiles.documents.Documents
+import app.blitzfiles.documents.Indexer
+import app.blitzfiles.groups.Groups
+import app.blitzfiles.home.Category
+import app.blitzfiles.home.groupKey
 import app.blitzfiles.design.SheetItem
+import app.blitzfiles.external.Modes
 import app.blitzfiles.home.HomeScreen
 import app.blitzfiles.home.HomeStore
 import app.blitzfiles.ops.Actions
@@ -17,7 +23,8 @@ import app.blitzfiles.search.Search
 
 /** The lines of the font's licence that head a section. */
 private val LICENCE_HEADINGS = setOf(
-    "PREAMBLE", "DEFINITIONS", "PERMISSION & CONDITIONS", "TERMINATION", "DISCLAIMER")
+    "PREAMBLE", "DEFINITIONS", "PERMISSION & CONDITIONS", "TERMINATION", "DISCLAIMER",
+    "RAR AND 7Z READERS", "MIT LICENSE", "APACHE LICENSE 2.0")
 private const val LICENCE_NAME = "SIL OPEN FONT LICENSE Version"
 
 /** The menu, the sheet that sorts a folder, and the settings page with what it opens. */
@@ -40,22 +47,41 @@ class Menus(
             }
         val items = ArrayList<SheetItem>()
         // Only where a folder can be made, and not where the screen already offers it.
-        if (!views.pageShown && !Session.binOpen && Session.pick == null && browser.destination() != null) {
+        if (!views.pageShown && !Session.binOpen && Session.pick == null && Modes.choose == null &&
+            browser.destination() != null) {
             items += item(R.string.new_folder, R.drawable.ic_new_folder) { actions.naming.newFolder() }
         }
-        if (!views.pageShown && !search.searching && Session.pick == null && browser.folder?.archive != null &&
+        if (!views.pageShown && !search.searching && Session.pick == null && Modes.choose == null &&
+            browser.folder?.archive != null &&
             !views.homeShown) items += actions.archive.menuItems()
+        val group = browser.folder?.takeIf {
+            it.category == Category.GROUP && !views.homeShown && !views.pageShown &&
+                !search.searching && !Session.binOpen
+        }?.group
+        if (group != null) {
+            val key = groupKey(group)
+            Groups.known(key)?.let { items += home.groupActions.items(key, it.name, saved = false) }
+        }
+        if (search.searching && !views.pageShown && !Modes.active) {
+            search.asGroup()?.let { (query, filters) ->
+                items += item(R.string.save_as_group, R.drawable.ic_search) {
+                    home.groupActions.save(query, filters)
+                }
+            }
+        }
         items += item(R.string.show_hidden, R.drawable.ic_eye, Prefs.hidden(activity)) {
             toggleHidden()
             if (views.pageShown) showSettings()
         }
-        if (!views.pageShown && !Session.binOpen && Session.pick == null) {
-            items += item(R.string.free_up_space, R.drawable.ic_storage) {
+        // Home has it among its places.
+        if (!views.pageShown && !Session.binOpen && Session.pick == null && !Modes.active &&
+            !(views.homeShown && !search.searching)) {
+            items += item(R.string.free_up_space, R.drawable.ic_free_up) {
                 if (search.searching) search.close(restoreFolder = true)
                 actions.cleanup.open()
             }
         }
-        if (!views.pageShown) {
+        if (!views.pageShown && !Modes.active) {
             items += item(R.string.settings, R.drawable.ic_settings) { openSettings() }
         }
         views.showMenu(R.string.menu, null, items)
@@ -67,6 +93,7 @@ class Menus(
         if (search.searching) search.close(restoreFolder = true)
         showSettings()
         topBar.update()
+        countPdfs()
     }
 
     /** Picks up a settings page that was open when the activity was recreated. */
@@ -74,8 +101,15 @@ class Menus(
 
     /** Draws the settings page, or redraws it after a change. */
     private fun showSettings() {
-        fun toggle(label: Int, on: Boolean, change: () -> Unit) =
-            SheetItem(activity.getString(label), on, single = false) {
+        val order = Prefs.defaultOrder(activity)
+        fun choose(next: Order) {
+            Prefs.setDefaultOrder(activity, next)
+            // Positions saved in the old order mean nothing in the new one.
+            browser.forgetScrolls()
+            showSettings()
+        }
+        fun toggle(label: Int, on: Boolean, detail: String? = null, change: () -> Unit) =
+            SheetItem(activity.getString(label), on, single = false, detail = detail) {
                 change()
                 showSettings()
             }
@@ -87,20 +121,25 @@ class Menus(
                     showSettings()
                 }
             }
-        val order = Prefs.defaultOrder(activity)
-        fun choose(next: Order) {
-            Prefs.setDefaultOrder(activity, next)
-            // Positions saved in the old order mean nothing in the new one.
-            browser.forgetScrolls()
-            showSettings()
-        }
-        val items = listOf(
+        val items = listOfNotNull(
             toggle(R.string.show_hidden, Prefs.hidden(activity)) { toggleHidden() },
             toggle(R.string.show_time, Prefs.showTime(activity)) {
                 Prefs.setShowTime(activity, !Prefs.showTime(activity))
             },
             toggle(R.string.open_in_blitz, Prefs.openInBlitz(activity)) {
                 Prefs.setOpenInBlitz(activity, !Prefs.openInBlitz(activity))
+            },
+            toggle(R.string.folders_first, order.foldersFirst) {
+                choose(order.copy(foldersFirst = !order.foldersFirst))
+            },
+            if (!Documents.available) null else toggle(R.string.search_in_pdfs,
+                Prefs.searchInPdfs(activity), pdfLine()) {
+                Prefs.setSearchInPdfs(activity, !Prefs.searchInPdfs(activity))
+                progress = null
+                Indexer.settingChanged(activity) { countPdfs(again = true) }
+            },
+            if (!anyHidden) null else SheetItem(activity.getString(R.string.hidden_groups)) {
+                home.groupActions.showHidden { countPdfs(again = true) }
             },
             SheetItem(activity.getString(R.string.licences)) { showLicences() })
         views.showPage(R.string.settings, items, listOf(
@@ -109,8 +148,42 @@ class Menus(
             Group(activity.getString(R.string.order), orderItems(order, ::choose))))
     }
 
+    /** What the settings page says of the PDFs, once counted. */
+    private var progress: Documents.Progress? = null
+    private var anyHidden = false
+
+    private fun pdfLine(): String {
+        val private = activity.getString(R.string.pdfs_private)
+        val read = progress
+        if (read == null || !Prefs.searchInPdfs(activity)) return private
+        if (read.pending > 0) {
+            return activity.getString(R.string.pdfs_reading, read.pdfs - read.pending, read.pdfs) +
+                "\n" + private
+        }
+        fun count(id: Int, n: Int) = activity.resources.getQuantityString(id, n, n)
+        val other = read.pdfs - read.ready
+        return count(R.plurals.pdfs_searchable, read.ready) +
+            (if (other > 0) " " + count(R.plurals.pdfs_unreadable, other) else "") + "\n" + private
+    }
+
+    /** Counts what the page shows, off the main thread, and draws it again. */
+    private fun countPdfs(again: Boolean = false) {
+        val app = activity.applicationContext
+        if (again) anyHidden = false
+        Indexer.background({
+            Documents.progress(app) to Groups.all(app).any { it.hidden }
+        }) { (read, hidden) ->
+            if (activity.isDestroyed || !views.pageShown) return@background
+            progress = read
+            anyHidden = hidden
+            showSettings()
+        }
+    }
+
     private fun showLicences() {
-        val text = activity.resources.openRawResource(R.raw.ofl_dela).bufferedReader().use { it.readText() }
+        val text = listOf(R.raw.ofl_dela, R.raw.notices_archive).joinToString("\n\n") { id ->
+            activity.resources.openRawResource(id).bufferedReader().use { it.readText() }
+        }
         // The file is wrapped and ruled: its headings and paragraphs are what to keep.
         val lines = ArrayList<String>()
         val headings = HashSet<String>()
@@ -150,10 +223,11 @@ class Menus(
     /** How the folder on screen is sorted and shown. */
     fun showSort() {
         val shown = browser.folder ?: return
-        val dir = shown.dir ?: return
+        val place = shown.place ?: return
+        if (shown.dir == null && shown.category?.sortable != true) return
         fun choose(order: Order) {
             views.hideSheet()
-            Prefs.setOrder(activity, dir, order)
+            Prefs.setOrder(activity, place, order)
             browser.rearrange(Perf.now())
         }
         val order = shown.order
@@ -169,7 +243,12 @@ class Menus(
                 .joinToString(" \u00b7 "),
             listOf(Group(activity.getString(R.string.sort_by), sorts), Group(activity.getString(R.string.order), ways),
                 Group(activity.getString(R.string.view),
-                    listOf(view(R.string.view_list, false), view(R.string.view_grid, true)))))
+                    listOf(view(R.string.view_list, false), view(R.string.view_grid, true)))),
+            // A category has no folders.
+            if (shown.dir == null) emptyList() else listOf(SheetItem(
+                activity.getString(R.string.folders_first), order.foldersFirst, single = false) {
+                choose(order.copy(foldersFirst = !order.foldersFirst))
+            }))
     }
 
     private fun sortItems(order: Order, choose: (Order) -> Unit): List<SheetItem> =
@@ -195,7 +274,7 @@ class Menus(
         }.mapIndexed { i, label ->
             val descending = if (i == 0) down else !down
             SheetItem(activity.getString(label), checked = order.descending == descending) {
-                choose(Order(order.by, descending))
+                choose(order.copy(descending = descending))
             }
         }
     }

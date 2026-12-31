@@ -13,6 +13,7 @@ import app.blitzfiles.core.ICON_VIDEO
 import app.blitzfiles.core.iconFor
 import app.blitzfiles.core.nameIn
 import app.blitzfiles.core.packList
+import app.blitzfiles.core.textOf
 import app.blitzfiles.core.walkFiles
 import app.blitzfiles.design.About
 
@@ -46,10 +47,7 @@ class SheetSubjects(
     fun about(path: ByteArray, folder: Boolean, bytes: Long?): About {
         val name = String(nameIn(path), Charsets.UTF_8)
         val kind = if (folder) ICON_FOLDER else iconFor(name)
-        val full = String(path, Charsets.UTF_8)
-        val picture = full.takeIf {
-            (kind == ICON_IMAGE || kind == ICON_VIDEO) && it.toByteArray().contentEquals(path)
-        }
+        val picture = textOf(path)?.takeIf { kind == ICON_IMAGE || kind == ICON_VIDEO }
         return About(kind, name,
             bytes?.takeIf { it >= 0 }?.let { Formatter.formatShortFileSize(activity, it) }, picture,
             later = { dateOf(path) })

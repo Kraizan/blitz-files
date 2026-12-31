@@ -1,14 +1,16 @@
-//! Taking things out of a ZIP. Everything goes into a new folder under a temporary name, which
-//! gets its real name only when it is complete. The ZIP is only read.
+//! Taking things out of an archive. Everything goes into a new folder under a temporary name,
+//! which gets its real name only when it is complete. The archive is only read.
 
 use super::crypto::{self, Aes, Classic};
+use super::packed::{self, Sink};
 use super::read::{self, Archive, Entry, Lock, DEFLATED, LOCAL, STORED};
-use super::{damaged, Why, E_DAMAGED, E_PASSWORD, E_UNSAFE, E_UNSUPPORTED, E_WRONG_PASSWORD};
+use super::{damaged, Opened, Why, E_DAMAGED, E_PASSWORD, E_UNSAFE, E_UNSUPPORTED, E_WRONG_PASSWORD};
 use crate::sys::{self, Res};
 use crate::{Conflict, Ops, Outcome, Placed, Progress, SkipReason};
 use super::Crc;
 use flate2::{Decompress, FlushDecompress, Status};
 use std::os::fd::OwnedFd;
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 
 /// What is always left free, so that nothing extracted can fill the phone.
@@ -116,7 +118,7 @@ fn write_entry(
     let broken = Stop::Entry(Why::Damaged);
     let (mut at, mut left, mut key) = unlock(archive, entry, password)?;
     let tag_at = at + left;
-    let mut input = vec![0; BUFFER.min(left.max(1) as usize)];
+    let mut input = vec![0; left.clamp(1, BUFFER as u64) as usize];
     let mut output = vec![0; BUFFER];
     let mut inflate = (entry.method == DEFLATED).then(|| Decompress::new(false));
     let mut crc = Crc::new();
@@ -209,11 +211,11 @@ struct Wanted {
 }
 
 /// The chosen nodes and everything under them, folders before what is in them.
-fn wanted(archive: &Archive, chosen: &[usize]) -> Vec<Wanted> {
+fn wanted(archive: &Opened, chosen: &[usize]) -> Vec<Wanted> {
     let mut all: Vec<Wanted> = chosen.iter().map(|&node| Wanted { node, into: None }).collect();
     let mut at = 0;
     while at < all.len() {
-        let node = &archive.tree.nodes[all[at].node];
+        let node = &archive.tree().nodes[all[at].node];
         all.extend(node.children.iter().map(|&child| Wanted { node: child, into: Some(at) }));
         at += 1;
     }
@@ -260,7 +262,6 @@ fn remove_tree(dir: &OwnedFd, name: &[u8], depth: usize) -> Res<()> {
 struct Run<'a> {
     /// The volume written to.
     dest: &'a Ops,
-    archive: &'a Archive,
     password: Option<&'a [u8]>,
     cancel: &'a AtomicBool,
     progress: &'a mut dyn FnMut(Progress),
@@ -274,44 +275,56 @@ impl Run<'_> {
         self.skipped.push((name.to_vec(), why.reason()));
     }
 
-    /// One file into `dir`. Removes what it made unless all of it arrived.
-    fn file(&mut self, dir: &OwnedFd, name: &[u8], entry: &Entry) -> Res<()> {
-        let (name, fd) = match self.dest.fitting(name).and_then(|()| create(dir, name, false)) {
-            Ok((name, Some(fd))) => (name, fd),
-            Ok(_) => return Err(libc::EIO),
+    /// A new file for the entry called `entry` in `dir`, or None if the storage won't have the
+    /// name, which is then skipped.
+    fn start(&mut self, dir: &OwnedFd, name: &[u8], entry: &[u8]) -> Res<Option<(Vec<u8>, OwnedFd)>> {
+        match self.dest.fitting(name).and_then(|()| create(dir, name, false)) {
+            Ok((name, Some(fd))) => Ok(Some((name, fd))),
+            Ok(_) => Err(libc::EIO),
             Err(e) if refused_name(e) => {
-                self.skip(&entry.name, Why::Unsafe);
-                return Ok(());
+                self.skip(entry, Why::Unsafe);
+                Ok(None)
             }
-            Err(e) => return Err(e),
-        };
-        let (cancel, progress) = (self.cancel, &mut self.progress);
-        let (at, since) = (&mut self.at, &mut self.since_check);
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Counts `n` bytes written, and stops the work if asked to or if the room is running out.
+    fn wrote(&mut self, dir: &OwnedFd, n: u64) -> Res<()> {
+        self.at.bytes_done += n;
+        self.since_check += n;
+        (self.progress)(self.at);
+        if self.cancel.load(SeqCst) {
+            return Err(CANCELLED);
+        }
+        if self.since_check >= CHECK_EVERY {
+            self.since_check = 0;
+            room(dir, 0)?;
+        }
+        Ok(())
+    }
+
+    /// Gives a file that has arrived whole its time, and makes sure of it.
+    fn finish(&mut self, fd: OwnedFd, mtime: i64) -> Res<()> {
+        if mtime > 0 {
+            // Storage that refuses a time still has the file.
+            let _ = sys::set_mtime(&fd, (mtime, 0));
+        }
+        sys::fsync(&fd)?;
+        sys::close(fd)
+    }
+
+    /// One file of a ZIP into `dir`. Removes what it made unless all of it arrived.
+    fn file(&mut self, dir: &OwnedFd, name: &[u8], archive: &Archive, entry: &Entry) -> Res<()> {
+        let Some((name, fd)) = self.start(dir, name, &entry.name)? else { return Ok(()) };
+        let password = self.password;
         let mut wrote = |n: u64| -> Res<()> {
-            at.bytes_done += n;
-            *since += n;
-            progress(*at);
             #[cfg(test)]
             crate::faults::chunk(&name);
-            if cancel.load(SeqCst) {
-                return Err(CANCELLED);
-            }
-            if *since >= CHECK_EVERY {
-                *since = 0;
-                room(dir, 0)?;
-            }
-            Ok(())
+            self.wrote(dir, n)
         };
-        let done = write_entry(self.archive, entry, self.password, &fd, &mut wrote)
-            .and_then(|()| {
-                if entry.mtime > 0 {
-                    // Storage that refuses a time still has the file.
-                    let _ = sys::set_mtime(&fd, (entry.mtime, 0));
-                }
-                sys::fsync(&fd)?;
-                sys::close(fd)?;
-                Ok(())
-            });
+        let done = write_entry(archive, entry, password, &fd, &mut wrote)
+            .and_then(|()| Ok(self.finish(fd, entry.mtime)?));
         match done {
             Ok(()) => Ok(()),
             Err(stop) => {
@@ -328,7 +341,9 @@ impl Run<'_> {
     }
 
     /// Everything wanted, into `top`.
-    fn tree(&mut self, top: &OwnedFd, all: &[Wanted]) -> Res<()> {
+    fn tree(&mut self, top: &OwnedFd, archive: &Opened, all: &[Wanted]) -> Res<Vec<Place>> {
+        // Where the files of a RAR or 7z go: they are written later, as they are decoded.
+        let mut places = Vec::new();
         // Each folder's path below `top`, by its names as made; None where it could not be.
         let mut paths: Vec<Option<Vec<Vec<u8>>>> = Vec::with_capacity(all.len());
         let mut open: Option<(Vec<Vec<u8>>, OwnedFd)> = None;
@@ -336,7 +351,7 @@ impl Run<'_> {
             if self.cancel.load(SeqCst) {
                 return Err(CANCELLED);
             }
-            let node = &self.archive.tree.nodes[item.node];
+            let node = &archive.tree().nodes[item.node];
             let into = match item.into {
                 None => Some(Vec::new()),
                 Some(i) => paths[i].clone(),
@@ -346,11 +361,7 @@ impl Run<'_> {
                 continue;
             };
             if open.as_ref().is_none_or(|(path, _)| *path != into) {
-                let mut fd = sys::open_dir_at(top, b".")?;
-                for part in &into {
-                    fd = sys::open_dir_at(&fd, part)?;
-                }
-                open = Some((into.clone(), fd));
+                open = Some((into.clone(), open_below(top, &into)?));
             }
             let Some((_, dir)) = &open else { return Err(libc::EIO) };
             let mut path = None;
@@ -361,24 +372,169 @@ impl Run<'_> {
                     Err(e) => return Err(e),
                 }
             } else if let Some(i) = node.entry {
-                let archive = self.archive;
-                self.file(dir, &node.name, &archive.entries[i])?;
-                self.at.files_done += 1;
-                (self.progress)(self.at);
+                match archive {
+                    Opened::Zip(zip) => {
+                        self.file(dir, &node.name, zip, &zip.entries[i])?;
+                        self.at.files_done += 1;
+                        (self.progress)(self.at);
+                    }
+                    Opened::Packed(_) => {
+                        places.push(Place { entry: i, folder: into, name: node.name.clone() });
+                    }
+                }
             }
             paths.push(path);
+        }
+        Ok(places)
+    }
+
+    /// The files of a RAR or 7z, into the folders made for them. What has arrived whole stays if
+    /// the archive turns out damaged further on; the rest is counted as skipped.
+    fn stream(&mut self, top: &OwnedFd, archive: &mut packed::Archive, places: Vec<Place>) -> Res<()> {
+        let count = archive.index.entries.len();
+        let mut at_entry: Vec<Option<Place>> = (0..count).map(|_| None).collect();
+        let mut want = vec![false; count];
+        for place in places {
+            let i = place.entry;
+            want[i] = true;
+            at_entry[i] = Some(place);
+        }
+        let decode = archive.decoded(&want);
+        let entries = &archive.index.entries;
+        self.at.bytes_total = (0..count)
+            .filter(|&i| decode[i])
+            .fold(0u64, |sum, i| sum.saturating_add(entries[i].size));
+        let password = self.password;
+        let mut into = Into {
+            top,
+            facts: entries.iter().map(|e| (e.size, e.mtime, e.name.clone())).collect(),
+            places: at_entry,
+            open: None,
+            seen: 0,
+            limit: 0,
+            run: self,
+        };
+        let ran = archive.unpack(&want, password, &mut into);
+        // Whatever was not finished is not left half written.
+        if let Some(open) = into.open.take() {
+            sys::remove_at(&open.dir, &open.name, false)?;
+        }
+        let left: Vec<usize> = into.places.iter().flatten().map(|p| p.entry).collect();
+        let why = match ran {
+            Ok(()) => Why::Damaged,
+            Err(E_DAMAGED) if self.at.files_done > 0 => Why::Damaged,
+            Err(E_UNSUPPORTED) if self.at.files_done > 0 => Why::Unsupported,
+            Err(e) => return Err(e),
+        };
+        for i in left {
+            self.skip(&archive.index.entries[i].name, why);
         }
         Ok(())
     }
 }
 
-/// The new folder's name: the archive's without ".zip".
-fn folder_name(zip: &[u8]) -> Vec<u8> {
-    let name = zip.rsplit(|&b| b == b'/').next().unwrap_or(zip);
-    let stem = match name.len().checked_sub(4) {
-        Some(at) if name[at..].eq_ignore_ascii_case(b".zip") => &name[..at],
-        _ => name,
-    };
+/// A file still to come out of a RAR or 7z.
+struct Place {
+    entry: usize,
+    /// Below the new folder.
+    folder: Vec<Vec<u8>>,
+    name: Vec<u8>,
+}
+
+fn open_below(top: &OwnedFd, folder: &[Vec<u8>]) -> Res<OwnedFd> {
+    let mut fd = sys::open_dir_at(top, b".")?;
+    for part in folder {
+        fd = sys::open_dir_at(&fd, part)?;
+    }
+    Ok(fd)
+}
+
+struct Writing {
+    entry: usize,
+    dir: OwnedFd,
+    name: Vec<u8>,
+    fd: OwnedFd,
+}
+
+/// Where the files of a RAR or 7z land.
+struct Into<'r, 'a> {
+    run: &'r mut Run<'a>,
+    top: &'r OwnedFd,
+    /// Each entry's size, time and name.
+    facts: Vec<(u64, i64, Vec<u8>)>,
+    places: Vec<Option<Place>>,
+    /// None while what is decoded is only needed for what follows.
+    open: Option<Writing>,
+    seen: u64,
+    limit: u64,
+}
+
+impl Sink for Into<'_, '_> {
+    fn begin(&mut self, entry: usize) -> Res<()> {
+        if self.run.cancel.load(SeqCst) {
+            return Err(CANCELLED);
+        }
+        (self.seen, self.limit) = (0, self.facts[entry].0);
+        let Some(place) = &self.places[entry] else { return Ok(()) };
+        let dir = open_below(self.top, &place.folder)?;
+        match self.run.start(&dir, &place.name, &self.facts[entry].2)? {
+            Some((name, fd)) => self.open = Some(Writing { entry, dir, name, fd }),
+            // Skipped, and said so.
+            None => self.places[entry] = None,
+        }
+        Ok(())
+    }
+
+    fn data(&mut self, data: &[u8]) -> Res<()> {
+        self.seen += data.len() as u64;
+        // More than it said: a bomb, or damage.
+        if self.seen > self.limit {
+            return Err(E_DAMAGED);
+        }
+        if let Some(open) = &self.open {
+            sys::write_all(&open.fd, data)?;
+            #[cfg(test)]
+            crate::faults::chunk(&open.name);
+            return self.run.wrote(&open.dir, data.len() as u64);
+        }
+        self.run.wrote(self.top, data.len() as u64)
+    }
+
+    fn end(&mut self, result: Result<(), Why>) -> Res<()> {
+        let Some(open) = self.open.take() else { return Ok(()) };
+        let i = open.entry;
+        self.places[i] = None;
+        let result = result.and(if self.seen == self.limit { Ok(()) } else { Err(Why::Damaged) });
+        match result {
+            Ok(()) => {
+                if let Err(e) = self.run.finish(open.fd, self.facts[i].1) {
+                    sys::remove_at(&open.dir, &open.name, false)?;
+                    return Err(e);
+                }
+                self.run.at.files_done += 1;
+                (self.run.progress)(self.run.at);
+            }
+            Err(why) => {
+                sys::remove_at(&open.dir, &open.name, false)?;
+                self.run.skip(&self.facts[i].2, why);
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The new folder's name: the archive's without ".zip", ".7z" or ".rar", or ".part1.rar".
+fn folder_name(path: &[u8]) -> Vec<u8> {
+    let name = path.rsplit(|&b| b == b'/').next().unwrap_or(path);
+    let ending = [&b".zip"[..], b".rar", b".7z"].into_iter().find(|end| packed::ends_with(name, end));
+    let mut stem = ending.map_or(name, |end| &name[..name.len() - end.len()]);
+    if ending == Some(b".rar") {
+        let digits = stem.iter().rev().take_while(|b| b.is_ascii_digit()).count();
+        let before = &stem[..stem.len() - digits];
+        if digits > 0 && before.len() > 5 && packed::ends_with(before, b".part") {
+            stem = &before[..before.len() - 5];
+        }
+    }
     match stem {
         b"" | b"." | b".." => b"Extracted".to_vec(),
         _ => stem.to_vec(),
@@ -440,16 +596,16 @@ impl Ops {
         }
         let name = source.last().ok_or(libc::EPERM)?;
         let fd = sys::open_at(&parent.fd, name, libc::O_RDONLY | libc::O_NONBLOCK, 0)?;
-        let archive = Archive::read(fd.into())?;
+        let mut archive = Opened::read(fd.into(), zip, password)?;
 
         let mut gone = Vec::new();
         let roots: Vec<usize> = if chosen.is_empty() {
-            archive.tree.nodes[0].children.clone()
+            archive.tree().nodes[0].children.clone()
         } else {
             chosen
                 .iter()
                 .filter_map(|path| {
-                    let found = archive.tree.find(path).filter(|&n| n != 0);
+                    let found = archive.tree().find(path).filter(|&n| n != 0);
                     if found.is_none() {
                         gone.push((path.clone(), Why::Damaged.reason()));
                     }
@@ -458,20 +614,28 @@ impl Ops {
                 .collect()
         };
         let all = wanted(&archive, &roots);
-        let files = || {
-            all.iter().filter_map(|w| {
-                let node = &archive.tree.nodes[w.node];
+        let files: Vec<usize> = all
+            .iter()
+            .filter_map(|w| {
+                let node = &archive.tree().nodes[w.node];
                 node.entry.filter(|_| !node.folder)
             })
-        };
+            .collect();
         // Said before anything is written.
-        if files().any(|i| archive.entries[i].size > self.max_file) {
+        if files.iter().any(|&i| archive.size(i) > self.max_file) {
             return Err(libc::EFBIG);
         }
-        let total = files().fold(0u64, |sum, i| sum.saturating_add(archive.entries[i].size));
-        let folders = all.iter().filter(|w| archive.tree.nodes[w.node].folder).count() as u64;
-        room(&dest.fd, needed(files().map(|i| archive.entries[i].size)).saturating_add(folders * BLOCK))?;
-        check_password(&archive, files(), password)?;
+        let total = files.iter().fold(0u64, |sum, &i| sum.saturating_add(archive.size(i)));
+        let folders = all.iter().filter(|w| archive.tree().nodes[w.node].folder).count() as u64;
+        room(&dest.fd, needed(files.iter().map(|&i| archive.size(i))).saturating_add(folders * BLOCK))?;
+        match &archive {
+            Opened::Zip(zip) => check_password(zip, files.iter().copied(), password)?,
+            Opened::Packed(_) => {
+                if password.is_none() && files.iter().any(|&i| archive.locked(i)) {
+                    return Err(E_PASSWORD);
+                }
+            }
+        }
 
         // What was left out of the tree belongs to the whole archive, or to a chosen folder.
         let under = |name: &[u8]| {
@@ -479,10 +643,10 @@ impl Ops {
                 || chosen.iter().any(|c| name.strip_prefix(c.as_slice()).is_some_and(|r| r.starts_with(b"/")))
         };
         let skipped = archive
-            .rejected
+            .rejected()
             .iter()
-            .filter(|(i, _)| under(&archive.entries[*i].name))
-            .map(|(i, why)| (archive.entries[*i].name.clone(), why.reason()))
+            .filter(|(i, _)| under(archive.name(*i)))
+            .map(|(i, why)| (archive.name(*i).to_vec(), why.reason()))
             .chain(gone)
             .collect();
 
@@ -493,10 +657,20 @@ impl Ops {
             bytes_done: 0,
             bytes_total: total,
             files_done: 0,
-            files_total: files().count() as u64,
+            files_total: files.len() as u64,
         };
-        let mut run = Run { dest: self, archive: &archive, password, cancel, progress, at, since_check: 0, skipped };
-        let ran = sys::open_dir_at(&dest.fd, &temp).and_then(|top| run.tree(&top, &all));
+        let mut run = Run { dest: self, password, cancel, progress, at, since_check: 0, skipped };
+        let ran = sys::open_dir_at(&dest.fd, &temp).and_then(|top| {
+            // A reader's own bug must not leave the unfinished folder behind.
+            catch_unwind(AssertUnwindSafe(|| {
+                let places = run.tree(&top, &archive, &all)?;
+                match &mut archive {
+                    Opened::Zip(_) => Ok(()),
+                    Opened::Packed(packed) => run.stream(&top, packed, places),
+                }
+            }))
+            .unwrap_or(Err(E_DAMAGED))
+        });
         let discard = || {
             let _ = remove_tree(&dest.fd, &temp, 0);
         };
@@ -568,26 +742,50 @@ pub fn extract_to_file(
     mut progress: impl FnMut(Progress),
     cancel: &AtomicBool,
 ) -> Result<(), i32> {
-    let archive = Archive::open(zip)?;
-    let node = archive.tree.find(inner).map(|n| &archive.tree.nodes[n]);
+    let mut archive = Opened::open(zip, password)?;
+    let node = archive.tree().find(inner).map(|n| &archive.tree().nodes[n]);
     let entry = node.and_then(|n| n.entry.filter(|_| !n.folder)).ok_or(E_DAMAGED)?;
-    let entry = &archive.entries[entry];
     let slash = out.iter().rposition(|&b| b == b'/').ok_or(libc::EINVAL)?;
     let dir = sys::open_root(&out[..slash])?;
     let name = &out[slash + 1..];
     crate::valid_name(name)?;
-    room(&dir, needed([entry.size].into_iter()))?;
+    let (size, mtime) = (archive.size(entry), archive.mtime(entry));
+    room(&dir, needed([size].into_iter()))?;
     let temp = [crate::copy::TEMP_PREFIX, crate::copy::unique().as_bytes()].concat();
     let fd = sys::open_at(&dir, &temp, libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL, 0o600)?;
-    let mut at = Progress { bytes_done: 0, bytes_total: entry.size, files_done: 0, files_total: 1 };
+    let mut at = Progress { bytes_done: 0, bytes_total: size, files_done: 0, files_total: 1 };
     let mut wrote = |n| {
         at.bytes_done += n;
         progress(at);
         if cancel.load(SeqCst) { Err(libc::ECANCELED) } else { Ok(()) }
     };
-    let done = write_entry(&archive, entry, password, &fd, &mut wrote).and_then(|()| {
-        if entry.mtime > 0 {
-            let _ = sys::set_mtime(&fd, (entry.mtime, 0));
+    let written = match &mut archive {
+        Opened::Zip(zip) => write_entry(zip, &zip.entries[entry], password, &fd, &mut wrote),
+        Opened::Packed(packed) => catch_unwind(AssertUnwindSafe(|| {
+            let mut want = vec![false; packed.index.entries.len()];
+            want[entry] = true;
+            // With the files before it in a solid archive, which are decoded and dropped.
+            let decode = packed.decoded(&want);
+            let total = (0..want.len()).filter(|&i| decode[i]);
+            at.bytes_total = total.fold(0, |sum, i| sum + packed.index.entries[i].size);
+            let mut wrote = |n| {
+                at.bytes_done += n;
+                progress(at);
+                if cancel.load(SeqCst) { Err(libc::ECANCELED) } else { Ok(()) }
+            };
+            let mut one = One { entry, size, fd: &fd, wrote: &mut wrote, here: false, seen: 0, whole: false };
+            let ran = packed.unpack(&want, password, &mut one);
+            match ran {
+                _ if one.whole => Ok(()),
+                Err(e) => Err(Stop::All(e)),
+                Ok(()) => Err(Stop::Entry(Why::Damaged)),
+            }
+        }))
+        .unwrap_or(Err(Stop::Entry(Why::Damaged))),
+    };
+    let done = written.and_then(|()| {
+        if mtime > 0 {
+            let _ = sys::set_mtime(&fd, (mtime, 0));
         }
         sys::close(fd)?;
         sys::rename_over(&dir, &temp, &dir, name)?;
@@ -601,4 +799,38 @@ pub fn extract_to_file(
             Stop::All(e) => e,
         }
     })
+}
+
+/// Takes one file of a RAR or 7z, and lets the rest go by.
+struct One<'a> {
+    entry: usize,
+    size: u64,
+    fd: &'a OwnedFd,
+    wrote: &'a mut dyn FnMut(u64) -> Res<()>,
+    here: bool,
+    seen: u64,
+    whole: bool,
+}
+
+impl Sink for One<'_> {
+    fn begin(&mut self, entry: usize) -> Res<()> {
+        self.here = entry == self.entry;
+        Ok(())
+    }
+
+    fn data(&mut self, data: &[u8]) -> Res<()> {
+        if self.here {
+            self.seen += data.len() as u64;
+            if self.seen > self.size {
+                return Err(E_DAMAGED);
+            }
+            sys::write_all(self.fd, data)?;
+        }
+        (self.wrote)(data.len() as u64)
+    }
+
+    fn end(&mut self, result: Result<(), Why>) -> Res<()> {
+        self.whole |= self.here && result.is_ok() && self.seen == self.size;
+        Ok(())
+    }
 }

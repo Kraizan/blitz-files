@@ -1,8 +1,11 @@
 //! Whole-storage name index: parallel walk, cache file, and search.
 
 mod similar;
+mod stated;
 
 pub use similar::{explains, ranges, ExtraSource, Extras, Similar};
+pub(crate) use similar::{kinds, plain, typos, Word};
+pub use stated::{count_stated, search_stated, Bounds, Order, Part, Search, StatCache};
 
 use crate::list::{scan_dir, Entries, SCAN_BUFFER};
 use crate::packed::{self, EntryType, Reader};
@@ -69,6 +72,12 @@ impl Index {
 
     pub fn is_empty(&self) -> bool {
         self.kind.is_empty()
+    }
+
+    /// Whether `other` holds the same entries, as two walks of unchanged storage do.
+    pub fn same(&self, other: &Index) -> bool {
+        self.root == other.root && self.kind == other.kind && self.name_off == other.name_off
+            && self.names == other.names && self.parent == other.parent
     }
 
     fn push(&mut self, name: &[u8], kind: u8, parent: u32) {
@@ -151,7 +160,8 @@ impl Index {
         out.extend_from_slice(&self.names);
         out.extend_from_slice(&self.folded);
 
-        let temp = [file, b".tmp"].concat();
+        // Blitz's two processes may save at once.
+        let temp = [file, format!(".tmp{}", std::process::id()).as_bytes()].concat();
         let (temp, file) = (OsStr::from_bytes(&temp), OsStr::from_bytes(file));
         let write = || -> std::io::Result<()> {
             let mut f = std::fs::File::create(temp)?;
@@ -198,34 +208,19 @@ impl Index {
         self.run(query, limit, cancel, |_| true)
     }
 
-    /// [`Index::search`] among the entries `filter` keeps, so that `limit` counts only those. With
-    /// no words, the newest of them by `filter.dated`, or nothing without it.
+    /// [`Index::search`] among the entries `filter` keeps, so that `limit` counts only those.
+    /// Nothing without words: [`search_stated`] lists the newest.
     pub fn search_filtered(
         &self, query: &[u8], limit: usize, filter: &Filter, cancel: &AtomicBool,
     ) -> Vec<u8> {
-        let allow = self.allow(filter);
-        if query.iter().any(|&b| !b.is_ascii_whitespace() && b != SEP) {
-            return self.run(query, limit, cancel, allow);
-        }
-        let newest = filter.dated.unwrap_or_default().iter().copied();
-        self.pack_ids(newest.filter(|&id| (id as usize) < self.len() && allow(id as usize)).take(limit))
+        self.run(query, limit, cancel, self.allow(filter))
     }
 
     /// Whether entry `i` passes `filter`.
     fn allow<'a>(&'a self, filter: &'a Filter) -> impl Fn(usize) -> bool + Sync + 'a {
         let within = (!filter.sources.is_empty()).then(|| self.within(filter.sources));
-        let timed = filter.dated.map(|ids| {
-            let mut timed = vec![false; self.len()];
-            for &id in ids {
-                if let Some(slot) = timed.get_mut(id as usize) {
-                    *slot = true;
-                }
-            }
-            timed
-        });
         move |i| {
             within.as_ref().is_none_or(|w| w[i])
-                && timed.as_ref().is_none_or(|t| t[i])
                 && (filter.types == 0 || {
                     let kind = if self.kind[i] == EntryType::Directory as u8 {
                         TYPE_FOLDER
@@ -234,31 +229,46 @@ impl Index {
                     };
                     filter.types & kind != 0
                 })
+                // Last: it reads storage.
+                && filter.stated.is_none_or(|(bounds, stats)| bounds.pass(self, stats, i))
         }
     }
 
     /// Whether each entry is somewhere inside one of `folders`.
     fn within(&self, folders: &[&[u8]]) -> Vec<bool> {
+        // The root itself, or a folder that holds it, holds every entry.
+        let all = folders.iter().any(|&path| {
+            path == self.root.as_slice()
+                || self.root.strip_prefix(path).is_some_and(|rest| rest.starts_with(b"/"))
+        });
+        if all {
+            return vec![true; self.len()];
+        }
         let ids: Vec<u32> = folders.iter().filter_map(|path| self.folder(path)).collect();
         let mut inside = vec![false; self.len()];
+        // A source may be a single file, as the members of a group are.
+        let files: Vec<&[u8]> =
+            folders.iter().copied().filter(|path| self.folder(path).is_none()).collect();
+        if !files.is_empty() {
+            let packed = packed::pack(files.iter().map(|&path| (path, 0)));
+            for id in self.locate_each(&packed).into_iter().flatten() {
+                inside[id as usize] = true;
+            }
+        }
         if ids.is_empty() {
             return inside;
         }
         // Parents come first, so one pass reaches everything below.
         for i in 0..inside.len() {
             let parent = self.parent[i];
-            inside[i] = ids.contains(&parent) || (parent != ROOT && inside[parent as usize]);
+            inside[i] |= ids.contains(&parent) || (parent != ROOT && inside[parent as usize]);
         }
         inside
     }
 
-    /// The entries at the full paths in a packed list, in its order. Paths the index lacks are
-    /// left out. Each folder's children are read once, however many of them are asked for.
-    pub fn locate(&self, paths: &[u8]) -> Vec<u32> {
-        self.locate_each(paths).into_iter().flatten().collect()
-    }
-
-    /// [`Index::locate`] with a place for every path, so that what goes with them stays with them.
+    /// The entries at the full paths in a packed list, with a place for every path, so that what
+    /// goes with them stays with them. Each folder's children are read once, however many of them
+    /// are asked for.
     fn locate_each(&self, paths: &[u8]) -> Vec<Option<u32>> {
         let Some(paths) = Reader::new(paths) else { return Vec::new() };
         let mut folders: HashMap<&[u8], Option<HashMap<&[u8], u32>>> = HashMap::new();
@@ -274,6 +284,33 @@ impl Index {
                 children.as_ref()?.get(name).copied()
             })
             .collect()
+    }
+
+    /// The full paths of the files with one of `endings`, leaving out hidden files and what
+    /// hidden folders hold.
+    pub fn files_ending(&self, endings: &[&str]) -> Vec<Vec<u8>> {
+        let mut hidden = vec![false; self.len()];
+        let mut found = Vec::new();
+        for i in 0..self.len() {
+            let parent = self.parent[i];
+            hidden[i] = self.name(i).first() == Some(&b'.')
+                || (parent != ROOT && hidden[parent as usize]);
+            if hidden[i] || self.kind[i] != EntryType::File as u8 {
+                continue;
+            }
+            let name = self.folded_name(i);
+            let ending = name.iter().rposition(|&b| b == b'.').map(|dot| &name[dot + 1..]);
+            if ending.is_some_and(|e| endings.iter().any(|known| known.as_bytes() == e)) {
+                found.push(self.path(i as u32));
+            }
+        }
+        found
+    }
+
+    /// For each path of a packed list: whether it is in the index and passes `filter`.
+    pub fn passing(&self, paths: &[u8], filter: &Filter) -> Vec<bool> {
+        let allow = self.allow(filter);
+        self.locate_each(paths).into_iter().map(|id| id.is_some_and(|id| allow(id as usize))).collect()
     }
 
     /// The id of the folder at `path`, if it is below the root and indexed.
@@ -303,6 +340,15 @@ impl Index {
         &self, query: &[u8], limit: usize, cancel: &AtomicBool,
         allow: impl Fn(usize) -> bool + Sync,
     ) -> Vec<u8> {
+        let found = self.ranked(query, limit, cancel, allow);
+        self.pack_ids(found.into_iter().map(|(_, _, _, id)| id))
+    }
+
+    /// The best matches, best first. Nothing if cancelled.
+    fn ranked(
+        &self, query: &[u8], limit: usize, cancel: &AtomicBool,
+        allow: impl Fn(usize) -> bool + Sync,
+    ) -> Vec<Rank> {
         let mut folded = Vec::new();
         fold_into(query, &mut folded);
         let words: Vec<&[u8]> = folded
@@ -311,7 +357,7 @@ impl Index {
             .take(MAX_WORDS)
             .collect();
         if words.is_empty() || limit == 0 || self.is_empty() {
-            return packed::empty();
+            return Vec::new();
         }
         let finders: Vec<Finder> = words.iter().map(|w| Finder::new(w)).collect();
         let full = ((1u32 << words.len()) - 1) as u16;
@@ -335,7 +381,7 @@ impl Index {
             top
         });
         if cancel.load(Ordering::Relaxed) {
-            return packed::empty();
+            return Vec::new();
         }
 
         if words.len() > 1 {
@@ -347,7 +393,7 @@ impl Index {
                 }
             }
             if cancel.load(Ordering::Relaxed) {
-                return packed::empty();
+                return Vec::new();
             }
             let parts = own.chunks(chunk).zip(all.chunks(chunk)).enumerate();
             top = in_parallel(limit, parts, |(c, (own, all)): (usize, (&[u16], &[u16]))| {
@@ -356,11 +402,11 @@ impl Index {
                 top
             });
             if cancel.load(Ordering::Relaxed) {
-                return packed::empty();
+                return Vec::new();
             }
         }
 
-        self.pack_ids(top.heap.into_sorted_vec().into_iter().map(|(_, _, _, id)| id))
+        top.heap.into_sorted_vec()
     }
 
     /// Offers the matches among the entries from `start`. `all` adds the folders' words to `own`.
@@ -463,6 +509,7 @@ pub const TYPE_FOLDER: u32 = 32;
 /// PDFs and spreadsheets are documents too, so asking for both lists each once.
 pub const TYPE_PDF: u32 = 64;
 pub const TYPE_SHEET: u32 = 128;
+pub const TYPE_ARCHIVE: u32 = 256;
 
 /// What a filtered search keeps. An entry has to pass each part that is set, and within a part any
 /// one choice is enough.
@@ -472,9 +519,8 @@ pub struct Filter<'a> {
     pub types: u32,
     /// Folders to search inside, or empty for everywhere. A folder the index lacks holds nothing.
     pub sources: &'a [&'a [u8]],
-    /// Only these entries, newest first, as [`Index::locate`] gives them. It is where the index,
-    /// which holds no file times, gets them from.
-    pub dated: Option<&'a [u32]>,
+    /// Only the entries whose size and time are within these, as storage has them.
+    pub stated: Option<(&'a Bounds, &'a StatCache)>,
 }
 
 fn type_of(name: &[u8]) -> u32 {
@@ -487,6 +533,7 @@ fn type_of(name: &[u8]) -> u32 {
         b"xls" | b"xlsx" | b"csv" | b"ods" => TYPE_DOCUMENT | TYPE_SHEET,
         b"doc" | b"docx" | b"txt" | b"ppt" | b"pptx" | b"odt" | b"md" => TYPE_DOCUMENT,
         b"apk" => TYPE_APP,
+        b"zip" | b"rar" | b"7z" | b"tar" | b"gz" => TYPE_ARCHIVE,
         _ => 0,
     }
 }

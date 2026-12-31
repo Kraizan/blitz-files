@@ -10,6 +10,11 @@ enum class Conflict {
     KEEP_BOTH,
     /** Moves the existing item to the recycle bin first. */
     REPLACE,
+    /**
+     * A folder meeting a folder is merged with it, in a copy or move. The three say what happens
+     * to every other clash: as [SKIP], as [KEEP_BOTH], or as [REPLACE] where a file meets a file.
+     */
+    MERGE_SKIP, MERGE_KEEP_BOTH, MERGE_REPLACE,
 }
 
 /**
@@ -20,9 +25,14 @@ enum class SkipReason {
     EXISTS, SAME_ITEM, SYMLINK, SPECIAL, NO_RECORD, CANCELLED, INSIDE_REPLACED, KEPT,
     /** Of a ZIP file's entries: see native/ops/src/lib.rs. */
     UNSAFE, DAMAGED, UNSUPPORTED,
+    /** Inside a merged folder: nothing was done with this entry. */
+    FAILED,
+    /** Not moved back: it is not as it was when it was moved. */
+    CHANGED,
 }
 
-class SkippedEntry(val path: ByteArray, val reason: SkipReason)
+/** [error] is an errno value, for [SkipReason.FAILED]. */
+class SkippedEntry(val path: ByteArray, val reason: SkipReason, val error: Int = 0)
 
 /** What happened to one item. */
 sealed class Outcome {
@@ -92,6 +102,18 @@ interface FileOps {
 
     fun moveTo(
         sources: List<ByteArray>, destDir: ByteArray, onConflict: Conflict,
+        progress: (Progress) -> Unit, cancel: AtomicBoolean,
+    ): List<Outcome>
+
+    /** What tells each item from any other, for [putBack] after a move or rename. */
+    fun stamps(paths: List<ByteArray>): List<ByteArray>
+
+    /**
+     * Gives each of [now] its path in [was] again, only if it still has its stamp. Nothing is
+     * replaced.
+     */
+    fun putBack(
+        now: List<ByteArray>, stamps: List<ByteArray>, was: List<ByteArray>,
         progress: (Progress) -> Unit, cancel: AtomicBoolean,
     ): List<Outcome>
 

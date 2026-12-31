@@ -1,11 +1,11 @@
 //! JNI for `app.blitzfiles.search.NativeSearch`: the second look, after the exact search, for
 //! names with typos and for where a download came from.
 
-use crate::{bytes, cancellable, confine, current_index, dated, int_call, lock, packed_call, volumes};
-use blitz_core::index::{explains, ranges, ExtraSource, Extras, Filter};
-use blitz_core::packed;
-use jni::objects::{JByteArray, JClass, JIntArray};
-use jni::sys::{jint, jlong};
+use crate::{bounds, bytes, cancellable, confine, current_index, int_call, lock, packed_call};
+use crate::{source_paths, stat_cache, volumes, STATS};
+use blitz_core::index::{explains, ranges, Bounds, ExtraSource, Extras, Filter};
+use jni::objects::{JByteArray, JClass, JIntArray, JLongArray};
+use jni::sys::jint;
 use jni::JNIEnv;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::{Arc, LazyLock, Mutex};
@@ -48,7 +48,7 @@ pub extern "system" fn Java_app_blitzfiles_search_NativeSearch_similar<'a>(
     ticket: jint,
     types: jint,
     sources: JByteArray<'a>,
-    dates: jlong,
+    limits: JLongArray<'a>,
     exact: jint,
     screenful: jint,
     split: JIntArray<'a>,
@@ -59,31 +59,24 @@ pub extern "system" fn Java_app_blitzfiles_search_NativeSearch_similar<'a>(
         let count = |n: jint| usize::try_from(n).map_err(|_| crate::EIO);
         let (limit, exact, screenful) = (count(limit)?, count(exact)?, count(screenful)?);
         let sources = bytes(&env, &sources)?;
-        let sources: Vec<&[u8]> = sources.split(|&b| b == 0).filter(|s| !s.is_empty()).collect();
-        for source in &sources {
-            confine::check(source)?;
-        }
+        let sources = source_paths(&sources)?;
+        let bounds = bounds(&env, &limits)?;
         let extras = lock(&EXTRAS).clone();
         cancellable(ticket, |index, cancel| {
-            let ids = if dates < 0 { None } else { dated(index, dates) };
-            if dates >= 0 && ids.is_none() {
-                return packed::empty();
-            }
-            let filter = Filter {
-                types: types as u32,
-                sources: &sources,
-                dated: ids.as_deref().map(Vec::as_slice),
-            };
+            let types = types as u32;
+            let stats = (bounds != Bounds::NONE).then(|| stat_cache(index));
+            let stated = stats.as_deref().map(|stats| (&bounds, stats));
+            let filter = Filter { types, sources: &sources, stated };
             let extras = extras.of(index);
             let found =
                 index.similar(&query, limit, &filter, &extras, exact, screenful, cancel);
             extra = found.extra as jint;
-            // Cards and drives have no source folders, no file times and no origins.
-            if !sources.is_empty() || dates >= 0 {
-                return found.paths;
-            }
+            // Cards and drives have no origins.
             volumes::also_similar(found.paths, limit, |volume, more| {
                 let none = Extras::default();
+                let stats = (bounds != Bounds::NONE).then(|| stat_cache(volume));
+                let stated = stats.as_deref().map(|stats| (&bounds, stats));
+                let filter = Filter { types, sources: &sources, stated };
                 volume.similar(&query, limit, &filter, &none, exact + more, screenful, cancel).paths
             })
         })
@@ -91,6 +84,15 @@ pub extern "system" fn Java_app_blitzfiles_search_NativeSearch_similar<'a>(
     // Left at zero if it can't be written.
     let _ = env.set_int_array_region(&split, 0, &[extra]);
     found
+}
+
+/// Drops the sizes and times read while searching: storage may have changed since.
+#[no_mangle]
+pub extern "system" fn Java_app_blitzfiles_search_NativeSearch_forgetFiles<'a>(
+    _env: JNIEnv<'a>,
+    _class: JClass<'a>,
+) {
+    let _ = catch_unwind(|| lock(&STATS).clear());
 }
 
 /// The letters of `name` to mark for `query`, as (from, to) pairs of the Java string.

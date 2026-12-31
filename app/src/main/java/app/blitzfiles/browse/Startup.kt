@@ -12,6 +12,7 @@ import app.blitzfiles.core.SearchIndex
 import app.blitzfiles.core.Work
 import app.blitzfiles.core.indexFile
 import app.blitzfiles.design.Fonts
+import app.blitzfiles.external.Modes
 import app.blitzfiles.home.HomeScreen
 import app.blitzfiles.home.MapModel
 import app.blitzfiles.ops.Actions
@@ -35,6 +36,9 @@ class Startup(
         private set
 
     private var indexRequested = false
+
+    /** Told once, when the first screen is up: what can wait starts its own delay here. */
+    var onSettled: () -> Unit = {}
 
     /** Runs after home is the first screen drawn, or the first one after a folder. */
     fun homeDrawn(committedAt: Long) {
@@ -86,12 +90,14 @@ class Startup(
         }
         if (!indexRequested) {
             indexRequested = true
-            actions.results.started()
+            // Another process's record of what it is doing is not this one's to take.
+            if (!Modes.active) actions.results.started()
             SearchIndex.update(activity.indexFile(), root)
             Origins.refresh(activity)
             Volumes.start(activity)
             installProfile()
             prepareSearch()
+            onSettled()
         }
     }
 

@@ -18,7 +18,7 @@ const SIMILAR_LIMIT: usize = 50;
 const CANCEL_EVERY: usize = 4096;
 
 /// The typos a word of `letters` letters may have.
-fn typos(letters: usize) -> u8 {
+pub(crate) fn typos(letters: usize) -> u8 {
     match letters {
         0..=3 => 0,
         4..=7 => 1,
@@ -27,7 +27,7 @@ fn typos(letters: usize) -> u8 {
 }
 
 /// `c`, which is lowercase, without its accent. None for an accent written on its own.
-fn plain(c: char) -> Option<char> {
+pub(crate) fn plain(c: char) -> Option<char> {
     Some(match c {
         '\u{300}'..='\u{36f}' => return None,
         _ if c < '\u{c0}' => c,
@@ -94,7 +94,7 @@ fn kind_bit(c: u32) -> u64 {
     1 << slot
 }
 
-fn kinds(loose: &[u8]) -> u64 {
+pub(crate) fn kinds(loose: &[u8]) -> u64 {
     if loose.is_ascii() {
         return loose.iter().fold(0, |mask, &b| mask | kind_bit(u32::from(b)));
     }
@@ -103,7 +103,7 @@ fn kinds(loose: &[u8]) -> u64 {
 
 /// A typed word, ready to be looked for with typos: Hyyrö's bit-parallel form of the edit
 /// distance in which swapping two neighbours costs one.
-struct Word {
+pub(crate) struct Word {
     /// As typed and lowercased, for exact matches.
     folded: Vec<u8>,
     loose: Vec<u8>,
@@ -116,7 +116,7 @@ struct Word {
 }
 
 impl Word {
-    fn new(folded: &[u8]) -> Option<Word> {
+    pub(crate) fn new(folded: &[u8]) -> Option<Word> {
         let mut loose = Vec::new();
         loosen(folded, &mut loose);
         let chars: Vec<u32> = with_chars(&loose, |chars| chars.collect());
@@ -149,7 +149,7 @@ impl Word {
 
     /// The fewest typos with which this is somewhere in `text`, or [`NONE`] if more than it
     /// may have. `have` is [`kinds`] of the text.
-    fn distance(&self, text: &[u8], have: u64) -> u8 {
+    pub(crate) fn distance(&self, text: &[u8], have: u64) -> u8 {
         // Every kind of character the text lacks costs a typo, which rules out most names.
         if (self.kinds & !have).count_ones() > u32::from(self.allowed) {
             return NONE;

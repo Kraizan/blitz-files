@@ -10,7 +10,7 @@ import app.blitzfiles.core.packList
  * first [extra] matched as typed and the rest are similar names.
  */
 fun combined(exact: PackedList, more: PackedList, from: Int, extra: Int,
-    words: List<String>): Listing {
+    words: List<String>, to: Int = more.count): Listing {
     val have = HashSet<String>()
     for (i in 0 until exact.count) have.add(keyOf(exact.entry(i)))
     val entries = ArrayList<ByteArray>(exact.count + more.count)
@@ -20,7 +20,7 @@ fun combined(exact: PackedList, more: PackedList, from: Int, extra: Int,
         types.add(exact.type(i).toByte())
     }
     var similar = entries.size
-    for (i in from until more.count) {
+    for (i in from until to) {
         if (keyOf(more.entry(i)) in have) continue
         entries.add(more.entry(i))
         types.add(more.type(i).toByte())

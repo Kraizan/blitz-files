@@ -220,7 +220,7 @@ fn thousands_of_one_name_list_quickly() {
     let t = Temp::new();
     let zip = t.file("a.zip", &archive(&vec![raw(b"x", b""); 20_000]));
     let start = std::time::Instant::now();
-    assert_eq!(list(b(&zip), b"").unwrap().len(), 20_000);
+    assert_eq!(list(b(&zip), b"", None).unwrap().len(), 20_000);
     assert!(start.elapsed().as_secs() < 5);
 }
 
@@ -299,7 +299,7 @@ fn truncated_and_corrupted_archives_never_pass_as_whole() {
     let right = [b"compressible ".repeat(40), b"plain data".to_vec()];
     for cut in 0..whole.len() {
         fs::write(&zip, &whole[..cut]).unwrap();
-        assert!(list(b(&zip), b"").is_err(), "cut at {cut}");
+        assert!(list(b(&zip), b"", None).is_err(), "cut at {cut}");
         assert!(matches!(extract_with(&t, &zip, &[], None), Outcome::Failed(_)));
     }
     assert_eq!(t.all("out"), [""; 0]);
@@ -308,7 +308,7 @@ fn truncated_and_corrupted_archives_never_pass_as_whole() {
             let mut broken = whole.clone();
             broken[at] ^= flip;
             fs::write(&zip, &broken).unwrap();
-            let _ = list(b(&zip), b"");
+            let _ = list(b(&zip), b"", None);
             let outcome = extract_with(&t, &zip, &[], None);
             // Whatever arrives under a whole result is one of the files, byte for byte.
             for name in t.all("out").iter().filter(|n| !n.ends_with('/')) {
@@ -345,13 +345,13 @@ fn only_the_chosen_come_out() {
 fn listing_shows_folders_that_have_no_entry_of_their_own() {
     let t = Temp::new();
     let zip = t.file("a.zip", &archive(&[raw(b"d/e/f", b"abc"), raw(b"g", b"hi"), raw(b"../no", b"")]));
-    let mut top = list(b(&zip), b"").unwrap();
+    let mut top = list(b(&zip), b"", None).unwrap();
     top.sort_by(|a, b| a.name.cmp(&b.name));
     let seen: Vec<_> = top.iter().map(|c| (c.name.as_slice(), c.folder, c.size)).collect();
     assert_eq!(seen, [(&b"d"[..], true, 0), (&b"g"[..], false, 2)]);
     assert!(top[0].mtime > 0);
-    assert_eq!(list(b(&zip), b"d/e").unwrap()[0].size, 3);
-    assert_eq!(list(b(&zip), b"gone"), Err(libc::ENOENT));
+    assert_eq!(list(b(&zip), b"d/e", None).unwrap()[0].size, 3);
+    assert_eq!(list(b(&zip), b"gone", None), Err(libc::ENOENT));
 }
 
 #[test]
@@ -391,7 +391,7 @@ fn password_protected_archives_of_both_kinds() {
     for aes in [false, true] {
         let t = Temp::new();
         let zip = made_by_the_zip_crate(&t, aes);
-        assert!(list(b(&zip), b"").unwrap().iter().all(|c| c.locked));
+        assert!(list(b(&zip), b"", None).unwrap().iter().all(|c| c.locked));
         assert_eq!(extract_with(&t, &zip, &[], None), Outcome::Failed(E_PASSWORD));
         assert_eq!(extract_with(&t, &zip, &[], Some("no")), Outcome::Failed(E_WRONG_PASSWORD));
         assert_eq!(t.all("out"), [""; 0]);
@@ -495,7 +495,7 @@ fn zip64_sizes_offsets_and_counts_read_back() {
         zip.add(format!("{i}").into_bytes(), 0, 0, false, &mut |_| Ok(0), &mut |_| Ok(())).unwrap();
     }
     zip.finish().unwrap();
-    assert_eq!(list(b(&path), b"").unwrap().len(), 66_000);
+    assert_eq!(list(b(&path), b"", None).unwrap().len(), 66_000);
     assert_eq!(zip::ZipArchive::new(fs::File::open(&path).unwrap()).unwrap().len(), 66_000);
 }
 
@@ -516,5 +516,5 @@ fn what_the_zip_crate_writes_as_zip64_is_read() {
 fn a_folder_named_like_a_zip_is_not_a_damaged_one() {
     let t = Temp::new();
     fs::create_dir(t.path("photos.zip")).unwrap();
-    assert_eq!(list(b(&t.path("photos.zip")), b"").unwrap_err(), libc::EISDIR);
+    assert_eq!(list(b(&t.path("photos.zip")), b"", None).unwrap_err(), libc::EISDIR);
 }

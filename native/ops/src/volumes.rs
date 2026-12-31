@@ -125,6 +125,10 @@ impl Router {
             };
             let outcomes = match self.open(at) {
                 Err(e) => vec![Outcome::Failed(e); part.len()],
+                Ok(from) if on_conflict.merges() => {
+                    let from = if at == to { &dest } else { &from };
+                    dest.merge(from, moving, part, dest_dir, on_conflict, report, cancel)
+                }
                 Ok(from) => match (at == to, moving) {
                     (true, false) => dest.copy(part, dest_dir, on_conflict, report, cancel),
                     (true, true) => dest.move_to(part, dest_dir, on_conflict, report, cancel),
@@ -165,6 +169,23 @@ impl Router {
 
     pub fn rename(&self, path: &[u8], new_name: &[u8]) -> Res<Vec<u8>> {
         self.open(self.at(path)?)?.rename(path, new_name)
+    }
+
+    /// See [`Ops::stamp`]; empty if the item can't be looked at.
+    pub fn stamp(&self, path: &[u8]) -> Vec<u8> {
+        self.at(path).and_then(|at| self.open(at)).map_or_else(|_| Vec::new(), |o| o.stamp(path))
+    }
+
+    /// See [`Ops::put_back`]. EXDEV if the two are on different volumes.
+    pub fn put_back(&self, now: &[u8], stamp: &[u8], was: &[u8]) -> Outcome {
+        let one = || -> Res<Arc<Ops>> {
+            let at = self.at(now)?;
+            if self.at(was)? != at {
+                return Err(libc::EXDEV);
+            }
+            self.open(at)
+        };
+        one().map_or_else(Outcome::Failed, |ops| ops.put_back(now, stamp, was))
     }
 
     pub fn create_dir(&self, parent: &[u8], name: &[u8]) -> Res<Vec<u8>> {

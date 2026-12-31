@@ -9,6 +9,8 @@ import androidx.annotation.StringRes
 import androidx.recyclerview.widget.RecyclerView
 import app.blitzfiles.NativeCore
 import app.blitzfiles.R
+import app.blitzfiles.home.Category
+import app.blitzfiles.home.groupKey
 import app.blitzfiles.browse.Browser
 import app.blitzfiles.browse.BrowserViews
 import app.blitzfiles.browse.ListPane
@@ -27,6 +29,7 @@ import app.blitzfiles.design.SheetItem
 import app.blitzfiles.design.TapView
 import app.blitzfiles.design.onNextFrameTimed
 import app.blitzfiles.design.title
+import app.blitzfiles.external.Modes
 import app.blitzfiles.favourites.favouriteItem
 import app.blitzfiles.preview.Detailed
 import app.blitzfiles.preview.Details
@@ -117,21 +120,34 @@ class SelectionActions(
 
     /** A tap on entry [i] of [pressed]. False if it should be opened. */
     fun tapped(pressed: Listing, i: Int): Boolean {
+        Modes.choose?.let { choose ->
+            if (pressed.list.type(i) == PackedList.DIRECTORY) return false
+            if (!choose.fits(pressed, i)) choose.refuse(pressed)
+            else if (!choose.multiple) choose.give(listOf(pressed.path(i)))
+            // The first tick starts the selection.
+            else if (!selecting) longPressed(pressed, i, null)
+            else toggle(pressed, i)
+            return true
+        }
         if (picking) {
             if (pressed.list.type(i) == PackedList.DIRECTORY) return false
             views.say(R.string.choose_folder)
             return true
         }
         if (!selecting) return false
+        toggle(pressed, i)
+        return true
+    }
+
+    private fun toggle(pressed: Listing, i: Int) {
         val start = Perf.now()
         val listing = pane.adapter.listing
         val position = shownPosition(pressed, i)
         // Gone meanwhile: nothing else is toggled in its place.
-        if (position < 0) return true
+        if (position < 0) return
         selection.set(listing, position, !selection.has(listing, position))?.let(::wantSize)
         selectionChanged()
         logSelect(start)
-        return true
     }
 
     /**
@@ -140,6 +156,11 @@ class SelectionActions(
      */
     fun longPressed(pressed: Listing, i: Int, row: TapView?) {
         if (picking) return
+        Modes.choose?.let { choose ->
+            if (pressed.list.type(i) == PackedList.DIRECTORY || !choose.multiple) return
+            if (!choose.fits(pressed, i)) return choose.refuse(pressed)
+            selection.only = choose::fits
+        }
         val start = Perf.now()
         val listing = pane.adapter.listing
         val position = shownPosition(pressed, i)
@@ -185,6 +206,15 @@ class SelectionActions(
         sizes(added)
         selectionChanged()
         logSelect(start)
+    }
+
+    /** Every result of a search, not only those loaded, or else says how many it was. */
+    private fun selectEverything() {
+        if (!pane.adapter.listing.isResults) return selectAll()
+        // Not if the selection has been left while they loaded.
+        val all = search.loadAll { if (selecting) selectAll() }
+        if (!all) views.say(activity.resources.getQuantityString(
+            R.plurals.selected_first, selection.count, selection.count))
     }
 
     /** Back or the X: what was started from home, and not used, ends back there. */
@@ -303,11 +333,15 @@ class SelectionActions(
         Work.main.post { if (!activity.isDestroyed) selectionChanged() }
     }
 
-    /** Another app may have deleted something while this one was away. */
+    /**
+     * Another app may have deleted something while this one was away. A folder's listing is
+     * looked at again anyway, which prunes its selection; a ZIP file's is read here.
+     */
     fun resumed() {
         if (!selecting) return
         val listing = pane.adapter.listing
-        if (listing.dir != null) browser.reload() else sizes(selection.all())
+        if (listing.dir == null) sizes(selection.all())
+        else if (listing.archive != null) browser.reload()
     }
 
     // Header and dock
@@ -340,7 +374,8 @@ class SelectionActions(
     private var shareAction: ActionButton? = null
 
     /** The dock's actions on the selection. */
-    fun bar(): View = if (pane.adapter.listing.archive != null) actions.archive.bar()
+    fun bar(): View = Modes.choose?.bar(selection::all)
+        ?: if (pane.adapter.listing.archive != null) actions.archive.bar()
         else buttons().also { shareAction?.dimmed = selection.folders > 0 }
 
     private fun buttons(): View = actionBar ?: ActionRow(activity).also { bar ->
@@ -370,7 +405,22 @@ class SelectionActions(
         val items = ArrayList<SheetItem>()
         val one = selection.count == 1
         if (one) items += item(R.string.rename, R.drawable.ic_rename) { actions.naming.rename() }
-        items += item(R.string.select_all, R.drawable.ic_select_all) { selectAll() }
+        // In results, Recent, a category or a list of "Free up space", the folder is elsewhere.
+        if (one && pane.adapter.listing.dir == null) {
+            val path = selection.all().single().path
+            items += item(R.string.show_in_folder, R.drawable.ic_new_folder) {
+                browser.showInFolder(path)
+            }
+        }
+        val group = pane.adapter.listing.takeIf { it.category == Category.GROUP }?.group
+        if (group != null) {
+            items += item(R.string.not_in_group, R.drawable.ic_clear_selection) {
+                val paths = selection.all().map { it.path }
+                clearSelection()
+                browser.home.groupActions.remove(groupKey(group), paths)
+            }
+        }
+        items += item(R.string.select_all, R.drawable.ic_select_all, ::selectEverything)
         items += favouriteItem(activity, selection.all(), ::item, ::clearSelection) { text, undo ->
             views.notes.say(text, action = undo)
         }
@@ -395,12 +445,25 @@ class SelectionActions(
         val items = selection.all().map { Detailed(it.path, it.folder, if (it.folder) -1 else it.size) }
         val folder = pane.adapter.listing.dir
         val inFolder = folder != null && items.all { parentPath(it.path).contentEquals(folder) }
-        val details = Details(activity, root, files, browser::openFolder, { views.notes.say(it) }, items, inFolder, dialogs::dismiss)
+        val details = Details(activity, root, files, browser::openFolder, { views.notes.say(it) },
+            items, inFolder, dialogs::dismiss, browser::showInFolder)
         dialogs.custom(activity.getString(R.string.details), details.view, details::stop)
     }
 
     private fun delete() {
         val items = selection.all()
+        val asked = actions.openCleanup?.confirmDelete(
+            items.map { it.path }, pane.adapter.listing) { going ->
+            // Not if the selection has changed while storage was looked at.
+            if (selection.count == items.size && items.all { selection.get(keyOf(it.path)) === it }) {
+                val keys = going.mapTo(HashSet(), ::keyOf)
+                trash(items.filter { keyOf(it.path) in keys })
+            }
+        }
+        if (asked != true) trash(items)
+    }
+
+    private fun trash(items: List<Picked>) {
         val plan = Plan(OpKind.TRASH, items.map { it.path }, items.map { nameIn(it.path) },
             items.map { it.folder })
         // Cleared only once it has started, so that a refusal keeps the selection.

@@ -32,7 +32,7 @@ class ViewerBars(
     val themed: Boolean,
     onWrap: (Boolean) -> Unit,
     onClose: () -> Unit, onShare: () -> Unit, onDelete: () -> Unit, onDetails: () -> Unit,
-    onOpenWith: () -> Unit, onExtract: () -> Unit,
+    onOpenWith: () -> Unit, onExtract: () -> Unit, onSave: () -> Unit,
 ) {
     private val ink = if (themed) R.color.ink else R.color.viewer_ink
     private val ground = if (themed) R.color.background else R.color.viewer_bar
@@ -101,13 +101,20 @@ class ViewerBars(
     private val extractButton = ActionButton(activity, R.drawable.ic_copy,
         activity.getString(R.string.zip_extract), ink, onExtract).apply { foreground = pressed() }
 
+    private val saveButton = ActionButton(activity, R.drawable.ic_download,
+        activity.getString(R.string.save), ink, onSave).apply { foreground = pressed() }
+
     /**
+     * For a copy of a file another app handed over, Save stands in Delete's place.
+     *
      * For a copy of a file inside a ZIP: Delete would only drop the copy, so it goes, and
      * Extract takes its place if the file it was made of is known.
      */
-    fun inArchive(copy: Boolean, known: Boolean) {
-        val next = if (!copy) deleteButton else extractButton.takeIf { known }
-        val now = listOf(deleteButton, extractButton).firstOrNull { it.parent === actionRow }
+    fun inArchive(copy: Boolean, known: Boolean, handedOver: Boolean = false) {
+        val next = if (handedOver) saveButton else if (!copy) deleteButton
+            else extractButton.takeIf { known }
+        val now = listOf(deleteButton, extractButton, saveButton)
+            .firstOrNull { it.parent === actionRow }
         if (next === now) return
         now?.let(actionRow::removeView)
         // After Share.

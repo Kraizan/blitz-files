@@ -1,6 +1,7 @@
 package app.blitzfiles.volumes
 
 import android.app.Activity
+import app.blitzfiles.browse.FolderSizes
 import app.blitzfiles.R
 import app.blitzfiles.browse.Browser
 import app.blitzfiles.browse.BrowserViews
@@ -59,7 +60,8 @@ class VolumeWatch(
                 browser.goHome()
                 views.say(activity.getString(R.string.volume_removed, left.label))
             }
-            // Its results go with it.
+            // Its results go with it, and what its folders held.
+            FolderSizes.clear()
             search.forgetStats()
             search.rerun()
         }

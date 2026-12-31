@@ -4,6 +4,7 @@ import android.content.res.Resources
 import app.blitzfiles.R
 import app.blitzfiles.archive.archiveError
 import app.blitzfiles.core.nameIn
+import app.blitzfiles.core.parentPath
 
 /** What an operation did, in words. [success] only if every item was completely done. */
 class Report(
@@ -11,6 +12,11 @@ class Report(
     /** The user stopped it, and nothing else went wrong. */
     val stopped: Boolean = false,
 )
+
+/** Putting back that stays in one folder is taking back a rename. */
+private val Plan.isRename
+    get() = sources.size == 1 && was.size == 1 &&
+        parentPath(sources[0]).contentEquals(parentPath(was[0]))
 
 /** "3 files", "1 folder" or "4 items". */
 fun Resources.counted(folders: List<Boolean>): String {
@@ -26,6 +32,9 @@ fun Resources.counted(folders: List<Boolean>): String {
 
 private fun text(bytes: ByteArray) = String(bytes, Charsets.UTF_8)
 
+private fun Resources.reason(entry: SkippedEntry) =
+    if (entry.reason == SkipReason.FAILED) errorText(entry.error) else reason(entry.reason)
+
 private fun Resources.reason(reason: SkipReason) = getString(when (reason) {
     SkipReason.EXISTS -> R.string.skip_exists
     SkipReason.SAME_ITEM -> R.string.skip_same
@@ -38,7 +47,24 @@ private fun Resources.reason(reason: SkipReason) = getString(when (reason) {
     SkipReason.UNSAFE -> R.string.skip_unsafe
     SkipReason.DAMAGED -> R.string.skip_damaged
     SkipReason.UNSUPPORTED -> R.string.skip_unsupported
+    // Told apart by its errno, above.
+    SkipReason.FAILED -> R.string.problem_unconfirmed
+    SkipReason.CHANGED -> R.string.skip_changed
 })
+
+/** Why one item was skipped or failed, which for putting back has words of its own. */
+private fun Resources.reasonIn(plan: Plan, outcome: Outcome): String? {
+    val back = plan.kind == OpKind.PUT_BACK
+    return when (outcome) {
+        is Outcome.Failed ->
+            if (back && outcome.error == ENOENT) getString(R.string.back_gone)
+            else errorText(outcome.error)
+        is Outcome.Skipped ->
+            if (back && outcome.reason == SkipReason.EXISTS) getString(R.string.back_taken)
+            else reason(outcome.reason)
+        else -> null
+    }
+}
 
 /** Why nothing was done, and what to do next. */
 fun Resources.errorText(error: Int): String = when (error) {
@@ -97,6 +123,8 @@ private class Tally(
     /** Moved to another volume in full, with the original, or some of it, still there. */
     var kept = 0
     var unconfirmed = 0
+    /** Inside merged folders, files left out because that was chosen for taken names. */
+    var leftOut = 0
     val problems = ArrayList<String>()
 
     val cancelledText get() =
@@ -119,6 +147,14 @@ private fun Resources.tally(finished: Finished): Tally {
 
     finished.outcomes.forEachIndexed { i, outcome ->
         val name = plan.names[i]
+        // A merge that left out only what it was told to has done its job.
+        if (plan.conflict == Conflict.MERGE_SKIP && outcome is Outcome.Partial &&
+            outcome.skipped.isNotEmpty() && outcome.skipped.all { it.reason == SkipReason.EXISTS }
+        ) {
+            tally.done.add(plan.folders[i])
+            tally.leftOut += outcome.skipped.size
+            return@forEachIndexed
+        }
         when (outcome) {
             is Outcome.Done -> tally.done.add(plan.folders[i])
             is Outcome.Partial -> {
@@ -131,24 +167,24 @@ private fun Resources.tally(finished: Finished): Tally {
                     else -> R.string.problem_partial
                 }))
                 if (left.isEmpty() && outcome.skipped.isNotEmpty()) tally.kept++ else tally.partial++
-                left.forEach { problem(nameIn(it.path), reason(it.reason)) }
+                left.forEach { problem(nameIn(it.path), reason(it)) }
             }
             is Outcome.Unconfirmed -> {
                 tally.unconfirmed++
                 problem(name, getString(R.string.problem_unconfirmed))
                 outcome.skipped.filter { it.reason != SkipReason.KEPT }
-                    .forEach { problem(nameIn(it.path), reason(it.reason)) }
+                    .forEach { problem(nameIn(it.path), reason(it)) }
             }
             is Outcome.Skipped -> if (outcome.reason == SkipReason.CANCELLED) {
                 tally.cancelled++
                 problem(name, getString(tally.cancelledText))
             } else {
                 tally.skipped++
-                problem(name, reason(outcome.reason))
+                problem(name, reasonIn(plan, outcome)!!)
             }
             is Outcome.Failed -> {
                 tally.failed++
-                problem(name, errorText(outcome.error))
+                problem(name, reasonIn(plan, outcome)!!)
             }
         }
     }
@@ -170,6 +206,9 @@ private fun Resources.mainPart(finished: Finished, tally: Tally): String? {
             OpKind.NEW_FOLDER -> getString(R.string.did_new_folder)
             OpKind.EXTRACT -> extracted(finished, done.size)
             OpKind.COMPRESS -> getString(R.string.did_compress, counted(done))
+            OpKind.PUT_BACK ->
+                if (finished.plan.isRename) getString(R.string.did_rename_back)
+                else getString(R.string.did_put_back, counted(done))
         }
     } else if (tally.partial + tally.kept + tally.unconfirmed == 0) {
         getString(when (kind) {
@@ -182,6 +221,7 @@ private fun Resources.mainPart(finished: Finished, tally: Tally): String? {
             OpKind.NEW_FOLDER -> R.string.none_new_folder
             OpKind.EXTRACT -> R.string.none_extract
             OpKind.COMPRESS -> R.string.none_compress
+            OpKind.PUT_BACK -> R.string.none_put_back
         })
     } else null
 }
@@ -217,13 +257,23 @@ private fun Resources.countsOfTheRest(finished: Finished, tally: Tally): List<St
     if (tally.kept > 0) {
         parts.add(getQuantityString(R.plurals.original_not_removed, tally.kept, tally.kept))
     }
-    if (skipped > 0) parts.add(getQuantityString(R.plurals.skipped, skipped, skipped))
+    if (tally.leftOut > 0) {
+        parts.add(getQuantityString(
+            if (kind == OpKind.MOVE) R.plurals.merge_left else R.plurals.merge_skipped,
+            tally.leftOut, tally.leftOut))
+    }
+    // Putting back has one word for both: it couldn't be.
+    val notBack = if (kind == OpKind.PUT_BACK) skipped + failed else 0
+    if (notBack > 0) parts.add(getQuantityString(R.plurals.not_put_back, notBack, notBack))
+    if (skipped > 0 && notBack == 0) {
+        parts.add(getQuantityString(R.plurals.skipped, skipped, skipped))
+    }
     if (cancelled > 0 && finished.outcomes.size > 1) {
         parts.add(getQuantityString(
             if (tally.begun) R.plurals.cancelled_unfinished else R.plurals.cancelled_unstarted,
             cancelled, cancelled))
     }
-    if (failed > 0) parts.add(getQuantityString(R.plurals.failed, failed, failed))
+    if (failed > 0 && notBack == 0) parts.add(getQuantityString(R.plurals.failed, failed, failed))
     return parts
 }
 
@@ -231,13 +281,13 @@ private fun Resources.countsOfTheRest(finished: Finished, tally: Tally): List<St
 private fun Resources.onlyReason(finished: Finished, tally: Tally): String? {
     val outcomes = finished.outcomes
     if (outcomes.size != 1 || tally.failed + tally.skipped + tally.cancelled != 1) return null
-    return when (val only = outcomes[0]) {
-        is Outcome.Failed -> errorText(only.error)
-        is Outcome.Skipped ->
-            if (only.reason == SkipReason.CANCELLED) getString(tally.cancelledText)
-            else reason(only.reason)
-        else -> ""
-    }.replaceFirstChar { it.uppercase() }
+    val only = outcomes[0]
+    val why = if (only is Outcome.Skipped && only.reason == SkipReason.CANCELLED) {
+        getString(tally.cancelledText)
+    } else {
+        reasonIn(finished.plan, only).orEmpty()
+    }
+    return why.replaceFirstChar { it.uppercase() }
 }
 
 private fun Resources.cancelledHeadline(plan: Plan, tally: Tally): String {
@@ -249,6 +299,7 @@ private fun Resources.cancelledHeadline(plan: Plan, tally: Tally): String {
             OpKind.RESTORE -> R.string.cancelled_restored
             OpKind.DELETE -> R.string.cancelled_deleted
             OpKind.EXTRACT -> R.string.cancelled_extracted
+            OpKind.PUT_BACK -> R.string.cancelled_put_back
             else -> R.string.cancelled_copied
         }, done.size, counted(plan.folders))
         tally.partial > 0 -> getString(R.string.cancelled_part)

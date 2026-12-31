@@ -21,8 +21,13 @@ object Favourites {
     private val list = FavouriteList()
     private var loaded = false
 
-    /** It names files, so it is kept where no backup or transfer takes it. */
-    private fun file(context: Context) = File(context.noBackupFilesDir, FILE_NAME)
+    /** Backed up, with the settings: see res/xml/backup_rules.xml. */
+    private fun file(context: Context): File {
+        val file = File(context.filesDir, FILE_NAME)
+        // Where it was before backups took it.
+        if (!file.exists()) File(context.noBackupFilesDir, FILE_NAME).renameTo(file)
+        return file
+    }
 
     private fun allowed(path: ByteArray): Boolean {
         val chars = String(path, Charsets.UTF_8).toCharArray()
@@ -88,7 +93,7 @@ object Favourites {
             outcomes.forEachIndexed { i, outcome ->
                 if (outcome !is Outcome.Done) return@forEachIndexed
                 val did = when (plan.kind) {
-                    OpKind.MOVE, OpKind.RENAME -> list.moved(plan.sources[i], outcome.path)
+                    OpKind.MOVE, OpKind.RENAME, OpKind.PUT_BACK -> list.moved(plan.sources[i], outcome.path)
                     OpKind.TRASH -> list.present(plan.sources[i], false)
                     OpKind.RESTORE -> list.present(outcome.path, true)
                     else -> false

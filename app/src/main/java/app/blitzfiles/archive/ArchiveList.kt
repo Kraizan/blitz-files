@@ -1,6 +1,7 @@
 package app.blitzfiles.archive
 
 import android.content.Context
+import app.blitzfiles.core.ARRANGE_FOLDERS_FIRST
 import app.blitzfiles.NativeCore
 import app.blitzfiles.R
 import app.blitzfiles.core.Listing
@@ -10,6 +11,7 @@ import app.blitzfiles.core.packList
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.ConcurrentHashMap
 
 // What can go wrong beyond the errno values: the engine's E_ constants; a test holds them equal.
 const val E_DAMAGED = 1001
@@ -18,6 +20,8 @@ const val E_WRONG_PASSWORD = 1003
 const val E_UNSUPPORTED = 1004
 const val E_TOO_MANY = 1005
 const val E_UNSAFE = 1006
+const val E_VOLUME = 1007
+const val E_MEMORY = 1008
 
 private const val ENOENT = 2
 private const val EIO = 5
@@ -36,26 +40,66 @@ fun archiveError(code: Int): Int? = when (code) {
     E_UNSUPPORTED -> R.string.zip_unsupported
     E_TOO_MANY -> R.string.zip_too_many
     E_UNSAFE -> R.string.zip_unsafe
+    E_VOLUME -> R.string.zip_part_missing
+    E_MEMORY -> R.string.zip_memory
     else -> null
 }
 
-fun isZipName(path: ByteArray): Boolean {
-    val end = ".zip"
-    return path.size > end.length &&
+private val ENDINGS = arrayOf(".zip", ".rar", ".7z")
+
+/** A file that opens as a folder, going by its name. */
+fun isArchiveName(path: ByteArray): Boolean = ENDINGS.any { end ->
+    path.size > end.length &&
         end.indices.all { path[path.size - end.length + it].toInt().toChar().lowercaseChar() == end[it] }
+}
+
+/** For "name.part3.rar", the path of "name.part1.rar" in as many digits; otherwise null. */
+fun firstPart(path: ByteArray): ByteArray? {
+    val text = String(path, Charsets.ISO_8859_1)
+    val part = Regex("""\.part(\d+)\.rar$""", RegexOption.IGNORE_CASE).find(text)?.groups?.get(1)
+        ?: return null
+    if (part.value.trimStart('0') == "1") return null
+    return text.replaceRange(part.range, "1".padStart(part.value.length, '0'))
+        .toByteArray(Charsets.ISO_8859_1)
+}
+
+/**
+ * The passwords of archives whose list is itself encrypted, so that their folders can be walked.
+ * Held in memory only, for as long as the app's process lives.
+ */
+object Unlocked {
+    private val passwords = ConcurrentHashMap<String, ByteArray>()
+
+    private fun key(zip: ByteArray) = String(zip, Charsets.ISO_8859_1)
+
+    operator fun get(zip: ByteArray): ByteArray? = passwords[key(zip)]
+
+    operator fun set(zip: ByteArray, password: ByteArray) {
+        passwords[key(zip)] = password
+    }
+
+    fun forget(zip: ByteArray) {
+        passwords.remove(key(zip))
+    }
 }
 
 /** One entry of a folder in an archive. */
 class Child(val name: ByteArray, val folder: Boolean, val locked: Boolean, val size: Long, val mtime: Long)
 
-/** The folder [inner] ("" for the top) of the archive at [zip], or what went wrong. */
-class Contents(val error: Int, val children: List<Child>)
+/**
+ * The folder [inner] ("" for the top) of the archive at [zip], or what went wrong; [missing] is
+ * the name of the part that a split archive lacks.
+ */
+class Contents(val error: Int, val children: List<Child>, val missing: String = "")
 
 fun readArchive(zip: ByteArray, inner: ByteArray): Contents {
-    val data = NativeArchive.list(zip, inner) ?: return Contents(EIO, emptyList())
+    val data = NativeArchive.list(zip, inner, Unlocked[zip] ?: ByteArray(0))
+        ?: return Contents(EIO, emptyList())
     val from = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN)
     val status = from.int
-    if (status < 0) return Contents(-status, emptyList())
+    if (status < 0) {
+        return Contents(-status, emptyList(), String(data, 4, data.size - 4, Charsets.UTF_8))
+    }
     fun bytes() = ByteArray(from.int).also { from.get(it) }
     return Contents(0, List(from.int) {
         val name = bytes()
@@ -81,7 +125,8 @@ class Archived(
         var values = stats
         if (!order.isName) {
             values = stats.copyOf()
-            sorted = PackedList(NativeCore.sortListing(names.bytes, order.by, order.descending, values))
+            sorted = PackedList(NativeCore.sortListing(names.bytes, order.by, order.descending,
+                if (order.foldersFirst) ARRANGE_FOLDERS_FIRST else 0, values))
         }
         return Listing(dir, sorted, raw = names).also {
             it.archive = this
@@ -99,20 +144,28 @@ class Archived(
     fun anyLocked() = locked.any { it }
 }
 
+/** The last archive whose list could not be read, and why, for whoever says so. */
+class ListFailure(val zip: ByteArray, val missing: String)
+
+@Volatile
+var listFailure: ListFailure? = null
+    private set
+
 /**
  * The listing of [dir] if it is an archive or lies inside one, or null if it is an ordinary
- * folder. A path with no ".zip" in it costs nothing. Blocking.
+ * folder. A path with no archive's ending in it costs nothing. Blocking.
  */
 fun archiveListing(root: ByteArray, dir: ByteArray, showHidden: Boolean, order: () -> Order): Listing? {
     for (end in root.size + 1..dir.size) {
         if (end < dir.size && dir[end] != SLASH) continue
         val zip = dir.copyOf(end)
-        if (!isZipName(zip)) continue
+        if (!isArchiveName(zip)) continue
         val inner = if (end < dir.size) dir.copyOfRange(end + 1, dir.size) else ByteArray(0)
         val found = readArchive(zip, inner)
         // A folder that only has the name of one.
         if (found.error == EISDIR || found.error == ENOENT || found.error == ENOTDIR) continue
         if (found.error != 0) {
+            listFailure = ListFailure(zip, found.missing)
             val failed = ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(-found.error)
             return Listing(dir, PackedList(failed.array()))
         }
@@ -132,7 +185,7 @@ fun archiveListing(root: ByteArray, dir: ByteArray, showHidden: Boolean, order: 
     return null
 }
 
-/** The file inside a ZIP that a copy in the cache was made of. */
+/** The file inside an archive that a copy in the cache was made of. */
 class CopyOrigin(val zip: ByteArray, val inner: ByteArray, val locked: Boolean) {
     /** Its path as the app shows it: the archive's, then the one inside. */
     val place get() = zip + SLASH + inner

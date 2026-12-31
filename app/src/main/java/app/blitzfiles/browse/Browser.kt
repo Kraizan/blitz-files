@@ -19,6 +19,7 @@ import app.blitzfiles.core.Work
 import app.blitzfiles.core.indexFile
 import app.blitzfiles.core.keyOf
 import app.blitzfiles.core.packList
+import app.blitzfiles.core.parentPath
 import app.blitzfiles.design.Space
 import app.blitzfiles.design.dp
 import app.blitzfiles.design.FrameWatch
@@ -31,9 +32,19 @@ import app.blitzfiles.ops.Actions
 import app.blitzfiles.ops.Session
 import app.blitzfiles.preview.ROWS_BEHIND
 import app.blitzfiles.search.Search
+import app.blitzfiles.search.Snapshot
 
 /** A file this near the top of a list is in sight when it opens. */
 private const val IN_SIGHT = 5
+
+/** Before trying again to rearrange a list that is being touched or is still moving. */
+private const val SETTLE_MS = 100L
+
+/** Where "Show in folder" went and came from, which Back returns to. */
+internal class Trip(val folder: ByteArray, val from: ByteArray, val search: Snapshot?) {
+    /** Only the folder that was gone to leads back: going anywhere else gives that up. */
+    fun isAt(place: ByteArray) = folder.contentEquals(place)
+}
 
 /** The place above the storage root. */
 internal val HOME = ByteArray(0)
@@ -66,13 +77,26 @@ class Browser(
         private set
 
     /** Where to return if a tapped folder turns out to be gone. Null after anything but a tap. */
-    private var fallback: Listing? = null
+    internal var fallback: Listing? = null
+        private set
 
     /** Cancels the category query of the latest lister.navigation. */
     private var querying: CancellationSignal? = null
 
     /** Scroll positions by folder, keyed byte for byte. */
     private val scrolls = HashMap<String, Scroll>()
+
+    private var trip: Trip? = null
+    /** Whether somewhere is waiting to be returned to. */
+    val returning get() = trip != null
+    /** Whether Back now returns there: from the folder that was gone to, not from further on. */
+    val canReturn get() = trip?.isAt(target) == true && !search.searching
+
+    /** What storage holds that differs from what is on screen is found and taken by this. */
+    private val outside by lazy { OutsideChanges(activity, views, root, pane, lister, this) }
+    private val totals by lazy {
+        SizeTotals(views, pane, { folder }, { folder = it }, { search.wantsResults }, ::whenStill)
+    }
 
     /** Counts the frames of the latest tap on a folder. */
     private var watch: FrameWatch? = null
@@ -89,14 +113,68 @@ class Browser(
         lister.navigation++
         querying?.cancel()
         lister.dropPrefetch()
+        totals.stop()
+        outside.show(Watched.Off)
     }
+
+    fun visible(on: Boolean) = outside.visible(on)
+
+    /** See [OutsideChanges.refresh]. */
+    fun refresh() = outside.refresh()
+
+    /** See [OutsideChanges.check]. */
+    fun check(shown: Listing, id: Int) = outside.check(shown, id)
+
+    private fun watched(listing: Listing): Watched {
+        val dir = listing.dir
+        return when {
+            dir != null -> if (listing.archive == null) Watched.Folder(dir) else Watched.Off
+            listing.category?.cleanup == false -> Watched.Media
+            else -> Watched.Off
+        }
+    }
+
+    /** Runs [change] once nothing is touching the list or typing over it, if still [wanted]. */
+    internal fun whenStill(wanted: () -> Boolean, change: () -> Unit) {
+        if (activity.isDestroyed || !wanted()) return
+        if (views.touching || actions.naming.naming ||
+            pane.made && views.list.scrollState != RecyclerView.SCROLL_STATE_IDLE) {
+            Work.main.postDelayed({ whenStill(wanted, change) }, SETTLE_MS)
+        } else {
+            change()
+        }
+    }
+
+    /** The sizes of the folder on screen are no longer known to be right. */
+    internal fun addUpAgain() = totals.start()
 
     /** Shows home, unless search results are showing. */
     fun showHome() {
         folder = null
+        outside.show(Watched.Media)
         if (search.wantsResults) return
         pane.fast?.hide()
         home.appear()
+    }
+
+    /** Opens the folder that holds [path], at it, marks it, and lets Back return to here. */
+    fun showInFolder(path: ByteArray) {
+        actions.bin.leave()
+        actions.selection.clearSelection()
+        val dir = parentPath(path)
+        val left = search.snapshot()
+        val from = target
+        lister.dropPrefetch()
+        if (search.searching) search.close(restoreFolder = false)
+        trip = Trip(dir, from, left)
+        navigate(dir, Perf.now(), restore = false, mark = path)
+    }
+
+    fun returnFromShow() {
+        val back = trip ?: return
+        trip = null
+        back.search?.let(search::restore)
+        navigate(back.from, tapped = null, restore = true)
     }
 
     fun openFolder(dir: ByteArray) {
@@ -143,11 +221,16 @@ class Browser(
         dir: ByteArray, tapped: Long?, restore: Boolean, ready: Prefetch? = null,
         /** A file to have selected when the list first shows. */
         select: ByteArray? = null,
+        /** A file to scroll to and mark, in a folder read from storage, which has it. */
+        mark: ByteArray? = null,
     ) {
+        // Going anywhere else gives up returning.
+        if (trip?.isAt(dir) == false) trip = null
         views.hideSheet()
         actions.naming.cancelNaming()
         actions.selection.clearSelection()
         saveScroll()
+        totals.stop()
         if (dir.isNotEmpty()) HomeStore.cancel()
         target = dir
         watch?.stop()
@@ -165,14 +248,15 @@ class Browser(
             return
         }
         val from = if (restore) scrolls[key(dir)]?.first ?: 0 else 0
-        lister.list(dir, ++lister.navigation, from, signal, ready) {
-            arrive(it, dir, opening, restore, select)
+        lister.list(dir, ++lister.navigation, from, signal, ready, disk = mark != null) {
+            arrive(it, dir, opening, restore, select, mark)
         }
     }
 
     /** Shows what a lister.navigation to [dir] found. [opening] is set if a tap started it. */
     private fun arrive(
         found: Found, dir: ByteArray, opening: Opening?, restore: Boolean, select: ByteArray?,
+        mark: ByteArray?,
     ) {
         val listing = found.listing
         // A missing folder returns a tap on a row or in the path list to where it was.
@@ -202,6 +286,7 @@ class Browser(
             // With a row over it, if it is too far down to be in sight from the top.
             if (at >= IN_SIGHT) views.layout.scrollToPositionWithOffset(at, activity.dp(Space.ROW))
         }
+        if (mark != null) showMarked(listing, mark)
         // Into a folder, or back out of one; search results stay as they are.
         if (!search.wantsResults && select == null) views.slideContent(back = restore)
         // The main thread's own part of the first frame, before any layout.
@@ -234,6 +319,16 @@ class Browser(
         }
     }
 
+    /** Scrolls [listing], just shown, to [path], a third of the way down, and marks it. */
+    private fun showMarked(listing: Listing, path: ByteArray) {
+        val at = listing.indexOf(path)
+        if (at < 0) return views.say(R.string.file_gone)
+        if (at >= IN_SIGHT) {
+            views.layout.scrollToPositionWithOffset(at, maxOf(0, views.bodyHeight / 3))
+        }
+        pane.flash(path)
+    }
+
     /** Written after the rows are on screen, and redraws only its own line. */
     private fun showOpenTime(dir: ByteArray, tapped: Long, committedAt: Long) {
         val current = folder
@@ -247,11 +342,12 @@ class Browser(
      * A tap returns to [back], or stays at home. Otherwise, such as when going back, go up
      * instead: whatever was below a missing folder went with it.
      */
-    private fun cannotOpen(dir: ByteArray, back: Listing?, error: Int = 0) {
+    internal fun cannotOpen(dir: ByteArray, back: Listing?, error: Int = 0) {
         val message = if (Category.at(dir) != null) R.string.cannot_load_category
+            else if (blockedByAndroid(dir, Volumes.of(dir)?.root ?: root)) R.string.blocked_folder
             else R.string.cannot_open_folder
-        val zip = archiveError(error)?.let { activity.getString(it) }
-        views.notes.say(zip?.replaceFirstChar { it.uppercase() } ?: activity.getString(message))
+        if (archiveError(error) != null) actions.archive.cannotList(dir, error)
+        else views.notes.say(activity.getString(message))
         val previous = back?.place
         if (previous != null) {
             folder = back
@@ -294,7 +390,9 @@ class Browser(
     /** Makes [listing] the current folder, and draws it unless search results are showing. */
     private fun showFolder(listing: Listing) {
         folder = listing
+        outside.show(watched(listing))
         topBar.update()
+        totals.start()
         if (search.wantsResults) return
         pane.display(listing)
         // Home was still up when the header was updated: they are here for the list's first frame.
@@ -306,39 +404,8 @@ class Browser(
         if (actions.selection.picking) actions.render()
     }
 
-    /**
-     * Compares what [shown] was made from with storage, and its stats too if they were kept from
-     * an earlier visit. Runs on the checking thread.
-     */
-    fun check(shown: Listing, id: Int) {
-        val dir = shown.dir ?: return
-        if (id != lister.navigation || shown.archive != null) return
-        val start = Perf.now()
-        val found = Bin.listDir(root, dir, shown.flags)
-        val changed = !found.bytes.contentEquals(shown.raw.bytes)
-        Perf.log("folderVerify ms=${Perf.ms(start)} changed=$changed")
-        if (!changed && !shown.keptStats) return
-        val actual = Sorting.arrange(dir, found, shown.order, useKept = false) {
-            id != lister.navigation
-        }
-        actual?.flags = shown.flags
-        val differs = actual != null && (changed || !actual.sameAs(shown))
-        if (!changed && !differs) return
-        Work.main.post {
-            if (activity.isDestroyed) return@post
-            if (differs && id == lister.navigation) {
-                if (actual!!.list.error != 0) cannotOpen(dir, fallback) else updateListing(actual)
-            }
-            // The index is out of date even if the user has since moved on.
-            views.root.onNextFrameCommitted {
-                pane.loading.loadDetails()
-                if (changed) SearchIndex.outdated(activity.indexFile(), root)
-            }
-        }
-    }
-
     /** Replaces the current folder's listing, leaving the rows on screen where they are. */
-    private fun updateListing(next: Listing, forget: Set<String> = emptySet()) {
+    internal fun updateListing(next: Listing, forget: Set<String> = emptySet()) {
         val old = folder ?: return
         if (!next.hasAllStats) {
             next.carryStats(old)
@@ -348,6 +415,7 @@ class Browser(
         next.openMs = old.openMs
         folder = next
         topBar.updateLine()
+        totals.start()
         if (search.wantsResults) return
         val layout = views.layout
         // Before layout, the rows on screen are an earlier list's; keep the pending position.
@@ -396,9 +464,11 @@ class Browser(
     /** Puts the folder on screen in the order now chosen for it, from the top. */
     fun rearrange(chosen: Long) {
         val shown = folder ?: return
-        val dir = shown.dir ?: return
+        val place = shown.place ?: return
         // A lister.navigation under way reads the new choice itself.
-        if (!dir.contentEquals(target)) return
+        if (!place.contentEquals(target)) return
+        totals.stop()
+        val dir = shown.dir ?: return relist(shown, place)
         val id = ++lister.navigation
         val width = pane.width()
         Work.sort.execute {
@@ -406,7 +476,9 @@ class Browser(
             val start = Perf.now()
             val order = Prefs.order(activity, dir)
             val next = shown.archive?.listing(dir, order)
-                ?: Sorting.arrange(dir, shown.raw, order, useKept = true) { id != lister.navigation }
+                ?: Sorting.arrange(dir, shown.raw, order, shown.flags, useKept = true) {
+                    id != lister.navigation
+                }
                 ?: return@execute
             val nativeMs = Perf.ms(start)
             next.flags = shown.flags
@@ -424,6 +496,21 @@ class Browser(
                 }
                 // Also takes up again any check that the new navigation number dropped.
                 Work.check.execute { check(next, id) }
+            }
+        }
+    }
+
+    /** A category in a newly chosen order is asked for again, which gives what the order needs. */
+    private fun relist(shown: Listing, place: ByteArray) {
+        val signal = CancellationSignal().also { querying = it }
+        lister.list(place, ++lister.navigation, 0, signal, disk = true) { found ->
+            if (found.listing.list.error != 0) return@list cannotOpen(place, null)
+            found.listing.openMs = shown.openMs
+            scrolls.remove(key(place))
+            showFolder(found.listing)
+            views.list.onNextFrameCommitted {
+                pane.loading.loadDetails()
+                pane.adapter.loadThumbnails()
             }
         }
     }
@@ -549,6 +636,8 @@ class Browser(
      */
     fun refreshAfter(removed: Set<String>, written: Set<String>) {
         lister.dropPrefetch()
+        FolderSizes.drop(removed)
+        FolderSizes.drop(written)
         HomeStore.invalidate()
         home.forget(removed)
         home.refresh()

@@ -158,6 +158,7 @@ class BinActions(
         preparing = true
         Work.stat.execute {
             val found = clashes.restoreClashes(places, names, null)
+            val there = if (found.any(clashes::isFolder)) There.FOLDER else There.FILES
             val existing = found.singleOrNull()?.let(clashes::describeExisting)
             // Named only if all of them are in the one folder.
             val folder = found.map { String(parentPath(it), Charsets.UTF_8) }.distinct()
@@ -165,7 +166,7 @@ class BinActions(
             Work.main.post {
                 preparing = false
                 if (activity.isDestroyed || !inBin) return@post
-                clashes.ask(found.size, subjects.aboutBin(items), existing, folder) {
+                clashes.ask(found.size, subjects.aboutBin(items), existing, folder, there) {
                     if (actions.results.run(Plan(OpKind.RESTORE, ids, names, folders, conflict = it))) {
                         Session.binSelected.clear()
                     }

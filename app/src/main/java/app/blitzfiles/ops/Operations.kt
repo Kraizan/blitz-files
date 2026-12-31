@@ -4,17 +4,21 @@ import app.blitzfiles.core.Volumes
 import android.annotation.SuppressLint
 import android.content.Context
 import app.blitzfiles.OpService
+import app.blitzfiles.announce
 import app.blitzfiles.R
 import app.blitzfiles.core.Perf
+import app.blitzfiles.core.Priority
+import app.blitzfiles.core.Turns
 import app.blitzfiles.core.Work
 import app.blitzfiles.core.keyOf
 import app.blitzfiles.core.parentPath
 import app.blitzfiles.core.storageRootPath
+import app.blitzfiles.external.Modes
 import app.blitzfiles.favourites.Favourites
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
-enum class OpKind { COPY, MOVE, TRASH, RESTORE, DELETE, RENAME, NEW_FOLDER, EXTRACT, COMPRESS }
+enum class OpKind { COPY, MOVE, TRASH, RESTORE, DELETE, RENAME, NEW_FOLDER, EXTRACT, COMPRESS, PUT_BACK }
 
 /**
  * One confirmed operation. Everything it acts on is copied here when the user confirms, and it can
@@ -39,6 +43,9 @@ class Plan(
     val innerFolders: List<Boolean> = emptyList(),
     /** For extracting: the password, which is never written down. */
     val secret: ByteArray? = null,
+    /** For putting a move or rename back: where each source was, and what it was. */
+    val was: List<ByteArray> = emptyList(),
+    val stamps: List<ByteArray> = emptyList(),
 ) {
     val sources = sources.toList()
     val names = names.toList()
@@ -51,6 +58,11 @@ class Plan(
 
 /** Makes something new and leaves its sources: undone by moving what it made to the bin. */
 val OpKind.makes get() = this == OpKind.EXTRACT || this == OpKind.COMPRESS
+
+/** Takes its sources from where they were. */
+val OpKind.takes
+    get() = this == OpKind.MOVE || this == OpKind.TRASH || this == OpKind.RENAME ||
+        this == OpKind.PUT_BACK
 
 /** Why an operation was cancelled by something other than the user. */
 enum class Stop {
@@ -80,16 +92,34 @@ class Finished(
     val plan: Plan, val outcomes: List<Outcome>, val stop: Stop? = null,
     /** The name of a card or drive that was taken out while this ran. */
     val lost: String? = null,
+    /** Of a move or rename that can be put back: what each source was, before it. */
+    val stamps: List<ByteArray> = emptyList(),
 ) {
-    /** Which outcomes Undo takes back: what this action put in the bin, or what it made. */
-    val undoable: List<Int> =
-        if (plan.kind != OpKind.TRASH && !plan.kind.makes) emptyList()
-        else outcomes.indices.filter {
-            val outcome = outcomes[it]
-            outcome is Outcome.Done ||
+    /**
+     * Which outcomes Undo takes back: what this action put in the bin, what it made, or what it
+     * renamed or moved, where [stamps] were taken to know it again.
+     */
+    val undoable: List<Int> = outcomes.indices.filter {
+        val outcome = outcomes[it]
+        when {
+            plan.kind == OpKind.MOVE || plan.kind == OpKind.RENAME ->
+                outcome is Outcome.Done && stamps.getOrNull(it)?.isNotEmpty() == true
+            plan.kind != OpKind.TRASH && !plan.kind.makes -> false
+            else -> outcome is Outcome.Done ||
                 plan.kind.makes && outcome is Outcome.Partial ||
                 outcome is Outcome.Unconfirmed && outcome.path.isNotEmpty()
         }
+    }
+}
+
+/**
+ * Whether a move or rename can be taken back exactly. Not a move that went to another volume,
+ * nor one that was allowed to replace or merge anything.
+ */
+fun canPutBack(kind: OpKind, conflict: Conflict, acrossVolumes: Boolean) = when (kind) {
+    OpKind.RENAME -> true
+    OpKind.MOVE -> !acrossVolumes && (conflict == Conflict.SKIP || conflict == Conflict.KEEP_BOTH)
+    else -> false
 }
 
 /** What was known of an operation that the process died during. */
@@ -98,6 +128,10 @@ class Interrupted(val kind: OpKind, val done: Long, val total: Long)
 private const val MARKER = "operation"
 private const val MARKER_DONE = "done"
 private const val MARKER_TOTAL = "total"
+private const val KEPT = "result"
+private const val KEPT_LINES = "result_lines"
+/** A sheet lists no more lines than this. */
+private const val KEPT_MOST = 201
 private const val PROGRESS_NS = 100_000_000L
 private const val MARKER_NS = 1_000_000_000L
 /** Anything still running after this goes to the foreground service. */
@@ -150,9 +184,7 @@ object Operations {
             changedTrees.add(keyOf(path))
         }
         // Only these take their sources away. The others' sources are unchanged, or are ids.
-        if (plan.kind == OpKind.MOVE || plan.kind == OpKind.TRASH || plan.kind == OpKind.RENAME) {
-            plan.sources.forEach(::item)
-        }
+        if (plan.kind.takes) plan.sources.forEach(::item)
         plan.dest?.let { changedFolders.add(keyOf(it)) }
         for (outcome in outcomes) {
             when (outcome) {
@@ -209,8 +241,16 @@ object Operations {
             Volumes.await()
             // The volumes this works on, to say so if one is taken out meanwhile.
             val used = (plan.sources + listOfNotNull(plan.dest)).mapNotNull(Volumes::of).distinct()
+            val elsewhere = plan.kind == OpKind.MOVE && plan.sources.any {
+                Volumes.of(it)?.path != Volumes.of(plan.dest!!)?.path
+            }
+            var stamps = emptyList<ByteArray>()
             val outcomes = try {
-                run(plan, progress, next.cancel)
+                // Before anything moves: this is what Undo knows each item by.
+                if (canPutBack(plan.kind, plan.conflict, elsewhere)) {
+                    stamps = files.stamps(plan.sources)
+                }
+                Turns.take(Priority.COPY) { run(plan, progress, next.cancel) }!!
             } catch (t: Throwable) {
                 emptyList()
             }
@@ -224,10 +264,12 @@ object Operations {
                 running = null
                 // Here, after any late save of the progress.
                 marker(app).edit().clear().commit()
-                val done = Finished(plan, all, next.stop, lost)
+                val done = Finished(plan, all, next.stop, lost, stamps)
                 finished = done
                 onFinished?.invoke(done)
                 onServiceUpdate?.invoke()
+                // After the service has gone, so that this takes the place of what it said.
+                announce(app, done, next.inService)
             }
         }
         return true
@@ -251,6 +293,8 @@ object Operations {
             }
             OpKind.COMPRESS ->
                 files.compress(plan.sources, plan.dest!!, plan.name!!, progress, cancel)
+            OpKind.PUT_BACK ->
+                files.putBack(plan.sources, plan.stamps, plan.was, progress, cancel)
         }
 
     /** Items with a record go back where they were; those marked go to the chosen folder. */
@@ -276,7 +320,26 @@ object Operations {
     }
 
     private fun marker(context: Context) =
-        context.getSharedPreferences("operation", Context.MODE_PRIVATE)
+        context.getSharedPreferences(
+            // Each process keeps its own record.
+            if (Modes.active) "operation-external" else "operation", Context.MODE_PRIVATE)
+
+    /** A result that was announced while Blitz was away, for [takeKept]. */
+    fun keep(context: Context, report: Report) {
+        marker(context).edit().putString(KEPT, report.headline)
+            .putString(KEPT_LINES, report.problems.take(KEPT_MOST).joinToString("\n"))
+            .apply()
+    }
+
+    /** The result kept by [keep] that nothing has shown yet, if any. Forgets it. */
+    fun takeKept(context: Context): Report? {
+        val marker = marker(context)
+        val headline = marker.getString(KEPT, null) ?: return null
+        val lines = marker.getString(KEPT_LINES, "").orEmpty()
+        marker.edit().remove(KEPT).remove(KEPT_LINES).apply()
+        val problems = if (lines.isEmpty()) emptyList() else lines.split("\n")
+        return Report(headline, problems, problems.isEmpty())
+    }
 
     /** The operation that the process died during, if it did. Forgets it. */
     fun takeInterrupted(context: Context): Interrupted? {

@@ -35,7 +35,7 @@ fun Context.spPx(value: Float) =
 @SuppressLint("ViewConstructor")
 class PartView(
     context: Context,
-    private val label: String,
+    private var label: String,
     private val fill: Fill,
     private val choice: Boolean?,
     sp: Float,
@@ -63,6 +63,15 @@ class PartView(
 
     /** What the label needs on one line: it is never broken. */
     val needed get() = ceil(wide * size / bold.textSize).toInt() + context.dp(Space.TIGHT)
+
+    /** Says something else, in the same place. */
+    fun relabel(next: String) {
+        if (next == label) return
+        label = next
+        contentDescription = next
+        requestLayout()
+        invalidate()
+    }
 
     init {
         contentDescription = label

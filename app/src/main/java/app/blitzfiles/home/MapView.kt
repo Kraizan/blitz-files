@@ -19,6 +19,7 @@ import app.blitzfiles.core.ICON_FILE
 import app.blitzfiles.core.ICON_IMAGE
 import app.blitzfiles.core.ICON_VIDEO
 import app.blitzfiles.core.Perf
+import app.blitzfiles.core.Prefs
 import app.blitzfiles.core.Work
 import app.blitzfiles.design.Motion
 import app.blitzfiles.design.TextInk
@@ -54,6 +55,8 @@ class MapText(context: Context, val data: HomeData?) {
     }
     /** Measured here, so that the first frame only lays the map out. */
     val widths = nameWidths(names, sizes, ink)
+    /** How the map was last laid out. */
+    var last = MapMemory.parse(Prefs.mapLayout(context))
     val counts = Array(StorageMap.TYPES) { i ->
         if (data?.counted != true || COUNT_AT[i] < 0) null else {
             val count = data.counts[COUNT_AT[i]]
@@ -78,10 +81,10 @@ class MapModel private constructor(
         const val HEIGHT = 144
 
         /** The words' height at text size 1, dp. */
-        private const val WORDS = 30f
+        private const val LOW = 34f
 
         /** What large text adds to a row of the map, dp. */
-        fun growth(ink: TextInk) = maxOf(0f, smallWords(ink) - WORDS)
+        fun growth(ink: TextInk) = lowRow(ink) - LOW
 
         /** The bytes of each area: apps and system are what all the files leave of the used space. */
         fun bytes(data: HomeData?): LongArray {
@@ -101,9 +104,13 @@ class MapModel private constructor(
         fun make(context: Context, text: MapText, width: Int, height: Int): MapModel {
             val start = Perf.now()
             val density = context.resources.displayMetrics.density
-            val map = StorageMap.solve(
-                text.bytes, width / density, height / density, grow = text.growth,
-                names = text.widths)
+            val map = StorageMap.solve(text.bytes, width / density, height / density,
+                names = text.widths, last = text.last)
+            // Only a map of counted types says anything about the next one.
+            if (text.data?.counted == true && map.memory.toString() != text.last?.toString()) {
+                text.last = map.memory
+                Prefs.setMapLayout(context, map.memory.toString())
+            }
             if (layoutMs.isEmpty()) layoutMs = Perf.ms(start)
             return MapModel(text, width, height, map)
         }

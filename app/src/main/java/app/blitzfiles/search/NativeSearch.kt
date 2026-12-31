@@ -13,9 +13,12 @@ object NativeSearch {
      * exact search found. A packed list of full paths.
      */
     external fun similar(
-        query: ByteArray, limit: Int, ticket: Int, types: Int, sources: ByteArray, dates: Long,
-        exact: Int, screenful: Int, split: IntArray,
+        query: ByteArray, limit: Int, ticket: Int, types: Int, sources: ByteArray,
+        bounds: LongArray, exact: Int, screenful: Int, split: IntArray,
     ): ByteArray
+
+    /** Drops the sizes and times read while searching. */
+    external fun forgetFiles()
 
     /** Extra words for the files in [paths], a packed list: [words] is one in the same order. */
     external fun setExtras(paths: ByteArray, words: ByteArray)

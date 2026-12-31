@@ -15,7 +15,7 @@ fn errno() -> i32 {
     std::io::Error::last_os_error().raw_os_error().unwrap_or(libc::EIO)
 }
 
-fn open_dir(path: &[u8]) -> Result<OwnedFd, i32> {
+pub(crate) fn open_dir(path: &[u8]) -> Result<OwnedFd, i32> {
     let path = CString::new(path).map_err(|_| libc::EINVAL)?;
     let flags = libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC;
     loop {
@@ -33,7 +33,7 @@ fn open_dir(path: &[u8]) -> Result<OwnedFd, i32> {
     }
 }
 
-fn stat_at(dir: &OwnedFd, name: &[u8]) -> Option<libc::stat> {
+pub(crate) fn stat_at(dir: &OwnedFd, name: &[u8]) -> Option<libc::stat> {
     let name = CString::new(name).ok()?;
     // SAFETY: stat is plain data, so all zeroes is a valid value.
     let mut st: libc::stat = unsafe { std::mem::zeroed() };
@@ -91,7 +91,7 @@ pub(crate) fn scan_dir(
                 libc::DT_REG => EntryType::File,
                 libc::DT_DIR => EntryType::Directory,
                 libc::DT_LNK => EntryType::Symlink,
-                libc::DT_UNKNOWN => match stat_at(&dir, name).map(|s| s.st_mode & libc::S_IFMT) {
+                libc::DT_UNKNOWN => match stat_at(&dir, name).map(|s| s.st_mode as libc::mode_t & libc::S_IFMT) {
                     Some(libc::S_IFREG) => EntryType::File,
                     Some(libc::S_IFDIR) => EntryType::Directory,
                     Some(libc::S_IFLNK) => EntryType::Symlink,
@@ -214,8 +214,8 @@ pub fn stat_entries(dir: &[u8], listing: &[u8], from: usize, count: usize, out: 
     let fill = |first: usize, pairs: &mut [i64]| {
         for (i, pair) in (first..).zip(pairs.chunks_exact_mut(2)) {
             let st = reader.name(i).and_then(|name| stat_at(&dir, name));
-            pair[0] = st.map_or(-1, |s| s.st_size);
-            pair[1] = st.map_or(-1, |s| s.st_mtime);
+            pair[0] = st.map_or(-1, |s| s.st_size as i64);
+            pair[1] = st.map_or(-1, |s| s.st_mtime as i64);
         }
     };
     let out = &mut out[..written * 2];

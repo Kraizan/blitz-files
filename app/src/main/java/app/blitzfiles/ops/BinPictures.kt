@@ -13,6 +13,7 @@ import app.blitzfiles.browse.hasPreview
 import app.blitzfiles.core.ICON_PDF
 import app.blitzfiles.core.ICON_VIDEO
 import app.blitzfiles.core.iconFor
+import app.blitzfiles.core.textOf
 import app.blitzfiles.design.Space
 import app.blitzfiles.design.dp
 import app.blitzfiles.preview.PlayMark
@@ -93,8 +94,7 @@ class BinPictures(
     /** Where [item]'s picture is made from, or null if it has none. */
     private fun source(item: TrashItem): String? {
         if (item.kind == TrashKind.FOLDER || !hasPreview(String(item.name(), Charsets.UTF_8))) return null
-        val path = String(item.storedAt, Charsets.UTF_8)
-        return path.takeIf { it.isNotEmpty() && it.toByteArray().contentEquals(item.storedAt) }
+        return textOf(item.storedAt)?.takeIf { it.isNotEmpty() }
     }
 
     /** The picture in memory, or null. */

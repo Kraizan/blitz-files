@@ -9,13 +9,20 @@ pub const BY_DATE: i32 = 1;
 pub const BY_SIZE: i32 = 2;
 pub const BY_TYPE: i32 = 3;
 
-/// Puts a packed listing, which is in name order, into another order. Folders stay first, and
-/// entries that compare equal keep name order, in both directions. Folders have no size or type,
-/// so those two leave them in name order.
+/// Folders before files; without it they mix, by the same rule.
+pub const FOLDERS_FIRST: i32 = 1;
+/// A folder's size in `stats` is what it holds, and sorting by size goes by it.
+pub const FOLDER_SIZES: i32 = 2;
+/// The entries aren't in name order, as a category's aren't.
+pub const UNSORTED: i32 = 4;
+
+/// Puts a packed listing, of names or of full paths, into another order. Entries that compare
+/// equal keep name order, in both directions. Without [`FOLDER_SIZES`], folders have no size, and
+/// sorting by it keeps them first; they never have a type. Both leave folders in name order.
 ///
 /// `stats` holds (size, mtime) pairs in the listing's order, and comes back in the new order. Date
 /// and size need one pair for each entry; the others also take an empty slice.
-pub fn sort_listing(listing: &[u8], by: i32, descending: bool, stats: &mut [i64]) -> Vec<u8> {
+pub fn sort_listing(listing: &[u8], by: i32, descending: bool, flags: i32, stats: &mut [i64]) -> Vec<u8> {
     let Some(reader) = Reader::new(listing) else {
         return packed::error(libc::EINVAL);
     };
@@ -24,13 +31,19 @@ pub fn sort_listing(listing: &[u8], by: i32, descending: bool, stats: &mut [i64]
     if stats.len() != count * 2 && (needs_stats || !stats.is_empty()) {
         return packed::error(libc::EINVAL);
     }
+    // Without their sizes, folders can't mix with files by size.
+    let first = flags & FOLDERS_FIRST != 0 || (by == BY_SIZE && flags & FOLDER_SIZES == 0);
     let folder = |i: usize| reader.kind(i) == Some(EntryType::Directory as u8);
+    let base = |i: usize| {
+        let name = reader.name(i).unwrap_or_default();
+        name.rsplit(|&b| b == b'/').next().unwrap_or(name)
+    };
     let mut extensions = Vec::new();
     if by == BY_TYPE {
         extensions.extend((0..count).map(|i| {
             let mut folded = Vec::new();
             if !folder(i) {
-                let name = reader.name(i).unwrap_or_default();
+                let name = base(i);
                 if let Some(dot) = name.iter().rposition(|&b| b == b'.') {
                     fold_into(&name[dot + 1..], &mut folded);
                 }
@@ -38,18 +51,35 @@ pub fn sort_listing(listing: &[u8], by: i32, descending: bool, stats: &mut [i64]
             folded
         }));
     }
+    // A listing in name order is folders, then files: mixed, or unsorted, they need their keys.
+    let unsorted = flags & UNSORTED != 0;
+    let mut keys = Vec::new();
+    if !first || unsorted {
+        let mut folded = Vec::new();
+        keys.extend((0..count).map(|i| {
+            let mut key = Vec::new();
+            key_into(0, base(i), &mut folded, &mut key);
+            key
+        }));
+    }
+    let name = |a: usize, b: usize| {
+        let by_key = if keys.is_empty() { Ordering::Equal } else { keys[a].cmp(&keys[b]) };
+        by_key.then(a.cmp(&b))
+    };
     let mut order: Vec<usize> = (0..count).collect();
     order.sort_unstable_by(|&a, &b| {
-        folder(b).cmp(&folder(a)).then_with(|| {
+        let grouped = if first { folder(b).cmp(&folder(a)) } else { Ordering::Equal };
+        grouped.then_with(|| {
             let found = match by {
                 BY_DATE => stats[a * 2 + 1].cmp(&stats[b * 2 + 1]),
-                BY_SIZE if !folder(a) => stats[a * 2].cmp(&stats[b * 2]),
+                // Without their sizes, folders stay in name order.
+                BY_SIZE if flags & FOLDER_SIZES != 0 || !folder(a) => stats[a * 2].cmp(&stats[b * 2]),
                 BY_TYPE => extensions[a].cmp(&extensions[b]),
-                BY_NAME => a.cmp(&b),
+                BY_NAME => name(a, b),
                 _ => Ordering::Equal,
             };
             let found = if descending { found.reverse() } else { found };
-            found.then(a.cmp(&b))
+            found.then_with(|| name(a, b))
         })
     });
     if !stats.is_empty() {

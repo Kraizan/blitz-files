@@ -71,6 +71,7 @@ class BackNavigation(
     /** Whether back now leaves a folder. */
     private fun goesUp() = browser.target.isNotEmpty() && !views.sheetShown && !opener.showing &&
         !actions.naming.naming && !actions.selection.selecting && !actions.bin.inBin && !views.pageShown && !search.searching &&
+        !browser.canReturn &&
         actions.openCleanup?.showing != true
 
     fun back() {
@@ -84,6 +85,7 @@ class BackNavigation(
                 if (browser.target.isNotEmpty()) browser.goBack()
                 else actions.picker.cancelPick()
             views.pageShown -> menus.closeSettings()
+            browser.canReturn -> browser.returnFromShow()
             search.searching -> search.close(restoreFolder = true)
             actions.openCleanup?.handlesBack == true -> actions.cleanup.back()
             browser.target.isNotEmpty() -> browser.goBack()

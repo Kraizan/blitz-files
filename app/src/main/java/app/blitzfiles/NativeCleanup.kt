@@ -16,5 +16,7 @@ object NativeCleanup {
         leastDuplicate: Long,
     ): ByteArray?
     external fun duplicates(scan: Long): ByteArray?
+    /** The photos of what was surveyed, newest first; handed over once. */
+    external fun photos(scan: Long): ByteArray?
     external fun binBytes(root: ByteArray): Long
 }

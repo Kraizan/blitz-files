@@ -45,7 +45,9 @@ class NativeFileOps(private val root: () -> ByteArray) : FileOps {
                 val code = from.int
                 val path = from.bytes()
                 val skipped = List(from.int) {
-                    SkippedEntry(from.bytes(), SkipReason.entries[from.get().toInt()])
+                    val entry = from.bytes()
+                    val reason = SkipReason.entries[from.get().toInt()]
+                    SkippedEntry(entry, reason, if (reason == SkipReason.FAILED) from.int else 0)
                 }
                 when (tag) {
                     TAG_DONE -> Outcome.Done(path)
@@ -110,6 +112,18 @@ class NativeFileOps(private val root: () -> ByteArray) : FileOps {
         progress: (Progress) -> Unit, cancel: AtomicBoolean,
     ) = job(sources.size, progress, cancel) {
         NativeOps.moveTo(it, packList(sources), destDir, onConflict.ordinal)
+    }
+
+    override fun stamps(paths: List<ByteArray>): List<ByteArray> {
+        val found = list({ NativeOps.stamps(packList(paths)) }) { it.bytes() }
+        return (found as? Listed.Ok)?.items ?: emptyList()
+    }
+
+    override fun putBack(
+        now: List<ByteArray>, stamps: List<ByteArray>, was: List<ByteArray>,
+        progress: (Progress) -> Unit, cancel: AtomicBoolean,
+    ) = job(now.size, progress, cancel) {
+        NativeOps.putBack(it, packList(now), packList(stamps), packList(was))
     }
 
     override fun trash(

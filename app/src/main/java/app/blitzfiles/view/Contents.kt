@@ -19,7 +19,7 @@ private fun between(view: View, top: Int, bottom: Int) {
 }
 
 /** A PDF alone in the frame. */
-class PdfContent(private val context: Context) : Content {
+class PdfContent(private val context: Context, private val page: Int = 0) : Content {
     override val view = PdfView(context)
 
     override fun show(path: ByteArray, events: ContentEvents) {
@@ -28,8 +28,10 @@ class PdfContent(private val context: Context) : Content {
             events.info(context.getString(R.string.pdf_page_of, page, pages))
         }
         view.onFailed = { events.failed(it) }
-        view.open(path, null)
+        view.open(path, null, page)
         val asked = ++opened
+        // The stored picture is of page 1.
+        if (page > 0) return
         Work.stat.execute {
             val first = PdfPreviews.stored(context.applicationContext, path) ?: return@execute
             Work.main.post { if (asked == opened) view.preview(first) }

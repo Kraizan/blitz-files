@@ -230,3 +230,139 @@ fn a_folder_with_something_that_cannot_be_copied_is_kept_whole() {
     assert!(t.phone.join("linked/a").exists());
     assert!(fs::symlink_metadata(t.phone.join("linked/l")).is_ok());
 }
+
+/// phone/a merging into card/a, with a clash, something new and something of the card's own.
+fn merging(t: &Two) -> PathBuf {
+    t.file("phone/a/same", b"new");
+    t.file("phone/a/sub/fresh", b"fresh");
+    t.file("phone/a/mine", b"mine");
+    t.file("card/a/same", b"old");
+    t.file("card/a/theirs", b"theirs");
+    t.phone.join("a")
+}
+
+fn merge(t: &Two, moving: bool, a: &Path, conflict: Conflict, cancel: &AtomicBool) -> Outcome {
+    t.card().merge(&t.phone(), moving, &[b(a)], b(&t.card), conflict, |_| {}, cancel).remove(0)
+}
+
+#[test]
+fn a_merge_to_another_volume_copies_or_moves() {
+    for moving in [false, true] {
+        let t = Two::new();
+        let a = merging(&t);
+        let out = merge(&t, moving, &a, Conflict::MergeReplace, &AtomicBool::new(false));
+        assert_eq!(out, Outcome::Done(b(&t.card.join("a")).to_vec()));
+        assert_eq!(read(&t.card.join("a/same")), b"new");
+        assert_eq!(read(&t.card.join("a/sub/fresh")), b"fresh");
+        assert_eq!(read(&t.card.join("a/theirs")), b"theirs");
+        let old = t.card().list_trash().unwrap();
+        assert_eq!(old.len(), 1);
+        assert_eq!(a.exists(), !moving);
+    }
+}
+
+#[test]
+fn a_skipped_file_stays_on_the_phone_with_its_folder() {
+    let t = Two::new();
+    let a = merging(&t);
+    let out = merge(&t, true, &a, Conflict::MergeSkip, &AtomicBool::new(false));
+    assert!(matches!(&out, Outcome::Partial { skipped, .. }
+        if skipped == &[(b(&a.join("same")).to_vec(), SkipReason::Exists)]));
+    assert_eq!(read(&a.join("same")), b"new");
+    assert!(!a.join("sub").exists() && !a.join("mine").exists());
+}
+
+#[test]
+fn a_merge_that_fails_at_any_step_removes_no_original() {
+    for fault in [Fault::FileFsync, Fault::DirFsync, Fault::FinalSync, Fault::NoSpace] {
+        let t = Two::new();
+        let a = merging(&t);
+        faults::arm(Some(fault));
+        let out = merge(&t, true, &a, Conflict::MergeReplace, &AtomicBool::new(false));
+        faults::arm(None);
+        assert!(!matches!(out, Outcome::Done(_)), "{out:?}");
+        for (rel, data) in [("same", "new"), ("sub/fresh", "fresh"), ("mine", "mine")] {
+            assert_eq!(read(&a.join(rel)), data.as_bytes());
+        }
+        // The card's own file is still there, or in its bin.
+        let kept = |p: &Path| fs::read(p).is_ok_and(|d| d == b"old");
+        let in_bin = t.card().list_trash().unwrap();
+        assert!(kept(&t.card.join("a/same"))
+            || in_bin.iter().any(|i| kept(Path::new(std::ffi::OsStr::from_bytes(&i.stored_at)))));
+        assert_eq!(read(&t.card.join("a/theirs")), b"theirs");
+    }
+}
+
+#[test]
+fn no_space_is_the_reason_given() {
+    let t = Two::new();
+    let a = merging(&t);
+    faults::arm(Some(Fault::NoSpace));
+    let out = merge(&t, false, &a, Conflict::MergeReplace, &AtomicBool::new(false));
+    faults::arm(None);
+    assert_eq!(out, Outcome::Failed(libc::ENOSPC));
+}
+
+#[test]
+fn cancel_during_a_file_of_a_merge_keeps_what_was_not_copied() {
+    let t = Two::new();
+    let a = merging(&t);
+    t.file("phone/a/sub/merge-cancel-here", &[7u8; 3 << 20]);
+    let cancel = Arc::new(AtomicBool::new(false));
+    let flag = cancel.clone();
+    faults::on_chunk(b"merge-cancel-here", move || flag.store(true, SeqCst));
+    let out = merge(&t, true, &a, Conflict::MergeReplace, &cancel);
+    // Files are copied side by side: the cancel may come before any other one is done.
+    assert!(
+        matches!(out, Outcome::Partial { .. } | Outcome::Skipped(SkipReason::Cancelled)),
+        "{out:?}"
+    );
+    assert_eq!(read(&a.join("sub/merge-cancel-here")).len(), 3 << 20);
+    assert!(!t.card.join("a/sub/merge-cancel-here").exists());
+    assert!(!t.on_card().iter().any(|p| p.contains("blitz-tmp")));
+}
+
+#[test]
+fn what_appears_in_a_source_folder_keeps_it() {
+    let t = Two::new();
+    let a = t.file("phone/appears-here/f", b"f").parent().unwrap().to_path_buf();
+    t.file("card/appears-here/g", b"g");
+    let late = a.join("late");
+    let write = late.clone();
+    faults::on_chunk(b"rmdir:appears-here", move || fs::write(&write, "late").unwrap());
+    let out = merge(&t, true, &a, Conflict::MergeReplace, &AtomicBool::new(false));
+    assert!(kept(&out), "{out:?}");
+    assert_eq!(read(&late), b"late");
+    assert_eq!(read(&t.card.join("appears-here/f")), b"f");
+}
+
+#[test]
+fn an_original_changed_during_a_merge_move_is_kept() {
+    let t = Two::new();
+    let a = t.file("phone/a/changes-in-merge", b"first").parent().unwrap().to_path_buf();
+    t.file("card/a/g", b"g");
+    let file = a.join("changes-in-merge");
+    let write = file.clone();
+    faults::on_chunk(b"release:changes-in-merge", move || fs::write(&write, "second!").unwrap());
+    let out = merge(&t, true, &a, Conflict::MergeReplace, &AtomicBool::new(false));
+    assert!(kept(&out), "{out:?}");
+    assert_eq!(read(&file), b"second!");
+}
+
+#[test]
+fn a_failed_bin_record_stops_the_replace_and_nothing_else_is_lost() {
+    for moving in [false, true] {
+        let t = Two::new();
+        t.file("phone/a/same", b"new");
+        t.file("card/a/same", b"old");
+        fs::create_dir_all(t.card.join(".bin/files")).unwrap();
+        fs::create_dir_all(t.card.join(".bin/records")).unwrap();
+        let a = t.phone.join("a");
+        faults::arm(Some(Fault::FileFsync));
+        let out = merge(&t, moving, &a, Conflict::MergeReplace, &AtomicBool::new(false));
+        faults::arm(None);
+        assert_eq!(out, Outcome::Failed(libc::EIO));
+        assert_eq!(read(&a.join("same")), b"new");
+        assert_eq!(read(&t.card.join("a/same")), b"old");
+    }
+}

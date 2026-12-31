@@ -129,10 +129,23 @@ private class PathAndCount(context: Context, val path: View, val line: SoftLine)
             field = value
             requestLayout()
         }
+    /** The count starts where a title with a button before it does. */
+    var indented = false
+        set(value) {
+            if (field == value) return
+            field = value
+            requestLayout()
+        }
     private var stacked = false
     private var shown = false
     /** From the last baseline down to what follows. */
     var clear = context.dp(Space.EDGE)
+        set(value) {
+            if (field == value) return
+            field = value
+            // Its parent asks for the same size as before, which would otherwise be kept.
+            forceLayout()
+        }
     /** Where the first baseline is. */
     var baselineAt = 0
         private set
@@ -148,7 +161,9 @@ private class PathAndCount(context: Context, val path: View, val line: SoftLine)
         val present = inner != null && inner.visibility != GONE
         shown = present && path.visibility == VISIBLE
         stacked = present && !beside && resources.configuration.fontScale >= STACKS
-        val start = context.dp(if (shown && !stacked) Space.SMALL else Space.EDGE)
+        val start = context.dp(if (shown && !stacked) Space.SMALL
+            else if (indented && !beside) Space.BUTTON_EDGE + Space.TOUCH + Space.SMALL
+            else Space.EDGE)
         if (line.paddingLeft != start) line.setPadding(start, 0, line.paddingRight, 0)
         val free = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
         line.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.AT_MOST), free)
@@ -206,6 +221,13 @@ class ScreenHeader(context: Context) : LinearLayout(context) {
     private var short = false
     private var bare = false
     private val capitals = Rect().also { line.paint.getTextBounds("H", 0, 1, it) }.height()
+
+    /** While a button stands before the title, the line under it starts where the title does. */
+    var indented: Boolean
+        get() = second.indented
+        set(value) {
+            second.indented = value
+        }
 
     /** How far into the first thing under the header its ink starts. */
     var inset = context.dp(ROW_INSET)

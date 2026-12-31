@@ -2,6 +2,9 @@ package app.blitzfiles
 
 /** JNI surface of the native core. The packed list format is described in DESIGN.md. */
 object NativeCore {
+    /** What a refresh returns when storage holds what is indexed, and nothing was written. */
+    const val UNCHANGED = Int.MIN_VALUE
+
     const val FLAG_SHOW_HIDDEN = 1
 
     init {
@@ -31,22 +34,43 @@ object NativeCore {
 
     /**
      * [indexSearch] among entries of the TYPE_ kinds in [types] (0 for all), inside the folders in
-     * [sources] (paths, each ended by a zero byte; empty for everywhere), and, unless [dates] is
-     * negative, among the files given to [indexDates] under that key. An empty query then lists
-     * the newest.
+     * [sources] (paths, each ended by a zero byte; empty for everywhere) and, with [bounds],
+     * whose time and size are within (since, until, least, most), read from storage. [order] is
+     * a ResultOrder's ordinal. An empty query lists what passes, newest first; [hidden] keeps
+     * hidden files in that.
      */
     external fun indexSearchFiltered(
-        query: ByteArray, limit: Int, ticket: Int, types: Int, sources: ByteArray, dates: Long,
+        query: ByteArray, limit: Int, ticket: Int, types: Int, sources: ByteArray,
+        bounds: LongArray, order: Int, hidden: Boolean,
     ): ByteArray
 
-    /** Keeps a packed list of full paths, newest first, for searches by time. Empty drops it. */
-    external fun indexDates(key: Long, paths: ByteArray)
+    /**
+     * [listing], of names or full paths, sorted [by] a SORT_ constant, with [flags] of the
+     * SORT_ flags. [stats] holds (size, mtime) pairs for date and size, or is empty, and is put
+     * in the new order.
+     */
+    external fun sortListing(
+        listing: ByteArray, by: Int, descending: Boolean, flags: Int, stats: LongArray,
+    ): ByteArray
 
     /**
-     * [listing], which is in name order, sorted [by] a SORT_ constant. [stats] holds (size, mtime)
-     * pairs for date and size, or is empty, and is put in the new order.
+     * The bytes each folder of [listing] holds, into [out], one for each entry: -1 for what isn't
+     * a folder or was cut short by [folderSizesCancel]. Blocking.
      */
-    external fun sortListing(listing: ByteArray, by: Int, descending: Boolean, stats: LongArray): ByteArray
+    external fun folderSizes(
+        dir: ByteArray, listing: ByteArray, hidden: Boolean, job: Int, out: LongArray,
+    ): Int
+
+    /** Stops every [folderSizes] whose job is less than or equal to [job]. */
+    external fun folderSizesCancel(job: Int)
+
+    /**
+     * How many [indexSearchFiltered] would give with no limit and no bounds. -1 if [ticket] was
+     * cancelled.
+     */
+    external fun indexCount(
+        query: ByteArray, ticket: Int, types: Int, sources: ByteArray, hidden: Boolean,
+    ): Int
 
     /** Cancels every search whose ticket is less than or equal to [ticket]. */
     external fun indexCancel(ticket: Int)

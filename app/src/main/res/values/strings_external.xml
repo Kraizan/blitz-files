@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="save_to_folder">Save to folder</string>
+    <string name="save_here">Save here</string>
+    <string name="save">Save</string>
+    <string name="done">Done</string>
+    <string name="saving">Saving</string>
+    <string name="saved">Saved</string>
+    <string name="not_saved">Couldn\'t save</string>
+    <string name="saving_item">Saving %1$s</string>
+    <plurals name="saving_items">
+        <item quantity="one">Saving %1$d file</item>
+        <item quantity="other">Saving %1$d files</item>
+    </plurals>
+    <string name="saved_one">\u201c%1$s\u201d saved to %2$s</string>
+    <plurals name="saved_many">
+        <item quantity="one">%1$d file saved to %2$s</item>
+        <item quantity="other">%1$d files saved to %2$s</item>
+    </plurals>
+    <string name="saved_part">%1$d of %2$d saved</string>
+    <string name="save_cancelled">Cancelled</string>
+    <string name="cannot_read_shared">The other app\'s file couldn\'t be read. Try sharing it again.</string>
+    <string name="cannot_write_here">Files can\'t be written there. Choose another folder.</string>
+    <string name="unnamed_file">File</string>
+    <string name="opening">Opening</string>
+    <string name="cannot_show_kind">Blitz can\'t show this kind of file</string>
+    <string name="too_big_to_show">Too big to open from another app. Save it to a folder first.</string>
+    <string name="zip_save_first">Save this ZIP file to a folder to look inside it.</string>
+    <string name="choose_file">Choose a file</string>
+    <string name="choose_files">Choose files</string>
+    <string name="choose_done">Choose</string>
+    <string name="choose_wrong_type">The other app can\'t use this kind of file</string>
+    <string name="choose_extract_first">Extract it first, then choose it</string>
+    <string name="too_many">No more than %1$d files at once</string>
+    <string name="install_title">Allow installing apps</string>
+    <string name="install_message">Android asks before Blitz may open an APK file. In the next screen, turn on \u201cAllow from this source\u201d, come back, and tap the file again. Install only apps you trust.</string>
+    <string name="install_settings">Open settings</string>
+    <string name="install_no_settings">Turn on \u201cInstall unknown apps\u201d for Blitz in Android\u2019s settings</string>
+</resources>

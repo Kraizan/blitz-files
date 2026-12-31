@@ -668,3 +668,58 @@ fn a_folder_replaced_under_its_name_is_noticed() {
         assert!(!dst.join("folder").exists());
     }
 }
+
+#[test]
+fn a_merge_on_one_volume_survives_every_failure() {
+    for fault in [Fault::FileFsync, Fault::DirFsync, Fault::FinalSync, Fault::NoSpace] {
+        for moving in [false, true] {
+            let t = Temp::new();
+            t.file("src/a/same", b"new");
+            t.file("src/a/fresh", b"fresh");
+            t.file("dst/a/same", b"old");
+            fs::create_dir_all(t.0.join(".bin/files")).unwrap();
+            fs::create_dir_all(t.0.join(".bin/records")).unwrap();
+            let ops = t.ops();
+            faults::arm(Some(fault));
+            let out = ops.merge(
+                &ops, moving, &[b(&t.0.join("src/a"))], b(&t.0.join("dst")),
+                Conflict::MergeReplace, |_| {}, &AtomicBool::new(false),
+            );
+            faults::arm(None);
+            // Every file is somewhere: at the source, at the destination or in the bin.
+            let mut found = Vec::new();
+            let mut todo = vec![t.0.clone()];
+            while let Some(dir) = todo.pop() {
+                for entry in fs::read_dir(dir).unwrap() {
+                    let path = entry.unwrap().path();
+                    if path.is_dir() {
+                        todo.push(path);
+                    } else {
+                        found.push(fs::read(&path).unwrap());
+                    }
+                }
+            }
+            for data in ["new", "fresh", "old"] {
+                assert!(found.iter().any(|d| d == data.as_bytes()), "{data} {moving} {out:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_merge_move_without_the_exclusive_rename_is_the_same() {
+    let t = Temp::new();
+    t.file("src/a/same", b"new");
+    t.file("src/a/sub/fresh", b"fresh");
+    t.file("dst/a/same", b"old");
+    let ops = t.ops();
+    faults::arm(Some(Fault::NoExclusiveRename));
+    let out = ops.merge(
+        &ops, true, &[b(&t.0.join("src/a"))], b(&t.0.join("dst")),
+        Conflict::MergeKeepBoth, |_| {}, &AtomicBool::new(false),
+    );
+    faults::arm(None);
+    assert!(matches!(out[0], Outcome::Done(_)), "{out:?}");
+    assert_eq!(names(&t.0.join("dst/a")), ["same", "same (1)", "sub"]);
+    assert!(!t.0.join("src/a").exists());
+}

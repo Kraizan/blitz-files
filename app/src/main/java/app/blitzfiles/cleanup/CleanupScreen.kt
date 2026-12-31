@@ -101,7 +101,9 @@ class CleanupScreen(
             val counted = if (line == null) files(count) else "${files(count)} \u00b7 $line"
             return Entry(category.label, findings.bytes(section), counted, icon) { onOpen(category) }
         }
-        return listOfNotNull(
+        val similar = section(Section.SIMILAR, Category.SIMILAR_PHOTOS,
+            activity.getString(R.string.similar_photos_line), icon(R.drawable.ic_image))
+        val sorted = listOfNotNull(
             section(Section.DUPLICATES, Category.DUPLICATES, null, icon(R.drawable.ic_copy)),
             section(Section.LARGE, Category.LARGE_FILES,
                 activity.getString(R.string.large_files_line), icon(R.drawable.ic_storage)),
@@ -113,12 +115,20 @@ class CleanupScreen(
             },
             if (bin > 0) Entry(R.string.recycle_bin, bin, "", icon(R.drawable.ic_delete), onOpenBin)
             else null,
-        ).sortedByDescending { it.bytes }
+        ).sortedByDescending { it.bytes }.toMutableList()
+        // Similar photos stand after the duplicates, whatever their size.
+        if (similar != null) {
+            val after = sorted.indexOfFirst { it.name == Category.DUPLICATES.label }
+            sorted.add(if (after >= 0) after + 1
+                else sorted.indexOfFirst { it.bytes <= similar.bytes }.takeIf { it >= 0 }
+                    ?: sorted.size, similar)
+        }
+        return sorted
     }
 
     private var shown = ""
 
-    fun show(findings: Findings, bin: Long, scanning: Boolean) {
+    fun show(findings: Findings, bin: Long, scanning: Boolean, comparing: String?) {
         val entries = entries(findings, bin)
         val surveyed = findings.has(Section.LARGE)
         val total = findings.total(bin)
@@ -127,10 +137,16 @@ class CleanupScreen(
         } else {
             ""
         }
-        looking.visibility = if (scanning) View.VISIBLE else View.GONE
-        looking.setText(
-            if (surveyed) R.string.cleanup_looking_duplicates else R.string.cleanup_looking)
-        val empty = !scanning && entries.isEmpty()
+        looking.visibility = if (scanning || comparing != null) View.VISIBLE else View.GONE
+        // A count that keeps changing isn't read out each time.
+        looking.accessibilityLiveRegion = if (scanning) View.ACCESSIBILITY_LIVE_REGION_POLITE
+            else View.ACCESSIBILITY_LIVE_REGION_NONE
+        looking.text = when {
+            !scanning -> comparing
+            surveyed -> activity.getString(R.string.cleanup_looking_duplicates)
+            else -> activity.getString(R.string.cleanup_looking)
+        }
+        val empty = !scanning && comparing == null && entries.isEmpty()
         if (empty && nothing == null) {
             nothing = EmptyState(activity).also {
                 it.show(Empty(R.string.nothing_to_free, R.string.nothing_to_free_line, Shape.BIN))

@@ -35,6 +35,9 @@ class RowLoading(
     var onRead: (listing: Listing, first: Int, values: LongArray, written: Int) -> Unit =
         { _, _, _, _ -> }
 
+    /** Told which rows are on screen once a list has settled. */
+    var onSettled: (listing: Listing, first: Int, last: Int) -> Unit = { _, _, _ -> }
+
     private var preparedAt = 0
 
     /** The latest folder asked to be added up. */
@@ -109,6 +112,39 @@ class RowLoading(
         Work.text.post { pane.aheadRows.prepare(listing, from, from + ROWS_AHEAD + ROWS_EXTRA, width) }
     }
 
+    /**
+     * After storage may have changed: reads the rows on screen again, redrawing them only if
+     * they differ, and forgets the others' so that they are read when next seen.
+     */
+    fun refresh() {
+        if (activity.isDestroyed || !pane.made) return
+        val listing = pane.adapter.listing
+        // What a sort or an archive read is compared as a whole.
+        if (listing.archive != null || listing.hasAllStats) return
+        val dir = listing.dir ?: if (listing.isResults) root else return
+        val first = views.layout.findFirstVisibleItemPosition()
+        val last = minOf(views.layout.findLastVisibleItemPosition(), listing.list.count - 1)
+        if (first < 0 || last < first) return
+        listing.forgetOutside(first, last)
+        val count = last - first + 1
+        Work.stat.execute {
+            val values = LongArray(count * 2)
+            val written = NativeCore.statEntries(dir, listing.list.bytes, first, count, values)
+            if (written <= 0) return@execute
+            Work.main.post {
+                if (pane.adapter.listing !== listing || activity.isDestroyed) return@post
+                val differs = (0 until written).any {
+                    listing.size(first + it) != values[it * 2] ||
+                        listing.modified(first + it) != values[it * 2 + 1]
+                }
+                if (!differs) return@post
+                listing.setStats(first, values, written)
+                onRead(listing, first, values, written)
+                pane.adapter.detailsChanged(first, written)
+            }
+        }
+    }
+
     /** Stats the visible folder rows that haven't been, in one batch. */
     fun loadDetails() {
         if (activity.isDestroyed || !pane.made || pane.adapter.dragging ||
@@ -120,6 +156,7 @@ class RowLoading(
         var from = layout.findFirstVisibleItemPosition()
         var last = minOf(layout.findLastVisibleItemPosition(), listing.list.count - 1)
         if (from < 0) return
+        onSettled(listing, from, last)
         while (from <= last && listing.size(from) != Listing.NOT_LOADED) from++
         while (last >= from && listing.size(last) != Listing.NOT_LOADED) last--
         if (from > last) return

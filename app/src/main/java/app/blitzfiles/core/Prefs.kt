@@ -20,21 +20,34 @@ const val SORT_DATE = 1
 const val SORT_SIZE = 2
 const val SORT_TYPE = 3
 
+/** How the engine is to sort: its flags. */
+const val ARRANGE_FOLDERS_FIRST = 1
+const val ARRANGE_FOLDER_SIZES = 2
+const val ARRANGE_UNSORTED = 4
+
 /** How a folder is sorted. The numbers are the engine's. */
-data class Order(val by: Int, val descending: Boolean) {
-    /** The order listings already come in. */
-    val isName get() = by == SORT_NAME && !descending
+data class Order(val by: Int, val descending: Boolean, val foldersFirst: Boolean = true) {
+    /** The order folder listings already come in. */
+    val isName get() = by == SORT_NAME && !descending && foldersFirst
+    /** The order categories already come in. */
+    val isNewest get() = by == SORT_DATE && descending
     /** Whether every entry has to be stat'ed first. */
     val needsStats get() = by == SORT_DATE || by == SORT_SIZE
 
     /** What choosing [next] in a list of sorts gives: choosing the current one reverses it. */
     fun choose(next: Int): Order =
-        if (next == by) Order(by, !descending)
+        if (next == by) copy(descending = !descending)
         // Newest and largest first.
-        else Order(next, next == SORT_DATE || next == SORT_SIZE)
+        else Order(next, next == SORT_DATE || next == SORT_SIZE, foldersFirst)
+
+    /** As one number, to keep. */
+    val code get() = by * 2 + (if (descending) 1 else 0) + (if (foldersFirst) 0 else MIXED)
 
     companion object {
         val NAME = Order(SORT_NAME, false)
+        private const val MIXED = 8
+
+        fun of(code: Int) = Order(code % MIXED / 2, code % 2 == 1, code / MIXED % 2 == 0)
     }
 }
 
@@ -46,6 +59,12 @@ object Prefs {
     private fun of(context: Context): SharedPreferences =
         context.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
+    /** How home's storage map was last laid out. */
+    fun mapLayout(context: Context): String? = of(context).getString("map_layout", null)
+
+    fun setMapLayout(context: Context, layout: String) =
+        of(context).edit().putString("map_layout", layout).apply()
+
     fun preload(context: Context) {
         of(context)
     }
@@ -55,6 +74,11 @@ object Prefs {
     fun flags(context: Context) = if (hidden(context)) NativeCore.FLAG_SHOW_HIDDEN else 0
 
     fun setHidden(context: Context, on: Boolean) = of(context).edit().putBoolean("hidden", on).apply()
+
+    fun searchInPdfs(context: Context) = of(context).getBoolean("pdfText", true)
+
+    fun setSearchInPdfs(context: Context, on: Boolean) =
+        of(context).edit().putBoolean("pdfText", on).apply()
 
     fun openInBlitz(context: Context) = of(context).getBoolean("viewers", true)
 
@@ -75,20 +99,28 @@ object Prefs {
 
     fun setShowTime(context: Context, on: Boolean) = of(context).edit().putBoolean("time", on).apply()
 
-    fun defaultOrder(context: Context) = order(of(context).getInt("sort", 0))
+    fun defaultOrder(context: Context) = Order.of(of(context).getInt("sort", 0))
 
     fun setDefaultOrder(context: Context, order: Order) =
-        of(context).edit().putInt("sort", code(order)).apply()
+        of(context).edit().putInt("sort", order.code).apply()
 
-    /** A category stays newest first, as MediaStore gives it. */
+    /**
+     * A category is newest first, as MediaStore gives it, until another order is chosen for it.
+     * Recent and the lists of "Free up space" keep their own.
+     */
     fun order(context: Context, place: ByteArray): Order {
-        if (Category.at(place) != null) return Order.NAME
+        val category = Category.at(place)
+        if (category != null && !category.sortable) return Order.NAME
         val saved = of(context).getInt(key("sort.", place), -1)
-        return if (saved < 0) defaultOrder(context) else order(saved)
+        return when {
+            saved >= 0 -> Order.of(saved)
+            category != null -> Order(SORT_DATE, true)
+            else -> defaultOrder(context)
+        }
     }
 
     fun setOrder(context: Context, place: ByteArray, order: Order) =
-        of(context).edit().putInt(key("sort.", place), code(order)).apply()
+        of(context).edit().putInt(key("sort.", place), order.code).apply()
 
     fun grid(context: Context, place: ByteArray): Boolean {
         val category = Category.at(place)
@@ -98,10 +130,6 @@ object Prefs {
 
     fun setGrid(context: Context, place: ByteArray, grid: Boolean) =
         of(context).edit().putBoolean(key("grid.", place), grid).apply()
-
-    private fun code(order: Order) = order.by * 2 + if (order.descending) 1 else 0
-
-    private fun order(code: Int) = Order(code / 2, code % 2 == 1)
 
     /** A path can hold bytes that the settings file can't. */
     private fun key(prefix: String, place: ByteArray) =

@@ -9,6 +9,7 @@ use jni::objects::{JByteArray, JClass};
 use jni::sys::jint;
 use jni::JNIEnv;
 use std::collections::HashSet;
+use std::os::unix::ffi::OsStrExt;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::{Arc, Mutex};
 
@@ -144,7 +145,7 @@ fn append(main: Vec<u8>, more: impl Iterator<Item = impl FnOnce(usize) -> Vec<u8
 }
 
 /// Similar names: `main`, the internal index's, then each volume's own, which `run` finds.
-pub fn also_similar(main: Vec<u8>, limit: usize, run: impl Fn(&Index, usize) -> Vec<u8>) -> Vec<u8> {
+pub fn also_similar(main: Vec<u8>, limit: usize, run: impl Fn(&Arc<Index>, usize) -> Vec<u8>) -> Vec<u8> {
     let volumes: Vec<Arc<Index>> = lock(&VOLUMES).iter().filter_map(|k| k.index.clone()).collect();
     if volumes.is_empty() {
         return main;
@@ -153,12 +154,17 @@ pub fn also_similar(main: Vec<u8>, limit: usize, run: impl Fn(&Index, usize) -> 
     append(main, volumes.iter().map(|index| move |found| run(index, found)), limit)
 }
 
-/// `run` on the internal index, and on each volume's that is ready.
-pub fn search(main: &Index, query: &[u8], limit: usize, run: impl Fn(&Index) -> Vec<u8>) -> Vec<u8> {
-    let volumes: Vec<(Vec<u8>, Arc<Index>)> = lock(&VOLUMES)
+/// The index of each volume that has one, with its root.
+pub fn indexes() -> Vec<(Vec<u8>, Arc<Index>)> {
+    lock(&VOLUMES)
         .iter()
         .filter_map(|k| Some((k.volume.root.clone(), k.index.clone()?)))
-        .collect();
+        .collect()
+}
+
+/// `run` on the internal index, and on each volume's that is ready.
+pub fn search(main: &Index, query: &[u8], limit: usize, run: impl Fn(&Index) -> Vec<u8>) -> Vec<u8> {
+    let volumes = indexes();
     if volumes.is_empty() {
         return run(main);
     }
@@ -214,8 +220,14 @@ pub extern "system" fn Java_app_blitzfiles_NativeVolumes_indexRefresh<'a>(
             return Err(EINVAL);
         }
         let index = catch_unwind(AssertUnwindSafe(|| Index::build(&root, BUILD_THREADS))).map_err(|_| EIO)??;
+        let kept = indexes();
+        if kept.iter().any(|(at, old)| *at == root && crate::unchanged(old, &index, &cache)) {
+            return Ok(crate::UNCHANGED);
+        }
         // A cache that can't be written costs the next start a walk, no more.
-        let _ = index.save(&cache);
+        if index.save(&cache).is_err() {
+            let _ = std::fs::remove_file(std::ffi::OsStr::from_bytes(&cache));
+        }
         keep(&root, index)
     })
 }

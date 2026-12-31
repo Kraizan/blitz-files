@@ -29,6 +29,20 @@ fn packed_count(list: &Vec<u8>) -> i64 {
     )
 }
 
+/// `count` empty files in folders of a hundred, made once.
+fn made_tree(root: &str, count: usize) {
+    for n in 0..count {
+        let folder = format!("{root}/folder{}", n / 100);
+        if n % 100 == 0 {
+            std::fs::create_dir_all(&folder).expect("folder");
+        }
+        let file = format!("{folder}/file {n}.jpg");
+        if std::fs::metadata(&file).is_err() {
+            std::fs::write(&file, b"").expect("file");
+        }
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let arg = |i: usize| args.get(i).map_or("", String::as_str);
@@ -44,6 +58,35 @@ fn main() {
             let saved = Index::build(root, threads).and_then(|i| i.save(cache));
             println!("save: {saved:?}");
             measure("load", 10, || Index::load(cache, root), size);
+        }
+        "refresh" => {
+            let (root, cache) = (arg(1).as_bytes(), arg(2).as_bytes());
+            made_tree(arg(1), num(3, 100_000));
+            let mut current: Option<Index> = None;
+            // As `indexRefresh` does it.
+            let mut refresh = || {
+                let i = Index::build(root, 8).expect("walk");
+                let count = i.len();
+                if !current.as_ref().is_some_and(|c| c.same(&i)) {
+                    i.save(cache).expect("save");
+                    current = Some(i);
+                }
+                count
+            };
+            measure("unchanged", num(4, 30), &mut refresh, |&n| n as i64);
+            let extra = format!("{}/folder0/extra.pdf", arg(1));
+            let mut there = false;
+            let changed = || {
+                there = !there;
+                if there {
+                    std::fs::write(&extra, b"x").expect("write");
+                } else {
+                    std::fs::remove_file(&extra).expect("remove");
+                }
+                refresh()
+            };
+            measure("one changed", num(4, 30), changed, |&n| n as i64);
+            let _ = std::fs::remove_file(&extra);
         }
         "search" => match Index::load(arg(1).as_bytes(), arg(2).as_bytes()) {
             Ok(i) => measure("search", num(4, 100), || i.search(arg(3).as_bytes(), 200, &live), packed_count),
@@ -71,6 +114,7 @@ fn main() {
             eprintln!("usage: blitz_bench list <dir> [runs] | index <root> <cache> [threads] [runs]");
             eprintln!("       search <cache> <root> <query> [runs] | synthetic <count> <query> [runs]");
             eprintln!("       similar <count> <query> [runs]");
+            eprintln!("       refresh <new-dir> <cache> [files] [runs]");
             eprintln!("       browse [count] [folder-size] [runs]");
             std::process::exit(2);
         }

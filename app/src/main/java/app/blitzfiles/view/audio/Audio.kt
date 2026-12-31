@@ -30,6 +30,7 @@ import app.blitzfiles.design.dp
 import app.blitzfiles.design.slanted
 import java.nio.ByteBuffer
 import kotlin.math.abs
+import kotlin.math.ceil
 
 /** The most pixels of a cover's longer side that are kept. */
 private const val COVER_MOST = 1080
@@ -240,7 +241,7 @@ class Audio(private val activity: Activity, private val views: BrowserViews) : P
             findViewById<ImageButton>(R.id.player_close).setOnClickListener { close() }
         }
 
-        /** The cover keeps clear of the left slant, and the line ends where the right one does. */
+        /** The cover keeps clear of the left slant, and the line starts and ends inside both. */
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
             super.onMeasure(widthMeasureSpec, heightMeasureSpec)
             val cover = controls.findViewById<View>(R.id.player_cover)
@@ -251,7 +252,11 @@ class Audio(private val activity: Activity, private val views: BrowserViews) : P
             val start = Frame.leftIn(top, high).toInt() + activity.dp(Space.TIGHT)
             val end = Frame.leftIn(0f, high).toInt()
             val params = line.layoutParams as MarginLayoutParams
-            if (row.paddingStart == start && params.marginEnd == end) return
+            // The left slant is this far in at the line's own top.
+            val from = ceil(Frame.leftIn(high - line.measuredHeight, high)).toInt() + activity.dp(1)
+            if (row.paddingStart == start && params.marginEnd == end &&
+                params.marginStart == from) return
+            params.marginStart = from
             row.setPaddingRelative(start, row.paddingTop, row.paddingEnd, row.paddingBottom)
             params.marginEnd = end
             line.layoutParams = params

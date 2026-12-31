@@ -9,6 +9,7 @@
     <item name="home_recent" type="id" />
     <item name="home_storage" type="id" />
     <item name="home_downloads" type="id" />
+    <item name="home_free_up" type="id" />
     <item name="action_restore" type="id" />
     <item name="action_delete_forever" type="id" />
     <item name="action_next" type="id" />

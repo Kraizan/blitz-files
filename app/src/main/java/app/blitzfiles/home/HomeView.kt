@@ -38,6 +38,7 @@ import app.blitzfiles.core.keyOf
 import app.blitzfiles.core.markText
 import app.blitzfiles.core.originName
 import app.blitzfiles.design.Fonts
+import app.blitzfiles.design.Frame
 import app.blitzfiles.design.Space
 import app.blitzfiles.design.Style
 import app.blitzfiles.design.TapView
@@ -52,6 +53,10 @@ import app.blitzfiles.design.tintedIcon
 import app.blitzfiles.design.windowWidth
 import app.blitzfiles.favourites.Favourite
 import app.blitzfiles.favourites.FavouritesRow
+import app.blitzfiles.design.cutChipHeight
+import app.blitzfiles.design.cutChipInset
+import app.blitzfiles.groups.GroupsRow
+import app.blitzfiles.groups.HomeGroup
 import app.blitzfiles.ops.textButton
 import app.blitzfiles.preview.PlayMark
 import app.blitzfiles.preview.Thumbnails
@@ -73,9 +78,9 @@ private const val MARK_CLEAR = 28
 private const val PLACE_RULE = 2
 private const val PLACE_ICON = 22
 private const val PLACE_ROOM = 16
-/** One of three places narrower than this has its icon over its label, dp. */
-private const val PLACE_STACKS = 180
 private const val SEE_ALL_WIDE = 72
+/** Between the two places that share a row, dp. */
+private const val TYPE_GAP = 4
 
 private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
 private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
@@ -114,6 +119,9 @@ class HomePlace(
     /** A second line, such as a card's free space. */
     val detail: String = "",
 )
+
+/** Whether the last two of [places], the bin and Free up space, share a row. */
+private fun paired(places: List<HomePlace>) = places.lastOrNull()?.id == R.id.home_free_up
 
 /** A recent file: its picture or extension, its name, and where it came from. */
 @SuppressLint("ViewConstructor")
@@ -285,6 +293,12 @@ private class TypeButton(
     }
     private val shape = Path()
     private var number = ""
+    /** The name's size, one for all the types: that of the one with the least room. */
+    var nameSize = 0f
+        set(value) {
+            if (value != field) invalidate()
+            field = value
+        }
     /** At least this high, pixels. */
     var least = 0
 
@@ -294,6 +308,15 @@ private class TypeButton(
             cornered(w, h, context.dp(Style.CORNER).toFloat(),
                 context.dp(Style.CORNER_HIGH).toFloat())
         }
+    }
+
+    /** The size at which the name fits a button [wide] pixels wide. */
+    fun fittingSize(wide: Int): Float {
+        val full = context.spPx(Style.SMALL)
+        name.textSize = full
+        val room = wide - context.dp(Space.EDGE)
+        val taken = name.measureText(label)
+        return if (taken > room) maxOf(full * 3 / 4, full * room / taken) else full
     }
 
     fun show(items: Int) {
@@ -340,11 +363,7 @@ private class TypeButton(
                 top + box / 2f - (letters.ascent() + letters.descent()) / 2, letters)
         }
         top += box
-        val full = context.spPx(Style.SMALL)
-        name.textSize = full
-        val room = width - context.dp(Space.EDGE)
-        val wide = name.measureText(label)
-        if (wide > room) name.textSize = maxOf(full * 3 / 4, full * room / wide)
+        name.textSize = nameSize
         val shown = name.fit(label, width - context.dp(Space.TIGHT))
         canvas.drawText(shown, middle - name.measureText(shown) / 2, top - name.ascent(), name)
         top += name.line
@@ -354,111 +373,99 @@ private class TypeButton(
     override fun getAccessibilityClassName(): CharSequence = "android.widget.Button"
 }
 
-/** Internal storage, the recycle bin and the like: an icon and a name in a ruled box. */
+/**
+ * Internal storage, the recycle bin and the like: an icon and a name in a ruled box. [part] is 0
+ * or 1 for the halves of a row that two share, whose edges meet on the slant, else -1.
+ */
 @SuppressLint("ViewConstructor")
 private class Place(
     context: Context, @DrawableRes iconId: Int, private val label: String,
     private val detail: String,
-    /** One of three, which share a row. */
-    private val third: Boolean,
+    private val part: Int,
 ) : TapView(context) {
     private val icon = context.tintedIcon(iconId)
     private val name = context.textPaint(Style.SECONDARY, R.color.ink, Style.BOLD)
     private val second = context.textPaint(Style.TINY, R.color.ink_soft)
-    private val fill = Paint().apply { color = context.getColor(R.color.place_fill) }
-    private val rule = Paint().apply {
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = context.getColor(R.color.place_fill)
+    }
+    private val rule = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = context.getColor(R.color.place_line)
         style = Paint.Style.STROKE
         strokeWidth = context.dp(PLACE_RULE).toFloat()
     }
+    private val face = Path()
+    private val ruled = Path()
     var least = 0
-    /** The icon over the label, as a type's tile has them. */
-    private var stacked = false
-    /** The label's lines when stacked, and how high each is. */
+    /** The label in one line or, where that doesn't fit, two. */
     private var lines = listOf(label)
-    private var lineHigh = 0
+    private var shortDetail = detail
 
     init {
         contentDescription = if (detail.isEmpty()) label else "$label, $detail"
-        foreground = context.pressTint()
+        foreground = if (part < 0) context.pressTint()
+            else context.pressShape { w, h -> trace(this, w, h, 0f) }
     }
 
-    private val secondHigh get() = if (detail.isEmpty()) 0 else second.line
+    /** The box's outline, [inset] inside what is filled. */
+    private fun trace(path: Path, w: Float, h: Float, inset: Float) {
+        path.rewind()
+        val x = if (part < 0) floatArrayOf(0f, w, w, 0f)
+            else Frame.partShape(part, 2, w, h, context.dp(TYPE_GAP).toFloat())
+        path.moveTo(x[0] + inset, inset)
+        path.lineTo(x[1] - inset, inset)
+        path.lineTo(x[2] - inset, h - inset)
+        path.lineTo(x[3] + inset, h - inset)
+        path.close()
+    }
 
-    /** How high the icon, the label and the second line are, one over another. */
-    private val pile get() = context.dp(PLACE_ICON + Space.TIGHT) + lines.size * lineHigh + secondHigh
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        trace(face, w.toFloat(), h.toFloat(), 0f)
+        trace(ruled, w.toFloat(), h.toFloat(), rule.strokeWidth / 2)
+    }
 
-    /** Breaks the label where it has to, at the space that leaves the shortest longer line. */
-    private fun wrap(room: Int) {
-        val full = context.spPx(Style.SMALL)
+    /** Fits the words into a box [wide] pixels wide, breaking the label before shrinking it. */
+    private fun words(wide: Int) {
+        val room = wide - context.dp(PLACE_ICON) - context.dp(Space.SMALL) * 2
+        val full = context.spPx(Style.SECONDARY)
         name.textSize = full
-        lineHigh = name.line
         lines = if (name.measureText(label) <= room) listOf(label) else label.indices
             .filter { label[it] == ' ' }
             .map { listOf(label.substring(0, it), label.substring(it + 1)) }
             .minByOrNull { two -> two.maxOf { name.measureText(it) } } ?: listOf(label)
         val widest = lines.maxOf { name.measureText(it) }
         if (widest > room) name.textSize = maxOf(full * 3 / 4, full * room / widest)
+        lines = lines.map { name.fit(it, room) }
+        shortDetail = if (detail.isEmpty()) "" else second.fit(detail, room)
     }
+
+    private val pile get() = lines.size * name.line + if (detail.isEmpty()) 0 else second.line
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val wide = MeasureSpec.getSize(widthMeasureSpec)
-        stacked = third && wide < context.dp(PLACE_STACKS)
-        val content = if (stacked) {
-            wrap(wide - context.dp(Space.SMALL))
-            pile
-        } else {
-            name.textSize = context.spPx(Style.SECONDARY)
-            name.line + secondHigh
-        }
-        setMeasuredDimension(wide, maxOf(least, content + context.dp(PLACE_ROOM)))
+        words(wide)
+        setMeasuredDimension(wide, maxOf(least, pile + context.dp(PLACE_ROOM)))
     }
 
     override fun onDraw(canvas: Canvas) {
-        val half = rule.strokeWidth / 2
-        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), fill)
-        canvas.drawRect(half, half, width - half, height - half, rule)
-        if (stacked) drawStacked(canvas) else drawAcross(canvas)
-    }
-
-    private fun drawStacked(canvas: Canvas) {
-        val side = context.dp(PLACE_ICON)
-        val room = width - context.dp(Space.SMALL)
-        var top = (height - pile) / 2
-        val left = (width - side) / 2
-        icon.setBounds(left, top, left + side, top + side)
-        icon.draw(canvas)
-        top += side + context.dp(Space.TIGHT)
-        for (line in lines) {
-            val shown = name.fit(line, room)
-            canvas.drawText(shown, (width - name.measureText(shown)) / 2, top - name.ascent(), name)
-            top += lineHigh
-        }
-        if (detail.isEmpty()) return
-        val under = second.fit(detail, room)
-        canvas.drawText(under, (width - second.measureText(under)) / 2, top - second.ascent(), second)
-    }
-
-    private fun drawAcross(canvas: Canvas) {
+        canvas.drawPath(face, fill)
+        canvas.drawPath(ruled, rule)
         val side = context.dp(PLACE_ICON)
         val gap = context.dp(Space.SMALL)
-        val full = context.spPx(Style.SECONDARY)
-        name.textSize = full
-        val room = width - side - gap * 3
-        val wide = name.measureText(label)
-        if (wide > room) name.textSize = maxOf(full * 3 / 4, full * room / wide)
-        val shown = name.fit(label, room)
-        val under = if (detail.isEmpty()) "" else second.fit(detail, room)
-        val across = maxOf(name.measureText(shown), second.measureText(under))
+        var across = if (shortDetail.isEmpty()) 0f else second.measureText(shortDetail)
+        for (i in lines.indices) across = maxOf(across, name.measureText(lines[i]))
         val left = ((width - side - gap - across) / 2).toInt()
         val top = (height - side) / 2
         icon.setBounds(left, top, left + side, top + side)
         icon.draw(canvas)
         val x = (left + side + gap).toFloat()
-        val baseline = (height - secondHigh) / 2f - (name.ascent() + name.descent()) / 2
-        canvas.drawText(shown, x, baseline, name)
-        if (under.isNotEmpty()) {
-            canvas.drawText(under, x, baseline + name.descent() - second.ascent(), second)
+        var y = (height - pile) / 2f - name.ascent()
+        for (i in lines.indices) {
+            canvas.drawText(lines[i], x, y, name)
+            if (i < lines.lastIndex) y += name.line
+        }
+        if (shortDetail.isNotEmpty()) {
+            canvas.drawText(shortDetail, x, y + name.descent() - second.ascent(), second)
         }
     }
 
@@ -487,6 +494,9 @@ class HomeView(
     shortcuts: List<HomePlace>,
     /** The area that isn't a list of files was pressed, with what it shows of itself. */
     private val onOther: (size: String) -> Unit,
+    /** A group was pressed, or held. */
+    private val onGroup: (HomeGroup) -> Unit,
+    private val onGroupHeld: (HomeGroup) -> Unit,
 ) {
     private val rootPath = String(root, Charsets.UTF_8)
     private val typeNames = activity.resources.getStringArray(R.array.type_names)
@@ -587,13 +597,22 @@ class HomeView(
 
     private var places = emptyList<Place>()
     private var shownPlaces = ""
+    private var shownShortcuts = emptyList<HomePlace>()
 
+    private val groups = GroupsRow(activity, onGroup, onGroupHeld)
+    /** Room is kept for the row of groups. */
+    private var grouped = false
     private val favouritesHead = heading(R.string.favourites)
     private val favourites = FavouritesRow(activity, onFavourite, onForget,
         { onPress(it.path) }, onPressAbort)
 
     /** Places everything for the size of the screen and of its text. */
     private inner class Body : ViewGroup(activity) {
+        init {
+            // A half's slanted edge reaches a little outside its own box.
+            clipChildren = false
+        }
+
         /** The height on screen, which the content should fit. */
         var viewport = 0
         private val rects = HashMap<View, IntArray>()
@@ -671,6 +690,10 @@ class HomeView(
             override fun favouritesHead() = Heading(ink(favouritesHead).height())
 
             override fun favourite() = tall(favourites.view)
+
+            override fun group() = activity.cutChipHeight(low = true)
+
+            override fun groupInset() = activity.cutChipInset()
         }
 
         /** The bounds of a heading's word, about its baseline. */
@@ -716,7 +739,7 @@ class HomeView(
             val hasRecent = hasRecent
             val plan = homePlan(width, viewport, resources.displayMetrics.density,
                 resources.configuration.fontScale >= 1.5f, hasRecent, measures,
-                !favourites.empty, places.size)
+                !favourites.empty, places.size, grouped, paired(shownShortcuts))
             cards(plan.cardWidth, plan.picture)
             free.folded = plan.folded
             put(name, plan.title)
@@ -734,9 +757,12 @@ class HomeView(
                 putHeading(recentHead, null)
             }
             put(recent, plan.recent)
+            put(groups.view, plan.groups)
             putHeading(favouritesHead, plan.favouritesHead)
             put(favourites.view, plan.favourites)
             putHeading(typesHead, plan.typesHead)
+            val size = types.minOf { it.fittingSize(plan.types[0].width) }
+            types.forEach { it.nameSize = size }
             types.forEachIndexed { i, button -> put(button, plan.types[i]) }
             places.forEachIndexed { i, place -> put(place, plan.places[i]) }
             setMeasuredDimension(width, plan.bottom)
@@ -759,6 +785,7 @@ class HomeView(
         addView(recentHead)
         addView(seeAll)
         addView(recent)
+        addView(groups.view)
         addView(favouritesHead)
         addView(favourites.view)
         addView(typesHead)
@@ -798,8 +825,11 @@ class HomeView(
         if (key == shownPlaces) return
         shownPlaces = key
         places.forEach(body::removeView)
-        places = next.map { shortcut ->
-            Place(activity, shortcut.icon, shortcut.label, shortcut.detail, next.size == 3).apply {
+        shownShortcuts = next
+        val pair = paired(next)
+        places = next.mapIndexed { i, shortcut ->
+            val part = if (pair) i - (next.size - 2) else -1
+            Place(activity, shortcut.icon, shortcut.label, shortcut.detail, maxOf(-1, part)).apply {
                 if (shortcut.id != View.NO_ID) id = shortcut.id
                 val place = shortcut.place
                 if (place != null) opening(place) else setOnClickListener { shortcut.open() }
@@ -808,6 +838,16 @@ class HomeView(
         places.forEach(body::addView)
         body.requestLayout()
     }
+
+    /** Keeps room for the groups, or gives it up. Not while home is being looked at. */
+    fun reserveGroups(on: Boolean) {
+        if (on == grouped) return
+        grouped = on
+        body.requestLayout()
+    }
+
+    /** Fills the room kept for the groups, which moves nothing else. */
+    fun showGroups(shown: List<HomeGroup>) = groups.show(shown)
 
     fun showFavourites(shown: List<Favourite>) {
         if (favourites.show(shown)) body.requestLayout()

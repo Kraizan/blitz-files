@@ -11,6 +11,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import app.blitzfiles.NativeCore
 import app.blitzfiles.R
+import app.blitzfiles.browse.LEADS_WITH_ICON
 import app.blitzfiles.browse.Browser
 import app.blitzfiles.browse.BrowserViews
 import app.blitzfiles.core.Work
@@ -26,6 +27,7 @@ import app.blitzfiles.design.Style
 import app.blitzfiles.design.dp
 import app.blitzfiles.design.iconButton
 import app.blitzfiles.design.pressSlant
+import app.blitzfiles.external.Modes
 
 /** The longest name the line under the title gives whole. */
 private const val LINE_NAME = 18
@@ -38,6 +40,7 @@ private class Destined(
     val clashes: Int,
     val existing: String?,
     val folder: String,
+    val there: There,
 )
 
 /** Copy, move and restore to a folder: choosing it, and asking about names already taken there. */
@@ -81,7 +84,8 @@ class DestinationPicker(
 
     /** What is being placed, for the line under the title, or null while nothing is. */
     fun pickLine(): String? {
-        val pick = Session.pick ?: return null
+        val pick = Session.pick ?: return Modes.choose?.title
+        pick.saving?.let { return it.line }
         if (pick.sources.size > 1) {
             return activity.resources.getQuantityString(when (pick.kind) {
                 OpKind.MOVE -> R.plurals.moving_items
@@ -115,6 +119,7 @@ class DestinationPicker(
         if (pick.kind == OpKind.RESTORE) browser.goHome()
         browser.pickEnded()
         actions.render()
+        pick.saving?.cancelled?.invoke()
     }
 
     /** Why the items can't go to [dest], or null if they can. */
@@ -126,7 +131,7 @@ class DestinationPicker(
             return if (pick.held.all { Volumes.of(it)?.path == volume }) null
             else activity.getString(R.string.restore_other_storage)
         }
-        if (pick.kind == OpKind.EXTRACT) return null
+        if (pick.kind == OpKind.EXTRACT || pick.saving != null) return null
         for (i in pick.sources.indices) {
             if (pick.folders[i] && isWithin(dest, pick.sources[i])) {
                 return activity.getString(
@@ -151,7 +156,7 @@ class DestinationPicker(
         val bar = pickBar ?: makeBar()
         val dest = browser.destination()
         val why = refusal(pick, dest)
-        val label = activity.getString(when (pick.kind) {
+        val label = activity.getString(if (pick.saving != null) R.string.save_here else when (pick.kind) {
             OpKind.MOVE -> R.string.move_here
             OpKind.RESTORE -> R.string.restore_here
             OpKind.EXTRACT -> R.string.zip_extract_here
@@ -178,12 +183,15 @@ class DestinationPicker(
 
     private fun makeBar(): LinearLayout = LinearLayout(activity).also { bar ->
         bar.orientation = LinearLayout.VERTICAL
+        bar.tag = LEADS_WITH_ICON
         // TalkBack announces it as it appears.
         bar.accessibilityPaneTitle = activity.getString(R.string.choose_destination)
         pickReason = TextView(activity).apply {
             textSize = Style.DETAIL
             setTextColor(activity.getColor(R.color.ink_soft))
-            setPadding(0, 0, 0, activity.dp(Space.TIGHT))
+            // In line with the page's edge, though the bar starts before it.
+            setPadding(activity.dp(Frame.DOCK_START - Space.BUTTON_EDGE), 0, 0,
+                activity.dp(Space.TIGHT))
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
         bar.addView(pickReason)
@@ -202,7 +210,6 @@ class DestinationPicker(
         pickButton = makeButton()
         row.addView(pickButton, LinearLayout.LayoutParams(0, -2, 1f).apply {
             marginStart = activity.dp(Frame.FIELD_GAP)
-            marginEnd = activity.dp(Space.EDGE - Frame.DOCK_END)
         })
         bar.addView(row)
         pickBar = bar
@@ -231,6 +238,7 @@ class DestinationPicker(
         val pick = Session.pick ?: return
         val dest = browser.destination() ?: return
         if (preparing || dialogs.showing || refusal(pick, dest) != null) return
+        pick.saving?.let { return it.save(dest) }
         if (Operations.running != null) return views.say(R.string.busy)
         // A new folder is made for it, so no name can be in the way.
         if (pick.kind == OpKind.EXTRACT) {
@@ -259,7 +267,10 @@ class DestinationPicker(
 
     /** What [dest] holds that the items of [pick] would meet. Blocking. */
     private fun look(pick: Pick, dest: ByteArray): Destined {
-        val taken = clashes.lowercaseNames(dest)?.toHashSet()
+        val entries = clashes.entries(dest)
+        val taken = entries?.keys?.toHashSet()
+        val folders = entries?.filterValues { it }?.keys?.toHashSet() ?: HashSet()
+        var there = There.FILES
         var count = 0
         var first: ByteArray? = null
         // For the sheet that asks: folders' contents are not counted.
@@ -272,6 +283,7 @@ class DestinationPicker(
             val found = clashes.restoreClashes(pick.places, pick.names, dest)
             count = found.size
             first = found.firstOrNull()
+            if (found.any(clashes::isFolder)) there = There.FOLDER
         } else if (taken != null) {
             for (i in pick.sources.indices) {
                 // Already there: nothing to replace.
@@ -279,14 +291,23 @@ class DestinationPicker(
                     continue
                 }
                 // Two of the items may also share a name.
-                if (!taken.add(String(pick.names[i], Charsets.UTF_8).lowercase())) {
+                val name = String(pick.names[i], Charsets.UTF_8).lowercase()
+                if (!taken.add(name)) {
                     count++
                     if (first == null) first = childPath(dest, pick.names[i])
+                    if (name in folders) {
+                        // A folder is not merged with itself, as when copied where it is.
+                        val merge = pick.folders[i] &&
+                            !parentPath(pick.sources[i]).contentEquals(dest)
+                        there = if (merge) There.MERGEABLE else maxOf(there, There.FOLDER)
+                    }
+                } else if (pick.folders[i]) {
+                    folders.add(name)
                 }
             }
         }
         val existing = first.takeIf { count == 1 }?.let(clashes::describeExisting)
-        return Destined(taken, bytes, count, existing, clashes.folderName(dest))
+        return Destined(taken, bytes, count, existing, clashes.folderName(dest), there)
     }
 
     /** Asks about the names taken, if any, and starts. */
@@ -296,7 +317,7 @@ class DestinationPicker(
             else if (one) subjects.about(
                 pick.sources[0], pick.folders[0], found.bytes.takeIf { !pick.folders[0] })
             else subjects.counted(pick.folders, found.bytes.takeIf { pick.folders.none { it } })
-        clashes.ask(found.clashes, subject, found.existing, found.folder) { conflict ->
+        clashes.ask(found.clashes, subject, found.existing, found.folder, found.there) { conflict ->
             val plan = Plan(pick.kind, pick.sources, pick.names, pick.folders,
                 dest = dest, toDest = pick.places.map { it == null }, conflict = conflict)
             if (Session.pick === pick && actions.results.run(plan)) {

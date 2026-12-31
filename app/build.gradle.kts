@@ -92,12 +92,16 @@ abstract class CargoBuildTask @Inject constructor(private val execOps: ExecOpera
         val bin = findCargo("cargo$exe")
         abis.get().forEach { (abi, target) ->
             val linkerVar = "CARGO_TARGET_" + target.uppercase().replace('-', '_') + "_LINKER"
+            // The NDK names its 32-bit ARM compiler differently from Rust's target.
+            val clang = target.replace("armv7-", "armv7a-")
             execOps.exec {
                 workingDir = crateDir.get().asFile
                 environment("PATH", bin.path + ":" + System.getenv("PATH"))
                 environment("CARGO_TARGET_DIR", targetDir.get().asFile.path)
+                // Symbols stay for the bundle; Gradle strips what goes on a phone.
+                environment("CARGO_PROFILE_RELEASE_STRIP", "false")
                 environment(linkerVar,
-                    llvm.resolve("$target${minApi.get()}-clang${if (windows) ".cmd" else ""}").path)
+                    llvm.resolve("$clang${minApi.get()}-clang${if (windows) ".cmd" else ""}").path)
                 // Never inherited from the shell: only the property may confine a build.
                 environment.remove("BLITZ_TEST_ROOT")
                 if (testRoot.get().isNotEmpty()) environment("BLITZ_TEST_ROOT", testRoot.get())
@@ -126,6 +130,14 @@ val signingFile = File(providers.gradleProperty("blitz.signingDir").orNull
     ?: "${System.getProperty("user.home")}/.blitzfiles-signing", "keystore.properties")
 val signing = Properties().apply { if (signingFile.isFile) signingFile.inputStream().use(::load) }
 
+private val phoneAbis = listOf("arm64-v8a", "armeabi-v7a")
+// One variant makes both the APK and the bundle, so what is asked for decides what goes in.
+val asked = gradle.startParameter.taskNames.map { it.substringAfterLast(':') }
+val bundling = asked.any { it.startsWith("bundle") }
+if (bundling && asked.any { it.startsWith("assemble") || it.startsWith("install") }) {
+    throw GradleException("Build the App Bundle by itself: APKs are split, and it is not.")
+}
+
 android {
     namespace = "app.blitzfiles"
     compileSdk = 36
@@ -144,12 +156,8 @@ android {
         manifestPlaceholders["appLabel"] = "@string/app_name"
         minSdk = 30
         targetSdk = 36
-        versionCode = 5
-        versionName = "0.3.0"
-
-        ndk {
-            abiFilters.addAll(listOf("arm64-v8a", "x86_64"))
-        }
+        versionCode = 6
+        versionName = "0.4.0"
 
         vectorDrawables.useSupportLibrary = true
 
@@ -167,12 +175,12 @@ android {
     }
 
     // Only Kotlin reflection, coroutine debugging and build tools read these, and the app uses
-    // none of them. Keeps the APK under 2 MB.
+    // none of them. Keeps the APK small.
     packaging {
         resources.excludes += listOf("kotlin/**", "DebugProbesKt.bin", "META-INF/*.version")
-        // Compressed in the APK and unpacked at install, so that both ABIs fit.
+        // Compressed in the APK and unpacked at install, which keeps the download small.
         jniLibs.useLegacyPackaging = true
-        // Compressed too: with the audio player's library the APK would pass 2 MB. Android
+        // Compressed too, for the size of the audio player's library. Android
         // unpacks it once, at install.
         dex.useLegacyPackaging = true
     }
@@ -191,8 +199,20 @@ android {
         }
     }
 
+    // An APK for each kind of processor, so that a phone downloads only its own library. The App
+    // Bundle is split by Play, and names what it holds with abiFilters below.
+    splits {
+        abi {
+            isEnable = !bundling
+            reset()
+            include(*(phoneAbis + "x86_64").toTypedArray())
+            isUniversalApk = false
+        }
+    }
+
     buildTypes {
         getByName("debug") {
+            if (bundling) ndk { abiFilters.addAll(phoneAbis + "x86_64") }
             if (testBuildRoot != null) {
                 buildConfigField("String", "TEST_ROOT", "\"$testBuildRoot\"")
                 buildConfigField("String", "TEST_LABEL", "\"TEST BUILD\"")
@@ -203,6 +223,12 @@ android {
         }
 
         getByName("release") {
+            // The APKs that are passed around are for phones; the App Bundle has x86_64 too.
+            ndk {
+                if (bundling) abiFilters.addAll(phoneAbis + "x86_64")
+                // Kept in the bundle for Play's crash reports, and out of what is installed.
+                debugSymbolLevel = "SYMBOL_TABLE"
+            }
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
@@ -230,6 +256,11 @@ tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach 
 }
 
 androidComponents {
+    // x86_64 is for emulators, which run test builds.
+    onVariants(selector().withBuildType("release")) { variant ->
+        variant.outputs.filter { output -> output.filters.any { it.identifier == "x86_64" } }
+            .forEach { it.enabled.set(false) }
+    }
     onVariants { variant ->
         val name = variant.name.replaceFirstChar { it.uppercase() }
         val task = tasks.register<CargoBuildTask>("cargoBuild$name") {
@@ -251,7 +282,8 @@ androidComponents {
             release.set(variant.buildType != "debug")
             minApi.set(30)
             ndkVersionName.set("29.0.14206865")
-            abis.set(mapOf("arm64-v8a" to "aarch64-linux-android", "x86_64" to "x86_64-linux-android"))
+            abis.set(mapOf("arm64-v8a" to "aarch64-linux-android",
+                "armeabi-v7a" to "armv7-linux-androideabi", "x86_64" to "x86_64-linux-android"))
             ndkDir.set(androidComponents.sdkComponents.ndkDirectory)
             cargoBin.set(providers.gradleProperty("blitz.cargoBin"))
             targetDir.set(layout.buildDirectory.dir(

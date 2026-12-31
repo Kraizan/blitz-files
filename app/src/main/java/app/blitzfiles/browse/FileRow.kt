@@ -6,6 +6,7 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
+import android.text.Layout
 import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
 import app.blitzfiles.R
@@ -20,6 +21,10 @@ import app.blitzfiles.ops.SelectionMark
 import app.blitzfiles.preview.PlayMark
 import app.blitzfiles.preview.ScrollStats
 import app.blitzfiles.preview.Thumbnails
+
+/** The tick on a picked cell's corner, and its mark, dp. */
+private const val BADGE = 24
+private const val BADGE_TICK = 18
 
 /**
  * One row, drawn whole. It has one size whatever it shows, so showing something else never asks
@@ -54,6 +59,10 @@ class FileRow(
     private val matchInk = context.getColor(R.color.on_match)
     private val selectedInk = context.getColor(R.color.on_selected)
     private val tilePaint = Paint()
+    /** The page's own colour, behind a picked cell's picture or tile. */
+    private val groundPaint by lazy(LazyThreadSafetyMode.NONE) {
+        Paint().apply { color = context.getColor(R.color.background) }
+    }
     private val selectedShape = Path()
     private val accessibility = context.getSystemService(AccessibilityManager::class.java)
 
@@ -62,15 +71,18 @@ class FileRow(
     /** What the mark was last set for, and when it started to slide in, or 0. */
     private var markedFor: RowText? = null
     private var markSince = 0L
-    private val selectionMark by lazy(LazyThreadSafetyMode.NONE) { SelectionMark(context) }
+    private val selectionMark by lazy(LazyThreadSafetyMode.NONE) {
+        if (grid) SelectionMark(context, BADGE, BADGE_TICK) else SelectionMark(context)
+    }
 
     init {
-        // A picked row's press is slanted as its fill is; see drawSelected.
+        // A picked row's press has its fill's shape; see drawSelected.
         val pad = if (grid) metrics.cellPad.toFloat() else 0f
         foreground = context.pressShape { w, h ->
             if (picked) {
                 val edge = context.dp(Style.SELECTED_INSET).toFloat()
-                slanted(0f, edge, w, h - edge, 0f, (h - edge * 2) * Style.TAN / if (grid) 2 else 1)
+                if (grid) slanted(edge, edge, w - edge, h - edge, 0f, 0f)
+                else slanted(0f, edge, w, h - edge, 0f, (h - edge * 2) * Style.TAN)
             } else {
                 slanted(pad, pad, w - pad, h - pad, 0f, 0f)
             }
@@ -212,17 +224,17 @@ class FileRow(
             canvas.save()
             canvas.translate(metrics.textLeft - detail.getLineLeft(0),
                 metrics.detailBaseline - detail.getLineBaseline(0))
-            inked(detail.paint) { detail.draw(canvas) }
+            drawMarked(canvas, detail, shown.detailMark)
             canvas.restore()
         }
         Perf.frame.drawNs += Perf.now() - start
     }
 
-    /** Spark across the row or cell, its far end cut at the lightning's angle. */
+    /** Spark across the row, its far end cut at the lightning's angle. */
     private fun drawSelected(canvas: Canvas) {
         val edge = context.dp(Style.SELECTED_INSET).toFloat()
         selectedShape.slanted(0f, edge, width.toFloat(), height - edge, 0f,
-            (height - edge * 2) * Style.TAN / if (grid) 2 else 1)
+            (height - edge * 2) * Style.TAN)
         canvas.drawPath(selectedShape, selectedPaint)
     }
 
@@ -239,7 +251,14 @@ class FileRow(
         val side = metrics.cellSide(shown.width)
         val left = (width - side) / 2
         val top = metrics.cellPad
-        if (picked) drawSelected(canvas)
+        // A straight tile behind the whole cell, so that no slant crosses the name. It shows
+        // round the picture as a frame; the picture keeps its size and place.
+        if (picked) {
+            val edge = context.dp(Style.SELECTED_INSET).toFloat()
+            canvas.drawRect(edge, edge, width - edge, height - edge, selectedPaint)
+            canvas.drawRect(left.toFloat(), top.toFloat(), (left + side).toFloat(),
+                (top + side).toFloat(), groundPaint)
+        }
         val picture = thumb
         if (picture != null) {
             drawPicture(canvas, picture, left.toFloat(), top.toFloat(), null)
@@ -256,26 +275,32 @@ class FileRow(
         val name = shown.nameLayout
         canvas.save()
         canvas.translate(x, y - name.getLineBaseline(0))
-        val mark = shown.mark
+        drawMarked(canvas, name, shown.mark)
+        canvas.restore()
+    }
+
+    /** [text] with the letters under [mark] highlighted. */
+    private fun drawMarked(canvas: Canvas, text: Layout, mark: Path?) {
         if (mark == null) {
-            inked(name.paint) { name.draw(canvas) }
-        } else {
-            canvas.drawPath(mark, matchPaint)
-            canvas.save()
-            canvas.clipOutPath(mark)
-            inked(name.paint) { name.draw(canvas) }
-            canvas.restore()
-            // The matched letters again, in the highlight's ink and struck twice to be bold.
-            // Only the colour changes, which text being laid out elsewhere doesn't depend on.
-            canvas.clipPath(mark)
-            val paint = name.paint
-            val ink = paint.color
-            paint.color = matchInk
-            name.draw(canvas)
-            canvas.translate(metrics.bold, 0f)
-            name.draw(canvas)
-            paint.color = ink
+            inked(text.paint) { text.draw(canvas) }
+            return
         }
+        canvas.drawPath(mark, matchPaint)
+        canvas.save()
+        canvas.clipOutPath(mark)
+        inked(text.paint) { text.draw(canvas) }
+        canvas.restore()
+        // The matched letters again, in the highlight's ink and struck twice to be bold.
+        // Only the colour changes, which text being laid out elsewhere doesn't depend on.
+        canvas.save()
+        canvas.clipPath(mark)
+        val paint = text.paint
+        val ink = paint.color
+        paint.color = matchInk
+        text.draw(canvas)
+        canvas.translate(metrics.bold, 0f)
+        text.draw(canvas)
+        paint.color = ink
         canvas.restore()
     }
 
@@ -286,11 +311,15 @@ class FileRow(
         // A description is read in place of the text, so it has to say the name too.
         info.contentDescription = shown.name + ", " + typeNames[shown.icon]
         // "Similar names" is only drawn over the row, so the row says it, as a heading.
-        if (listing?.similarFrom == position) {
-            info.contentDescription = context.getString(R.string.similar_names) + ", " +
-                info.contentDescription
-            info.isHeading = true
+        val heading = when (position) {
+            listing?.inside?.from -> R.string.inside_pdfs
+            listing?.similarFrom -> R.string.similar_names
+            else -> 0
         }
+        if (heading != 0) {
+            info.contentDescription = context.getString(heading) + ", " + info.contentDescription
+        }
+        info.isHeading = heading != 0
         info.stateDescription = shown.detail
         val click = when {
             !selecting -> R.string.open

@@ -8,11 +8,12 @@ import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
 import android.view.View
+import android.view.ViewTreeObserver
+import android.widget.EditText
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.Button
-import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import app.blitzfiles.R
@@ -273,8 +274,21 @@ class NameActions(
         nameField.post {
             if (asked === next) keyboard().showSoftInput(nameField, 0)
         }
+        showEnd(nameField)
         checkName()
         return { if (asked === next) checkName() }
+    }
+
+    /** A name too long for the field shows its end, where the extension is. */
+    private fun showEnd(field: EditText) {
+        field.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                field.viewTreeObserver.removeOnPreDrawListener(this)
+                // After the field has scrolled to its selection, which then stays in sight.
+                field.post { field.bringPointIntoView(field.length()) }
+                return true
+            }
+        })
     }
 
     private fun keyboard() = activity.getSystemService(InputMethodManager::class.java)

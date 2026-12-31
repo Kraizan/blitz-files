@@ -16,6 +16,9 @@ import app.blitzfiles.core.parentPath
 import app.blitzfiles.design.About
 import app.blitzfiles.design.Choice
 
+/** What has the names that are taken: files only, a folder among them, or one to merge into. */
+enum class There { FILES, FOLDER, MERGEABLE }
+
 /** Names already taken where something is to go: finding them, and asking what to do. */
 class Clashes(
     private val activity: Activity,
@@ -24,17 +27,26 @@ class Clashes(
 ) {
     private val dialogs get() = views.sheets
 
-    fun lowercaseNames(dir: ByteArray): Set<String>? {
+    fun lowercaseNames(dir: ByteArray): Set<String>? = entries(dir)?.keys
+
+    /** The names in [dir], each with whether it is a folder; null if it can't be read. */
+    fun entries(dir: ByteArray): Map<String, Boolean>? {
         val list = PackedList(NativeCore.listDir(dir, NativeCore.FLAG_SHOW_HIDDEN))
         if (list.error != 0) return null
-        return (0 until list.count).mapTo(HashSet()) {
-            String(list.entry(it), Charsets.UTF_8).lowercase()
+        return (0 until list.count).associateTo(HashMap()) {
+            String(list.entry(it), Charsets.UTF_8).lowercase() to
+                (list.type(it) == PackedList.DIRECTORY)
         }
     }
 
+    /** Blocking. */
+    fun isFolder(path: ByteArray) =
+        PackedList(NativeCore.listDir(path, NativeCore.FLAG_SHOW_HIDDEN)).error == 0
+
     /** Without clashes, goes ahead with Skip, so that nothing appearing later is replaced. */
     fun ask(
-        clashes: Int, subject: About, existing: String?, folder: String?, go: (Conflict) -> Unit,
+        clashes: Int, subject: About, existing: String?, folder: String?, there: There = There.FILES,
+        go: (Conflict) -> Unit,
     ) {
         if (clashes == 0) return go(Conflict.SKIP)
         fun choice(@StringRes label: Int, conflict: Conflict, filled: Boolean = false) =
@@ -45,13 +57,34 @@ class Clashes(
         // With several, the title has the number: under it goes where they are.
         val about = if (clashes == 1 || folder == null) subject else About(subject.kind,
             activity.getString(R.string.in_folder, folder), count = subject.count)
-        dialogs.ask(
-            title, about,
-            (if (one) "$existing " else "") + activity.getString(R.string.replace_note),
+        val note = activity.getString(when (there) {
+            There.FILES -> R.string.replace_note
+            There.FOLDER -> R.string.replace_folder_note
+            There.MERGEABLE -> R.string.merge_note
+        })
+        val choices = mutableListOf(
             choice(R.string.skip, Conflict.SKIP),
             choice(R.string.replace, Conflict.REPLACE),
-            choice(R.string.keep_both, Conflict.KEEP_BOTH, filled = true),
-            aboutFirst = one)
+            choice(R.string.keep_both, Conflict.KEEP_BOTH, filled = there != There.MERGEABLE))
+        // The suggested one comes last: nearest the thumb where they stand under each other.
+        if (there == There.MERGEABLE) {
+            choices += Choice(activity.getString(R.string.merge), filled = true) {
+                askInside(subject, go)
+            }
+        }
+        dialogs.ask(title, about, (if (one) "$existing " else "") + note,
+            *choices.toTypedArray(), aboutFirst = one)
+    }
+
+    /** Made up front, for every file with a taken name, however deep. */
+    private fun askInside(subject: About, go: (Conflict) -> Unit) {
+        fun choice(@StringRes label: Int, conflict: Conflict, filled: Boolean = false) =
+            Choice(activity.getString(label), filled = filled) { go(conflict) }
+        dialogs.ask(activity.getString(R.string.merge_files_title), subject,
+            activity.getString(R.string.merge_files_note),
+            choice(R.string.skip, Conflict.MERGE_SKIP),
+            choice(R.string.replace, Conflict.MERGE_REPLACE),
+            choice(R.string.keep_both, Conflict.MERGE_KEEP_BOTH, filled = true))
     }
 
     fun folderName(dir: ByteArray) =

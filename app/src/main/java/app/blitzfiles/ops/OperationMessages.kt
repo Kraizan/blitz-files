@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import app.blitzfiles.R
+import app.blitzfiles.clearNotice
 import app.blitzfiles.archive.E_PASSWORD
 import app.blitzfiles.archive.E_WRONG_PASSWORD
 import app.blitzfiles.browse.Browser
@@ -44,7 +45,24 @@ class OperationMessages(
     fun started() {
         interrupted = Operations.takeInterrupted(activity)
         if (interrupted != null) actions.render()
+        seen()
     }
+
+    /**
+     * Blitz is on screen: the notification of a result has served, and the message says it. If
+     * Android ended the process meanwhile, the message is made from what was kept.
+     */
+    fun seen() {
+        clearNotice(activity)
+        val report = Operations.takeKept(activity)
+        if (Operations.finished == null && Operations.running == null && report != null) {
+            kept = report
+        }
+        if (Operations.finished != null || kept != null) renderStatus()
+    }
+
+    /** A result from before this process, until it is dismissed. */
+    private var kept: Report? = null
 
     fun stop() {
         Operations.onProgress = null
@@ -65,7 +83,6 @@ class OperationMessages(
     }
 
     /** Starts [plan], or says that something else is running. */
-    /** Starts [plan], or says that something else is running. */
     fun run(plan: Plan): Boolean {
         actions.openCleanup?.starting(plan)
         if (!Operations.start(activity, plan)) {
@@ -73,6 +90,7 @@ class OperationMessages(
             return false
         }
         interrupted = null
+        kept = null
         actions.render()
         return true
     }
@@ -82,6 +100,14 @@ class OperationMessages(
         if (Operations.finished !== finished) return
         val plan = finished.plan
         val done = finished.undoable
+        if (plan.kind == OpKind.MOVE || plan.kind == OpKind.RENAME) {
+            // Last first, so that each goes back to what it left.
+            val back = done.asReversed()
+            run(Plan(OpKind.PUT_BACK, back.map { (finished.outcomes[it] as Outcome.Done).path },
+                back.map { plan.names[it] }, back.map { plan.folders[it] },
+                was = back.map { plan.sources[it] }, stamps = back.map { finished.stamps[it] }))
+            return
+        }
         if (plan.kind.makes) {
             // What was made goes to the bin; what it was made from was never touched.
             val made = done.map {
@@ -121,7 +147,7 @@ class OperationMessages(
         val plan = done.plan
         // Only what is certainly no longer where it was. The rest is read from storage again.
         val removed = HashSet<String>()
-        if (plan.kind == OpKind.TRASH || plan.kind == OpKind.MOVE || plan.kind == OpKind.RENAME) {
+        if (plan.kind.takes) {
             done.outcomes.forEachIndexed { i, outcome ->
                 if (outcome is Outcome.Done) {
                     removed.add(keyOf(plan.sources[i]))
@@ -171,12 +197,15 @@ class OperationMessages(
 
     fun renderStatus() {
         val running = Operations.running
-        val done = Operations.finished
+        // Kept until it can be seen: its time must not run out while Blitz is away.
+        val done = Operations.finished?.takeIf { Screen.shown }
         val lost = interrupted
+        val old = kept
         views.notes.setStatus(when {
             running != null -> progressMessage(running)
             done != null && !actions.selection.selectionShown -> doneMessage(done)
             lost != null && !actions.selection.selectionShown -> lostMessage(lost)
+            old != null && !actions.selection.selectionShown -> keptMessage(old)
             else -> null
         })
     }
@@ -217,7 +246,7 @@ class OperationMessages(
 
     private fun iconOf(kind: OpKind) = when (kind) {
         OpKind.COPY, OpKind.EXTRACT, OpKind.COMPRESS -> R.drawable.ic_copy
-        OpKind.MOVE -> R.drawable.ic_move
+        OpKind.MOVE, OpKind.PUT_BACK -> R.drawable.ic_move
         OpKind.TRASH, OpKind.DELETE -> R.drawable.ic_delete
         else -> R.drawable.ic_check
     }
@@ -261,6 +290,19 @@ class OperationMessages(
                 Operations.finished = null
                 actions.render()
             }
+        }
+    }
+
+    /** How something ended that Android closed the app after. It stays until swiped away. */
+    private fun keptMessage(report: Report): Message {
+        val wrong = report.problems.isNotEmpty()
+        val details = if (!wrong) null else MessageAction(activity.getString(R.string.details)) {
+            dialogs.list(report.headline, report.problems)
+        }
+        return Message(report, if (wrong) R.drawable.ic_warn else R.drawable.ic_check,
+            report.headline, error = wrong, action = details, timed = false) {
+            kept = null
+            actions.render()
         }
     }
 

@@ -92,6 +92,24 @@ internal class PdfSession(context: Context, kind: String) : ServiceConnection {
             status to reply.readInt().coerceIn(0, PdfProtocol.MOST_PAGES)
         }
 
+    /** [open] to read text only. */
+    fun openText(file: ParcelFileDescriptor, limitMs: Long): Pair<Int, Int> =
+        call(PdfProtocol.OPEN_TEXT, limitMs, {
+            it.writeFileDescriptor(file.fileDescriptor)
+        }) { status, reply ->
+            status to reply.readInt().coerceIn(0, PdfProtocol.MOST_PAGES)
+        }
+
+    /** The text of a page of the file [openText] opened, or null if it can't be had. */
+    fun text(page: Int, mostChars: Int, limitMs: Long): String? =
+        call(PdfProtocol.TEXT, limitMs, {
+            it.writeInt(page)
+            it.writeInt(mostChars)
+        }) { status, reply ->
+            if (status == PdfProtocol.TOO_BIG) throw PdfDied()
+            if (status == PdfProtocol.OK) reply.readString() else null
+        }
+
     /** Width and height in points of pages from [from], in turn; 0 for a page that has none. */
     fun sizes(from: Int, count: Int, limitMs: Long): IntArray? =
         call(PdfProtocol.SIZES, limitMs, {

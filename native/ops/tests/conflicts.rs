@@ -68,6 +68,8 @@ fn run(op: Op, folder: bool, mode: Conflict) {
                 _ => assert!(!exists(&source)),
             }
         }
+        // merge.rs has these.
+        Conflict::MergeSkip | Conflict::MergeKeepBoth | Conflict::MergeReplace => unreachable!(),
         Conflict::Replace => {
             assert_eq!(done(&outcome[0]), target);
             assert_eq!(content(&target), b"incoming");

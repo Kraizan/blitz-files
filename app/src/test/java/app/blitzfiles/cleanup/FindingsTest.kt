@@ -56,4 +56,23 @@ class FindingsTest {
         assertEquals(listOf(5L, 6L, 0L, 7L, 8L, 1L),
             read.flatMap { listOf(it.size, it.time, it.set.toLong()) })
     }
+
+    private fun kept(chosen: List<String>, there: (Item) -> Boolean = findings::stays) =
+        names(Findings.wholeSets(findings.all(Section.DUPLICATES),
+            chosen.mapTo(HashSet()) { keyOf(it.toByteArray()) }, there))
+
+    @Test
+    fun aSetTakenWholeIsCountedAndItsNewestIsTheOneToKeep() {
+        assertEquals(emptyList<String>(), kept(listOf("/s/new", "/s/a", "/s/b")))
+        assertEquals(listOf("/s/new", "/s/a"),
+            kept(listOf("/s/new", "/s/Download/old", "/s/a", "/s/b", "/s/c", "/s/film")))
+    }
+
+    @Test
+    fun whatIsNoLongerThereLeavesNoCopyBehind() {
+        findings.drop(listOf(keyOf("/s/new".toByteArray())))
+        assertEquals(listOf("/s/Download/old"), kept(listOf("/s/Download/old")))
+        // Deleted or changed by another app, as storage says.
+        assertEquals(listOf("/s/a"), kept(listOf("/s/a", "/s/b")) { String(it.path) != "/s/c" })
+    }
 }

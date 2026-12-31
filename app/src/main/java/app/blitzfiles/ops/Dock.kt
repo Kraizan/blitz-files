@@ -43,13 +43,13 @@ private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
  * The selection mark: a square ink box with a spark tick, that takes the icon's place and slides
  * in from the leading side.
  */
-class SelectionMark(context: Context) {
-    private val side = context.dp(Space.PICTURE).toFloat()
+class SelectionMark(context: Context, box: Int = Space.PICTURE, tickSize: Int = TICK) {
+    private val side = context.dp(box).toFloat()
     private val travel = context.dp(MARK_TRAVEL)
     private val fill = Paint().apply { color = context.getColor(R.color.tick_box) }
     private val tick = context.icon(R.drawable.ic_check, R.color.tick).apply {
-        val size = context.dp(TICK)
-        val at = (context.dp(Space.PICTURE) - size) / 2
+        val size = context.dp(tickSize)
+        val at = (context.dp(box) - size) / 2
         setBounds(at, at, at + size, at + size)
     }
 
@@ -238,6 +238,9 @@ class DragSelect(
     /** Where the finger is on the screen: the list may move under it. */
     private var x = 0f
     private var y = 0f
+    /** Where the long press was: the list only scrolls for a finger dragged on from there. */
+    private var startY = 0f
+    private val slop = ViewConfiguration.get(list.context).scaledTouchSlop
     private var scrolling = false
     private val location = IntArray(2)
     private val edge = list.context.dp(SCROLL_EDGE)
@@ -252,7 +255,8 @@ class DragSelect(
     private val autoScroll = object : Runnable {
         override fun run() {
             val at = inList().second
-            val by = if (at < edge) -step else if (at > list.height - edge) step else 0
+            val by = if (at < edge && y < startY - slop) -step
+                else if (at > list.height - edge && y > startY + slop) step else 0
             scrolling = gesture.active && by != 0 && list.canScrollVertically(by)
             if (!scrolling) return
             list.scrollBy(0, by)
@@ -267,6 +271,7 @@ class DragSelect(
         pressing = true
         x = rawX
         y = rawY
+        startY = rawY
         list.parent?.requestDisallowInterceptTouchEvent(true)
     }
 

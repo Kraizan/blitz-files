@@ -11,6 +11,11 @@ libc = "0.2"
 # Android's own zlib, also for checksums: flate2's are Rust tables, 27 KB in each library.
 libz-sys = { version = "1.1", default-features = false }
 pbkdf2 = { version = "0.13", default-features = false }
+# RAR, read only: written in Rust, so a hostile file meets no C. Exact versions: a reader of
+# hostile files is updated on purpose, not by itself.
+rars = { version = "=0.13.6", default-features = false, features = ["encryption"] }
+# 7z, read only: with its ciphers and PPMd, both in Rust, and no extraction to paths of its own.
+sevenz-rust2 = { version = "=0.30.0", default-features = false, features = ["aes256", "ppmd"] }
 sha1 = { version = "0.11.0", default-features = false }
 
 [features]

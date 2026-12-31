@@ -28,8 +28,10 @@ import app.blitzfiles.core.Work
 import app.blitzfiles.core.endings
 import app.blitzfiles.core.iconFor
 import app.blitzfiles.core.outsideTestRoot
+import app.blitzfiles.core.packList
 import app.blitzfiles.core.storageRootPath
 import app.blitzfiles.favourites.Favourites
+import app.blitzfiles.groups.Groups
 import app.blitzfiles.preview.MediaIds
 import app.blitzfiles.preview.Thumbnails
 import app.blitzfiles.volumes.HomeVolumes
@@ -107,18 +109,33 @@ enum class Category(
     DUPLICATES(R.string.duplicates, { "" }, cleanup = true),
     LARGE_FILES(R.string.large_files, { "" }, cleanup = true),
     OLD_DOWNLOADS(R.string.old_downloads, { "" }, cleanup = true),
-    SPARE_APKS(R.string.apk_files, { "" }, cleanup = true);
+    SPARE_APKS(R.string.apk_files, { "" }, cleanup = true),
+    SIMILAR_PHOTOS(R.string.similar_photos, { "" }, cleanup = true),
+
+    /** One of the groups of documents. Its place goes on to say which: see [groupPlace]. */
+    GROUP(R.string.group, { "" });
 
     val selection get() = where()
+
+    /** Whether its order can be chosen. */
+    val sortable get() = !recent && !cleanup && this != OTHER
 
     /** Stands where a folder's path would. No path holds a zero byte. */
     val place = byteArrayOf(0, ordinal.toByte())
 
     companion object {
-        fun at(place: ByteArray): Category? =
-            if (place.size == 2 && place[0] == 0.toByte()) entries[place[1].toInt()] else null
+        fun at(place: ByteArray): Category? {
+            if (place.size < 2 || place[0] != 0.toByte()) return null
+            val category = entries[place[1].toInt()]
+            return category.takeIf { place.size == 2 || it == GROUP }
+        }
     }
 }
+
+/** Where the group of [key] is, as a folder's path says where a folder is. */
+fun groupPlace(key: String): ByteArray = Category.GROUP.place + key.toByteArray()
+
+fun groupKey(place: ByteArray) = String(place, 2, place.size - 2, Charsets.UTF_8)
 
 /**
  * The folders that ask to be left out of media, each ended by a slash. Recent lists nothing
@@ -223,6 +240,11 @@ object HomeStore {
 
     private var reading: FutureTask<HomeData?>? = null
 
+    /** There were groups when home was last made: room is kept for them. */
+    @Volatile
+    var groupsExpected = false
+        private set
+
     /** A test build's made-up total, free and sizes, which win until the process ends. */
     private var madeUp: Triple<Long, Long, LongArray>? = null
 
@@ -236,6 +258,7 @@ object HomeStore {
         // Read with home's numbers, so that they are there in the first frame.
         Favourites.load(context)
         HomeVolumes.load(context)
+        groupsExpected = Groups.onHome(context)
         val file = file(context)
         // Where it was before, which Android may clear.
         if (!file.exists()) File(context.cacheDir, CACHE_NAME).renameTo(file)
@@ -559,12 +582,13 @@ private fun holds(category: Category, file: TestFile): Boolean {
         Category.APPS -> kind == ICON_APK
         Category.PDFS -> kind == ICON_PDF
         Category.ARCHIVE_FILES -> kind == ICON_ARCHIVE
+        Category.GROUP -> false
         Category.RECENT -> true
         Category.OTHER -> kind !in MEDIA_KINDS
         Category.RECENT_DOWNLOADS -> file.path.startsWith(
             "${storageRootPath()}/${StorageFolders.DOWNLOAD}/")
         Category.DUPLICATES, Category.LARGE_FILES, Category.OLD_DOWNLOADS,
-        Category.SPARE_APKS -> false
+        Category.SPARE_APKS, Category.SIMILAR_PHOTOS -> false
     }
 }
 
@@ -602,14 +626,22 @@ class CategoryFiles(
  * The files of [category], newest first. Null if the query failed or [signal] was cancelled.
  * Blocking. No object is made for each file.
  */
-fun queryCategory(context: Context, category: Category, signal: CancellationSignal): CategoryFiles? {
+fun queryCategory(
+    context: Context, category: Category, signal: CancellationSignal,
+    /** Whether each file's size is needed too, to sort by. */
+    bySize: Boolean = false,
+    /** Where the list is, which says which group a group's list is. */
+    place: ByteArray = category.place,
+): CategoryFiles? {
+    if (category == Category.GROUP) return groupFiles(context, groupKey(place), bySize)
     if (category.cleanup) return CleanupStore.files(category)
     // The test build lists from the same source as its home.
     if (BuildConfig.TEST_ROOT.isNotEmpty()) {
         val files = testFiles(context).filter { holds(category, it) }
             .let { found -> if (category == Category.OTHER) found.sortedByDescending { it.size } else found }
         return packed(files.map { it.path }, LongArray(files.size) { files[it].modified }, signal,
-            if (category == Category.OTHER) LongArray(files.size) { files[it].size } else null)
+            if (category == Category.OTHER || bySize) LongArray(files.size) { files[it].size }
+            else null)
     }
     val unwanted = if (!category.recent) null else try {
         noMedia(context, signal)
@@ -617,7 +649,7 @@ fun queryCategory(context: Context, category: Category, signal: CancellationSign
         return null
     }
     val order = if (category == Category.OTHER) BIGGEST_FIRST else NEWEST_FIRST
-    val sized = category == Category.OTHER
+    val sized = category == Category.OTHER || bySize
     val columns = if (sized) arrayOf(FileColumns.DATA, FileColumns.DATE_ADDED, FileColumns.SIZE)
         else arrayOf(FileColumns.DATA, FileColumns.DATE_ADDED)
     return query(context, columns, category.selection, order, signal) {
@@ -635,18 +667,24 @@ fun queryCategory(context: Context, category: Category, signal: CancellationSign
     }
 }
 
-/**
- * Files and folders changed at or after [since] (seconds), most recently changed first, as a packed
- * list. This is where searches by time get their times from: the index holds none.
- */
-fun queryModified(
-    context: Context, since: Long, hidden: Boolean, signal: CancellationSignal,
-): ByteArray? =
-    query(context, arrayOf(FileColumns.DATA),
-        if (since > 0) "${FileColumns.DATE_MODIFIED}>=$since" else null,
-        "${FileColumns.DATE_MODIFIED} DESC, ${FileColumns._ID} DESC", signal) {
-        pack(it, signal, skipHidden = !hidden, null) {}
-    }
+/** The files of a group that are still there, newest first. */
+private fun groupFiles(context: Context, key: String, bySize: Boolean): CategoryFiles {
+    val values = LongArray(2)
+    class Present(val path: ByteArray, val size: Long, val time: Long)
+    val present = Groups.group(context, key)?.members.orEmpty().mapNotNull { member ->
+        val slash = member.path.lastIndexOf('/'.code.toByte())
+        if (slash < 0) return@mapNotNull null
+        val dir = member.path.copyOf(slash)
+        val one = packList(listOf(member.path.copyOfRange(slash + 1, member.path.size)),
+            ByteArray(1))
+        if (NativeCore.statEntries(dir, one, 0, 1, values) != 1 || values[1] < 0) null
+        else Present(member.path, values[0], values[1])
+    }.sortedByDescending { it.time }
+    return CategoryFiles(
+        packList(present.map { it.path }, ByteArray(present.size)),
+        LongArray(present.size) { present[it].time },
+        if (bySize) LongArray(present.size) { present[it].size } else null)
+}
 
 private fun <T> query(
     context: Context, columns: Array<String>, selection: String?, order: String,

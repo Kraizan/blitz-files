@@ -1,6 +1,7 @@
 //! The faults found in review of the first version, kept from coming back.
-use blitz_core::index::{Filter, TYPE_APP, TYPE_AUDIO, TYPE_DOCUMENT, TYPE_FOLDER, TYPE_IMAGE, TYPE_PDF, TYPE_SHEET, TYPE_VIDEO};
-use blitz_core::{list_dir, packed::Reader, sort_listing, Index};
+use blitz_core::index::{count_stated, search_stated, Bounds, Filter, Order, Part, Search, StatCache, TYPE_ARCHIVE, TYPE_APP, TYPE_AUDIO, TYPE_DOCUMENT, TYPE_FOLDER, TYPE_IMAGE, TYPE_PDF, TYPE_SHEET, TYPE_VIDEO};
+use blitz_core::{folder_totals, list_dir, packed::Reader, sort_listing, Index};
+use blitz_core::{FOLDERS_FIRST, FOLDER_SIZES, UNSORTED};
 use std::os::unix::ffi::OsStrExt;
 use std::sync::atomic::AtomicBool;
 
@@ -195,9 +196,26 @@ fn filtered_search_matches_reference() {
         .collect::<std::collections::BTreeMap<_, _>>();
     let mut times: Vec<&String> = everything.keys().step_by(3).collect();
     times.reverse();
-    let packed_times = blitz_core::packed::pack(times.iter().map(|p| (p.as_bytes(), 0)));
-    let dated = index.locate(&packed_times);
-    assert_eq!(dated.len(), times.len());
+    // Those files are recent, the newest first in the list's order; all others are old.
+    let stamp = |path: &str, seconds: u64| {
+        let time = std::time::UNIX_EPOCH + std::time::Duration::from_secs(seconds);
+        std::fs::File::open(path).unwrap().set_modified(time).unwrap();
+    };
+    let mut left = vec![root.clone()];
+    while let Some(folder) = left.pop() {
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let entry = entry.unwrap().path();
+            stamp(entry.to_str().unwrap(), 1_000);
+            if entry.is_dir() {
+                left.push(entry);
+            }
+        }
+    }
+    for (i, path) in times.iter().enumerate() {
+        stamp(path, 1_000_000 - i as u64);
+    }
+    let bounds = Bounds { since: 500_000, ..Bounds::NONE };
+    let stats = StatCache::new(&index);
 
     let path = |name: &str| root.join(name).to_string_lossy().into_owned();
     let sources = [path("Download"), path("WhatsApp/Media"), path("Missing")];
@@ -227,7 +245,7 @@ fn filtered_search_matches_reference() {
             };
             let wanted: Vec<&[u8]> = chosen.iter().map(|s| s.as_bytes()).collect();
             for timed in [false, true] {
-                let filter = Filter { types, sources: &wanted, dated: timed.then_some(&dated[..]) };
+                let filter = Filter { types, sources: &wanted, stated: timed.then_some((&bounds, &stats)) };
                 for limit in [1, 7, 500] {
                     for query in ["report", "report 1", "download report", "zzz"] {
                         // Unfiltered and unlimited, then filtered, then cut to the limit.
@@ -241,14 +259,24 @@ fn filtered_search_matches_reference() {
                         let found = names(&index.search_filtered(query.as_bytes(), limit, &filter, &live));
                         assert_eq!(found, reference, "{query} types={types} {chosen:?} {timed} {limit}");
                     }
+                    if !timed {
+                        continue;
+                    }
                     let reference: Vec<String> = times
                         .iter()
-                        .filter(|p| timed && keep(p, everything[**p]))
+                        .filter(|p| keep(p, everything[**p]))
+                        // Without words, folders only when asked for.
+                        .filter(|p| types != 0 || !everything[**p])
                         .map(|p| p.to_string())
                         .take(limit)
                         .collect();
-                    let found = names(&index.search_filtered(b" ", limit, &filter, &live));
-                    assert_eq!(found, reference, "newest types={types} {chosen:?} {timed} {limit}");
+                    let search = Search {
+                        query: b" ", limit, types, sources: &wanted, bounds,
+                        order: Order::Best, hidden: false,
+                    };
+                    let part = Part { index: &index, stats: &stats, skip: &[] };
+                    let found = names(&search_stated(&[part], &search, &live));
+                    assert_eq!(found, reference, "newest types={types} {chosen:?} {limit}");
                 }
             }
         }
@@ -274,7 +302,7 @@ fn sort_orders_keep_name_order_for_ties() {
     let listing = blitz_core::packed::pack(entries.iter().map(|e| (e.0.as_bytes(), e.1)));
     let order = |by, descending: bool| {
         let mut stats: Vec<i64> = entries.iter().flat_map(|e| [e.2, e.3]).collect();
-        let sorted = names(&sort_listing(&listing, by, descending, &mut stats));
+        let sorted = names(&sort_listing(&listing, by, descending, FOLDERS_FIRST, &mut stats));
         // The stats move with their entries.
         for (name, pair) in sorted.iter().zip(stats.chunks(2)) {
             let entry = entries.iter().find(|e| e.0 == name).unwrap();
@@ -312,4 +340,162 @@ fn the_recycle_bin_is_not_indexed_so_it_cannot_use_up_a_search_limit() {
     assert!(found.iter().all(|path| path.contains("report-kept")));
     assert_eq!(names(&index.list(bytes, true).unwrap()), ["Download"]);
     std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn folders_first_or_mixed_in_every_order() {
+    // (name, folder, size or total, time)
+    let entries: [(&str, u8, i64, i64); 5] =
+        [("b", 1, 70, 5), ("d", 1, 1, 40), ("a.txt", 0, 50, 30), ("c.jpg", 0, 60, 20), ("e.doc", 0, 2, 10)];
+    let listing = blitz_core::packed::pack(entries.iter().map(|e| (e.0.as_bytes(), e.1)));
+    let order = |by, descending, flags| {
+        let mut stats: Vec<i64> = entries.iter().flat_map(|e| [e.2, e.3]).collect();
+        let sorted = names(&sort_listing(&listing, by, descending, flags, &mut stats));
+        for (name, pair) in sorted.iter().zip(stats.chunks(2)) {
+            let entry = entries.iter().find(|e| e.0 == name).unwrap();
+            assert_eq!(pair, [entry.2, entry.3], "{name}");
+        }
+        sorted.join(",")
+    };
+    let first = FOLDERS_FIRST | FOLDER_SIZES;
+    let mixed = FOLDER_SIZES;
+    assert_eq!(order(0, false, first), "b,d,a.txt,c.jpg,e.doc");
+    assert_eq!(order(0, false, mixed), "a.txt,b,c.jpg,d,e.doc");
+    assert_eq!(order(0, true, first), "d,b,e.doc,c.jpg,a.txt");
+    assert_eq!(order(0, true, mixed), "e.doc,d,c.jpg,b,a.txt");
+    assert_eq!(order(1, false, first), "b,d,e.doc,c.jpg,a.txt");
+    assert_eq!(order(1, false, mixed), "b,e.doc,c.jpg,a.txt,d");
+    assert_eq!(order(1, true, mixed), "d,a.txt,c.jpg,e.doc,b");
+    // Folders by their totals.
+    assert_eq!(order(2, false, first), "d,b,e.doc,a.txt,c.jpg");
+    assert_eq!(order(2, true, first), "b,d,c.jpg,a.txt,e.doc");
+    assert_eq!(order(2, false, mixed), "d,e.doc,a.txt,c.jpg,b");
+    assert_eq!(order(2, true, mixed), "b,c.jpg,a.txt,e.doc,d");
+    // Until the totals are in, folders stay first and by name.
+    assert_eq!(order(2, true, 0), "b,d,c.jpg,a.txt,e.doc");
+    // By type, folders have none.
+    assert_eq!(order(3, false, first), "b,d,e.doc,c.jpg,a.txt");
+    assert_eq!(order(3, false, mixed), "b,d,e.doc,c.jpg,a.txt");
+    assert_eq!(order(3, true, mixed), "a.txt,c.jpg,e.doc,b,d");
+}
+
+#[test]
+fn full_paths_sort_by_their_names() {
+    let paths = ["/z/b10.txt", "/a/B2.txt", "/m/a.zip"];
+    let listing = blitz_core::packed::pack(paths.iter().map(|p| (p.as_bytes(), 0)));
+    let order = |by| names(&sort_listing(&listing, by, false, UNSORTED, &mut [])).join(",");
+    assert_eq!(order(0), "/m/a.zip,/a/B2.txt,/z/b10.txt");
+    assert_eq!(order(3), "/a/B2.txt,/z/b10.txt,/m/a.zip");
+}
+
+#[test]
+fn sizes_and_times_are_read_from_storage() {
+    let root = temp("stated");
+    std::fs::create_dir_all(root.join("Download/.hidden")).unwrap();
+    let file = |name: &str, size: usize, time: u64| {
+        std::fs::write(root.join(name), vec![0u8; size]).unwrap();
+        let at = std::time::UNIX_EPOCH + std::time::Duration::from_secs(time);
+        std::fs::File::open(root.join(name)).unwrap().set_modified(at).unwrap();
+    };
+    file("Download/small.zip", 10, 300);
+    file("Download/large.bin", 3000, 100);
+    file("Download/.hidden/h.zip", 500, 400);
+    file("middle.zip", 200, 200);
+    let index = Index::build(root.as_os_str().as_bytes(), 2).unwrap();
+    let stats = StatCache::new(&index);
+    let live = AtomicBool::new(false);
+    let found = |query: &str, types, bounds, order, hidden, limit| {
+        let search = Search {
+            query: query.as_bytes(), limit, types, sources: &[], bounds, order, hidden,
+        };
+        let part = Part { index: &index, stats: &stats, skip: &[] };
+        names(&search_stated(&[part], &search, &live))
+            .iter()
+            .map(|p| p.rsplit('/').next().unwrap().to_string())
+            .collect::<Vec<_>>()
+            .join(",")
+    };
+    let none = Bounds::NONE;
+    let over = Bounds { least: 200, ..none };
+    let between = Bounds { least: 10, most: 500, ..none };
+    assert_eq!(found("", TYPE_ARCHIVE, none, Order::Best, false, 9), "small.zip,middle.zip");
+    assert_eq!(found("", TYPE_ARCHIVE, none, Order::Best, true, 9), "h.zip,small.zip,middle.zip");
+    assert_eq!(found("zip", 0, none, Order::Largest, false, 2), "h.zip,middle.zip");
+    assert_eq!(found("zip", 0, none, Order::Newest, false, 9), "h.zip,small.zip,middle.zip");
+    assert_eq!(found("", 0, over, Order::Largest, false, 9), "large.bin,middle.zip");
+    assert_eq!(found("", 0, between, Order::Largest, false, 9), "middle.zip,small.zip");
+    let early = Bounds { since: 100, until: 300, ..none };
+    assert_eq!(found("", 0, early, Order::Newest, false, 9), "middle.zip,large.bin");
+    // Without words a filter lists files; folders only when asked for.
+    let ever = Bounds { since: 1, ..none };
+    assert_eq!(found("", 0, ever, Order::Newest, false, 9), "small.zip,middle.zip,large.bin");
+    assert_eq!(found("", TYPE_FOLDER, ever, Order::Newest, false, 9), "Download");
+    // Best match keeps the search's own order.
+    assert_eq!(found("l", 0, Bounds { most: 5000, ..none }, Order::Best, false, 9),
+        "large.bin,small.zip,middle.zip");
+    let count = |query: &str, types, bounds, hidden| {
+        let search = Search {
+            query: query.as_bytes(), limit: 1, types, sources: &[], bounds, order: Order::Best, hidden,
+        };
+        count_stated(&[Part { index: &index, stats: &stats, skip: &[] }], &search, &live)
+    };
+    // The whole number, whatever the limit; with a size there is no telling without reading.
+    assert_eq!(count("zip", 0, none, false), Some(3));
+    assert_eq!(count("", TYPE_ARCHIVE, none, false), Some(2));
+    assert_eq!(count("", TYPE_ARCHIVE, none, true), Some(3));
+    assert_eq!(count("zip", 0, over, false), None);
+    assert_eq!(count("", 0, none, false), Some(3));
+    assert_eq!(count("", TYPE_FOLDER, none, false), Some(1));
+    live.store(true, std::sync::atomic::Ordering::Relaxed);
+    assert_eq!(found("zip", 0, over, Order::Best, false, 9), "");
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn folder_totals_add_up_all_the_way_down_and_follow_no_link() {
+    let root = temp("totals");
+    let file = |name: &str, size: usize| {
+        std::fs::create_dir_all(root.join(name).parent().unwrap()).unwrap();
+        std::fs::write(root.join(name), vec![0u8; size]).unwrap();
+    };
+    file("a/one", 1);
+    file("a/b/c/two", 20);
+    file("a/.dot/three", 300);
+    file("a/.four", 4000);
+    file("z/five", 50);
+    std::fs::create_dir_all(root.join("empty")).unwrap();
+    std::os::unix::fs::symlink(root.join("z"), root.join("a/link")).unwrap();
+    let dir = root.as_os_str().as_bytes();
+    let names: [&[u8]; 4] = [b"a", b"z", b"empty", b"gone"];
+    let live = AtomicBool::new(false);
+    assert_eq!(folder_totals(dir, &names, false, &live), [21, 50, 0, 0]);
+    assert_eq!(folder_totals(dir, &names, true, &live), [4321, 50, 0, 0]);
+    assert_eq!(folder_totals(dir, &[], true, &live), [0i64; 0]);
+    let cancelled = AtomicBool::new(true);
+    assert_eq!(folder_totals(dir, &names, true, &cancelled), [-1; 4]);
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+/// What a refresh asks after a walk: whether anything changed by name since the last.
+#[test]
+fn a_walk_tells_outside_changes_by_name() {
+    let dir = std::env::temp_dir().join(format!("blitz-same-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("in")).unwrap();
+    std::fs::write(dir.join("in/a"), b"a").unwrap();
+    let walk = || blitz_core::Index::build(dir.to_str().unwrap().as_bytes(), 2).unwrap();
+    let first = walk();
+    assert!(first.same(&walk()));
+    std::fs::write(dir.join("in/a"), b"longer").unwrap();
+    assert!(first.same(&walk()), "contents aren't indexed");
+    std::fs::write(dir.join("in/b"), b"").unwrap();
+    let added = walk();
+    assert!(!first.same(&added));
+    std::fs::rename(dir.join("in/b"), dir.join("in/c")).unwrap();
+    assert!(!added.same(&walk()));
+    std::fs::rename(dir.join("in/c"), dir.join("c")).unwrap();
+    let moved = walk();
+    std::fs::rename(dir.join("c"), dir.join("in/c")).unwrap();
+    assert!(!moved.same(&walk()));
+    std::fs::remove_dir_all(dir).unwrap();
 }

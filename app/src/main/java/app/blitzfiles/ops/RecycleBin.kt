@@ -275,6 +275,7 @@ class BinScreen(
         close.visibility = if (selecting) View.VISIBLE else View.GONE
         empty.visibility = if (selecting || items.isEmpty()) View.GONE else View.VISIBLE
         val title = header.title
+        header.indented = selecting
         title.setPaddingRelative(activity.dp(if (selecting) Space.SMALL else Space.EDGE),
             title.paddingTop, title.paddingEnd, 0)
         title.title(if (selecting) activity.resources.getQuantityString(

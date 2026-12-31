@@ -1,7 +1,9 @@
 package app.blitzfiles
 
 import app.blitzfiles.volumes.VolumeWatch
+import app.blitzfiles.cleanup.CleanupStore
 import app.blitzfiles.core.Volumes
+import app.blitzfiles.core.indexFile
 import app.blitzfiles.view.Opener
 import android.app.Activity
 import android.content.Context
@@ -13,6 +15,7 @@ import android.os.Environment
 import android.os.Parcelable
 import android.view.MotionEvent
 import android.view.View
+import app.blitzfiles.browse.FolderSizes
 import app.blitzfiles.browse.BackNavigation
 import app.blitzfiles.browse.Browser
 import app.blitzfiles.browse.BrowserViews
@@ -28,7 +31,15 @@ import app.blitzfiles.core.Prefs
 import app.blitzfiles.core.RefreshRate
 import app.blitzfiles.core.SearchIndex
 import app.blitzfiles.core.storageRootPath
+import app.blitzfiles.core.keyOf
+import app.blitzfiles.external.Edited
+import app.blitzfiles.external.InstallGate
+import app.blitzfiles.external.Modes
 import app.blitzfiles.design.Fonts
+import app.blitzfiles.documents.IdleReading
+import app.blitzfiles.documents.ReadJob
+import app.blitzfiles.groups.Groups
+import app.blitzfiles.core.Work
 import app.blitzfiles.design.LayoutAudit
 import app.blitzfiles.design.Motion
 import app.blitzfiles.design.TestWindow
@@ -40,17 +51,33 @@ import app.blitzfiles.home.takeMadeUpStorage
 import app.blitzfiles.ops.Actions
 import app.blitzfiles.ops.FileActions
 import app.blitzfiles.ops.Operations
+import app.blitzfiles.ops.Screen
 import app.blitzfiles.ops.Session
 import app.blitzfiles.preview.PlayMark
 import app.blitzfiles.preview.Thumbnails
 import app.blitzfiles.search.Search
 
+/** After the first screen, before the reading job is asked for. */
+private const val JOB_DELAY_MS = 6_000L
 private const val STATE_DIR = "dir"
 private const val STATE_SCROLL = "scroll"
 private const val STATE_SETTINGS = "settings"
 
 /** The app's one screen: its life cycle, and the parts that are put together for it. */
-class MainActivity : Activity() {
+open class MainActivity : Activity() {
+    /** What the screen is made of, for a request from another app. */
+    protected class Parts(
+        val views: BrowserViews, val actions: Actions, val browser: Browser, val opener: Opener,
+    )
+
+    protected val parts get() = Parts(views, actions, browser, opener)
+
+    /** Another screen of the same process has taken over what is shared. */
+    var superseded = false
+
+    /** The parts are there and on screen. */
+    protected open fun ready() {}
+
     private lateinit var root: ByteArray
     /** Where browsing begins. */
     private lateinit var first: ByteArray
@@ -71,6 +98,8 @@ class MainActivity : Activity() {
     private lateinit var back: BackNavigation
     private lateinit var opener: Opener
     private lateinit var volumes: VolumeWatch
+    /** Reads documents while Blitz is left alone; none in another app's process. */
+    private var idle: IdleReading? = null
 
     private val refreshRate = RefreshRate(this) { browsing && pane.scrolling }
 
@@ -138,6 +167,17 @@ class MainActivity : Activity() {
         return Environment.isExternalStorageManager()
     }
 
+    override fun onStart() {
+        super.onStart()
+        Screen.started++
+        CleanupStore.pause(false)
+        // A first start says it after the first frame, in Startup.
+        if (!browsing) return
+        browser.visible(true)
+        if (!justCreated) actions.results.seen()
+        else if (Operations.finished != null) actions.results.renderStatus()
+    }
+
     override fun onResume() {
         super.onResume()
         // onCreate has just done all this, and the first frame is waiting.
@@ -153,7 +193,20 @@ class MainActivity : Activity() {
         } else if (allowed && browsing) {
             if (startup.started) home.refresh()
             search.forgetStats()
+            FolderSizes.outdatedAll()
+            // Behind the first frame back, and off this thread: other apps may have changed
+            // anything.
+            SearchIndex.resumed(indexFile(), root)
+            // What has changed by name is found by the walk, which then tells [idle].
+            if (startup.started) idle?.resume()
+            if (CleanupStore.open) CleanupStore.prune { if (!isDestroyed) browser.refresh() }
+            else browser.refresh()
             actions.selection.resumed()
+            Edited.returned {
+                browser.refreshAfter(emptySet(), setOf(keyOf(it)))
+                idle?.outdated()
+                opener.viewer?.reread(it)
+            }
             opener.viewer?.running(true)
         }
     }
@@ -162,6 +215,14 @@ class MainActivity : Activity() {
         super.onNewIntent(intent)
         takeMadeUpStorage(intent)
         Volumes.takePretend(intent)
+        takeReadNow(intent)
+    }
+
+    /** A test build started with --ez readNow true runs the reading job at once. */
+    private fun takeReadNow(intent: Intent) {
+        if (BuildConfig.TEST_LABEL.isNotEmpty() && intent.getBooleanExtra("readNow", false)) {
+            ReadJob.schedule(applicationContext, now = true)
+        }
     }
 
     /** Rotated, unfolded or resized: the same views, laid out again. */
@@ -173,6 +234,7 @@ class MainActivity : Activity() {
     }
 
     override fun onPause() {
+        idle?.pause()
         if (browsing) {
             actions.selection.settle()
             opener.viewer?.running(false)
@@ -183,7 +245,12 @@ class MainActivity : Activity() {
     }
 
     override fun onStop() {
-        if (browsing) opener.stopped()
+        Screen.started--
+        CleanupStore.pause(true)
+        if (browsing) {
+            opener.stopped()
+            browser.visible(false)
+        }
         super.onStop()
     }
 
@@ -212,7 +279,8 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         refreshRate.stop()
-        if (browsing) {
+        if (browsing && superseded) opener.destroy()
+        if (browsing && !superseded) {
             // What a sheet was still reading stops with it.
             views.hideSheet()
             search.stop()
@@ -220,6 +288,8 @@ class MainActivity : Activity() {
             SearchIndex.onChange = null
             volumes.stop()
             HomeStore.onChange = null
+            Groups.onChange = null
+            idle?.pause()
             actions.destroy()
             opener.destroy()
             if (isFinishing) HomeStore.cancel()
@@ -230,6 +300,7 @@ class MainActivity : Activity() {
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         refreshRate.touch(event)
+        idle?.touched(event)
         return super.dispatchTouchEvent(event)
     }
 
@@ -247,11 +318,17 @@ class MainActivity : Activity() {
         Thumbnails.app = applicationContext
         PlayMark.colours(getColor(R.color.play_disc), getColor(R.color.play_mark))
         makeParts()
-        search.watchField(refreshRate::typed)
+        search.watchField {
+            refreshRate.typed()
+            idle?.typed()
+        }
         SearchIndex.onChange = {
             search.forgetStats()
             search.rerun()
+            idle?.outdated()
         }
+        Groups.onChange = { home.readGroups() }
+        takeReadNow(intent)
         HomeStore.onChange = home::numbersChanged
         if (first.isEmpty()) {
             browser.showHome()
@@ -270,6 +347,7 @@ class MainActivity : Activity() {
             back.sync()
             true
         }
+        ready()
     }
 
     /** Makes each part with what it needs, then gives each what was made after it. */
@@ -291,6 +369,18 @@ class MainActivity : Activity() {
         topBar = TopBar(this, views, root, pane, browser, search, actions)
         menus = Menus(this, views, browser, lister, home, search, actions, topBar)
         startup = Startup(this, views, root, pane, search, actions, home)
+        if (!Modes.active) {
+            val reading = IdleReading(this) {
+                opener.showing || pane.scrolling || Operations.running != null
+            }
+            idle = reading
+            startup.onSettled = {
+                reading.resume()
+                Work.main.postDelayed({
+                    Work.home.execute { ReadJob.schedule(applicationContext) }
+                }, JOB_DELAY_MS)
+            }
+        }
         back = BackNavigation(this, views, browser, search, menus, actions, opener, ::leave)
 
         lister.check = browser::check
@@ -298,6 +388,7 @@ class MainActivity : Activity() {
         pane.actions = actions
         pane.opener = opener
         files.inBlitz = opener::openFile
+        files.mayInstall = { InstallGate.allowed(this, views) }
         pane.browser = browser
         pane.lister = lister
         pane.search = search

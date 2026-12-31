@@ -1,13 +1,16 @@
 package app.blitzfiles.archive
 
-/** ZIP files in the native library; see native/src/archive.rs for the encodings. */
+/** ZIP, RAR and 7z files in the native library (RAR and 7z are only read); see native/src/archive.rs for the encodings. */
 object NativeArchive {
     init {
         System.loadLibrary("blitz")
     }
 
-    /** What the folder [inner] of [zip] holds, from its central directory, in name order. */
-    external fun list(zip: ByteArray, inner: ByteArray): ByteArray?
+    /**
+     * What the folder [inner] of [zip] holds, in name order, from the archive's list of files.
+     * [password] is for a list that is itself encrypted, empty for none.
+     */
+    external fun list(zip: ByteArray, inner: ByteArray, password: ByteArray): ByteArray?
 
     /** [chosen] is a packed list of paths inside [zip], empty for all; [password] empty for none. */
     external fun extract(

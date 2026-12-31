@@ -363,7 +363,11 @@ class Sheets(
     }
 
     /** Groups of choices, each side by side. Their actions close the sheet. */
-    fun choices(title: String, meta: String, groups: List<Group>) {
+    fun choices(
+        title: String, meta: String, groups: List<Group>,
+        /** Rows with a switch, under the groups. */
+        switches: List<SheetItem> = emptyList(),
+    ) {
         val content = content()
         content.put(heading(title, meta))
         for (group in groups) {
@@ -378,6 +382,8 @@ class Sheets(
                     Style.SECONDARY) { item.action?.invoke() }
             }))
         }
+        // Without icons beside them, they start where the headings do.
+        switches.forEach { content.put(row(it, iconRoom = false), Frame.LABEL_ABOVE) }
         open(title, content)
     }
 
@@ -387,7 +393,8 @@ class Sheets(
         closed = onClose
     }
 
-    private fun row(item: SheetItem) = LinearLayout(activity).apply {
+    /** [iconRoom] keeps a menu's rows in line, with an icon or without. */
+    private fun row(item: SheetItem, iconRoom: Boolean = true) = LinearLayout(activity).apply {
         gravity = Gravity.CENTER_VERTICAL
         minimumHeight = activity.dp(Frame.ROW)
         foreground = activity.pressTint()
@@ -396,9 +403,11 @@ class Sheets(
         val side = activity.dp(Style.ICON)
         val icon = ImageView(activity)
         if (item.icon != 0) icon.setImageDrawable(activity.tintedIcon(item.icon))
-        addView(icon, LinearLayout.LayoutParams(side, side).apply {
-            marginEnd = activity.dp(Frame.ICON_GAP)
-        })
+        if (iconRoom || item.icon != 0) {
+            addView(icon, LinearLayout.LayoutParams(side, side).apply {
+                marginEnd = activity.dp(Frame.ICON_GAP)
+            })
+        }
         addView(activity.sheetText(item.label, Style.BODY, ENTRY_LINE),
             LinearLayout.LayoutParams(0, WRAP, 1f))
         val on = item.checked
@@ -422,8 +431,9 @@ class Sheets(
     private fun place(panel: View, windowInsets: WindowInsets?) {
         // A test window has no bars of its own.
         val real = windowInsets.takeUnless { BuildConfig.TEST_LABEL.isNotEmpty() && TestWindow.active }
-        val insets = real?.getInsets(
-            WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+        // The keyboard too, for a sheet with a field in it.
+        val insets = real?.getInsets(WindowInsets.Type.systemBars() or
+            WindowInsets.Type.displayCutout() or WindowInsets.Type.ime())
         val params = panel.layoutParams as FrameLayout.LayoutParams
         params.width = if (activity.resources.configuration.screenWidthDp > Space.WIDEST)
             activity.dp(Space.WIDEST) else MATCH

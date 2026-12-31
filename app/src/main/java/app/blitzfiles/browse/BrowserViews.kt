@@ -11,6 +11,7 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import android.view.WindowInsets
 import android.view.WindowInsetsAnimation
 import android.view.inputmethod.EditorInfo
@@ -94,6 +95,9 @@ class SoftLine(context: Context) : View(context) {
     }
 }
 
+/** The tag of a dock bar whose first thing is an icon button. */
+const val LEADS_WITH_ICON = "leads with icon"
+
 /**
  * The dock, and above it home or the list under its title. What only the list needs is made when
  * it is first needed.
@@ -123,7 +127,10 @@ class BrowserViews(
      */
     fun showTools(sort: Boolean, grid: Boolean?) {
         if (!headerParts.isInitialized()) return
-        header.inset = activity.dp(if (grid == true) CELL_INSET else ROW_INSET)
+        // With no choice to offer, as while selecting, the list is as it was: the header must
+        // keep its height.
+        val cells = grid ?: (listPart.isInitialized() && list.layoutManager is GridLayoutManager)
+        header.inset = activity.dp(if (cells) CELL_INSET else ROW_INSET)
         if (sort || sortButton != null) {
             val button = sortButton
                 ?: header.tool(R.drawable.ic_sort, R.string.sort_by, onSort).also {
@@ -166,6 +173,7 @@ class BrowserViews(
                     .apply { marginStart = activity.dp(Space.BUTTON_EDGE) })
             }
         button.visibility = if (selecting) View.VISIBLE else View.GONE
+        header.indented = selecting
         val start = activity.dp(if (selecting) Space.SMALL else Space.EDGE)
         title.setPaddingRelative(start, title.paddingTop, title.paddingEnd, 0)
         // A title of two lines gives way to one of one: the list stays put all the same.
@@ -360,6 +368,10 @@ class BrowserViews(
 
     private var chips: View? = null
 
+    /** Whether a finger is on the screen's content. */
+    var touching = false
+        private set
+
     /** Puts [view] just above the dock, or takes it away. */
     fun showChips(view: View?) {
         if (view === chips) return
@@ -438,9 +450,19 @@ class BrowserViews(
         if (bar === dockBar) return
         dockBar?.let(dock::removeView)
         dockBar = bar
+        // A bar of buttons ends as far from the side as it starts; the field's row has the
+        // menu button, whose icon stands in by itself.
         if (bar != null) dock.addView(bar, LinearLayout.LayoutParams(
             // A plain view would take all the height there is, and leave the screen none.
-            MATCH, Space.dockRow(bar === noBar, WRAP)))
+            MATCH, Space.dockRow(bar === noBar, WRAP))
+            .apply {
+                marginEnd = activity.dp(Frame.DOCK_START - Frame.DOCK_END)
+                // A bar that leads with an icon button: its icon stands where the header's
+                // does, not the button's empty edge.
+                if (bar?.tag == LEADS_WITH_ICON) {
+                    marginStart = activity.dp(Space.BUTTON_EDGE - Frame.DOCK_START)
+                }
+            })
         searchRow.visibility = if (bar == null) View.VISIBLE else View.GONE
         dockPadding()
         // The new row rises; the old one has gone.
@@ -553,7 +575,15 @@ class BrowserViews(
     private fun cover() {
         covered = noted + played
         if (emptyPart.isInitialized()) emptyPart.value.setPadding(0, 0, 0, covered)
-        // The player stays, so home ends above it.
+        // The player stays, so home ends above it. A message passes, so home only scrolls clear.
+        home?.let { shown ->
+            val scroll = shown as? ScrollView ?: return@let
+            if (noted >= scroll.paddingBottom || scroll.canScrollVertically(1) ||
+                !scroll.canScrollVertically(-1)) {
+                scroll.clipToPadding = false
+                scroll.setPadding(0, 0, 0, noted)
+            }
+        }
         home?.let { shown ->
             val params = shown.layoutParams as? ViewGroup.MarginLayoutParams
             if (params != null && params.bottomMargin != played) {
@@ -583,8 +613,14 @@ class BrowserViews(
         override fun dispatchTouchEvent(event: MotionEvent): Boolean {
             // Before the views see the lift, so that what it starts can move.
             when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> Motion.hold()
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> Motion.release()
+                MotionEvent.ACTION_DOWN -> {
+                    touching = true
+                    Motion.hold()
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    touching = false
+                    Motion.release()
+                }
             }
             return super.dispatchTouchEvent(event)
         }
@@ -827,10 +863,36 @@ class BrowserViews(
     fun showMenu(@StringRes title: Int, about: About?, entries: List<SheetItem>) =
         sheets.menu(activity.getString(title), about, entries)
 
+    /** Where home was scrolled to when something covered it. */
+    private var homeScroll = -1
+
+    /**
+     * A cover without the dock leaves home more room, and so less to scroll: home would come back
+     * short of where it was. Its place is set again before the first frame that shows it.
+     */
+    private fun keepHomeScroll(covered: Boolean) {
+        val view = home ?: return
+        if (covered) {
+            if (homeScroll < 0 && homeShown) homeScroll = view.scrollY
+            return
+        }
+        val at = homeScroll
+        homeScroll = -1
+        if (at < 0 || !homeShown) return
+        view.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                view.viewTreeObserver.removeOnPreDrawListener(this)
+                view.scrollY = at
+                return true
+            }
+        })
+    }
+
     /** TalkBack should reach [front] only, or everything if there is nothing in front. */
     private fun hideBehind(front: View?) {
         // What an opaque cover hides is not drawn either.
         val covered = this.front != null
+        keepHomeScroll(covered)
         val under = listOfNotNull(home, if (listPart.isInitialized()) list else null,
             if (emptyPart.isInitialized()) emptyPart.value else null)
         for (view in under) {

@@ -9,7 +9,10 @@ import java.nio.ByteOrder
 /** One file a scan found. [set] numbers the identical files it is one of. */
 class Item(val path: ByteArray, val size: Long, val time: Long, val set: Int = 0)
 
-enum class Section { DUPLICATES, LARGE, OLD_DOWNLOADS, APKS }
+enum class Section(
+    /** Its files stand in sets, of which the first is the one to keep. */
+    val inSets: Boolean = false,
+) { DUPLICATES(true), SIMILAR(true), LARGE, OLD_DOWNLOADS, APKS }
 
 /** What a scan found, less what has since left its place. Main thread only. Needs no Android. */
 class Findings {
@@ -50,20 +53,28 @@ class Findings {
         return true
     }
 
-    /** The files of [section] still there; a set with one file left is no longer a duplicate. */
+    /** All that was found for [section], whether or not it is still in its place. */
+    @Synchronized
+    fun all(section: Section) = found[section].orEmpty()
+
+    /** Whether [item] has not been taken from its place. */
+    @Synchronized
+    fun stays(item: Item) = left(item)
+
+    /** The files of [section] still there; a set with one file left is no set. */
     @Synchronized
     fun items(section: Section): List<Item> {
         val there = found[section].orEmpty().filter(::left)
-        if (section != Section.DUPLICATES) return there
+        if (!section.inSets) return there
         val counts = HashMap<Int, Int>()
         for (item in there) counts[item.set] = (counts[item.set] ?: 0) + 1
         return there.filter { counts.getValue(it.set) > 1 }
     }
 
-    /** What deleting would give back: of identical files, all but the newest of each set. */
+    /** What deleting would give back: of files in sets, all but the first of each. */
     private fun spare(section: Section): List<Item> {
         val items = items(section)
-        if (section != Section.DUPLICATES) return items
+        if (!section.inSets) return items
         return items.filterIndexed { i, item -> i > 0 && items[i - 1].set == item.set }
     }
 
@@ -82,6 +93,17 @@ class Findings {
     }
 
     companion object {
+        /**
+         * The sets of which [chosen] takes every file that is [there], as the first such file of
+         * each: the one to keep. [members] lists the sets one after another, best first.
+         */
+        fun wholeSets(
+            members: List<Item>, chosen: Set<String>, there: (Item) -> Boolean,
+        ): List<Item> = members.groupBy { it.set }.values.mapNotNull { set ->
+            val left = set.filter(there)
+            left.firstOrNull()?.takeIf { left.all { keyOf(it.path) in chosen } }
+        }
+
         /** Reads [sections] sections, as native/src/cleanup.rs writes them. */
         fun read(data: ByteArray, sections: Int): List<List<Item>> {
             val from = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN)

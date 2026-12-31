@@ -57,21 +57,30 @@ private const val LINES = 2f
 /** Between the name and the size where they share a line. */
 const val AFTER_NAME = 6f
 const val MAP_GAP = 3f
-/** How high over an area's foot its lowest line stands. */
-private const val FOOT = 8f
-/** Between an area's lines as the drawing has them, sp: under a figure, and up to its name. */
-private const val TALL_UNDER = 7f
-private const val MID_UNDER = 6f
-private const val TALL_TITLE = 31f
-/** What a name needs beyond its own width, in the display face and in bold. */
-private const val DISPLAY_ROOM = 8f
-private const val BOLD_ROOM = 5f
+/** What words keep over and under themselves, from the line's own box to the area's edge. */
+const val PAD = 8f
+/** From a large name's baseline to its figure's, as a part of the figure's text size. */
+private const val FIGURE_STEP = 4f / 3
+/** What a name needs beyond its own width and the clearances. */
+private const val SPARE = 2f
+/** The least height of a row of the map. */
+private const val LOW_ROW = 34f
+
+/** From the large name's baseline to the figure's, which grows as the figure does. */
+private fun figureStep(ink: Ink) = ink.sp(Type.AREA_FIGURE.sp) * FIGURE_STEP
+
+/** How high the large name over its figure is, line boxes and all. */
+private fun tallWords(ink: Ink) = ink.ascent(Type.AREA_TALL_NAME) + figureStep(ink) +
+    ink.descent(Type.AREA_VALUE)
 
 /**
  * From this visible height an area shows its name and size in the display face: its two lines
- * with the large figure, and the capitals of the name over them.
+ * with the large figure, and the room over and under them.
  */
-fun tallFrom(ink: Ink) = FOOT + ink.sp(TALL_TITLE) + ink.sp(Type.AREA_TALL_NAME.sp)
+fun tallFrom(ink: Ink) = tallWords(ink) + 2 * PAD
+
+/** The least height of a row that holds a small name over its size. */
+fun lowRow(ink: Ink) = maxOf(LOW_ROW, smallWords(ink) + 2 * PAD + MAP_GAP)
 
 /** A baseline as the drawing has it: the text centred in a line of [line] sp from [top]. */
 private fun Ink.baseline(top: Float, line: Float, type: Type) =
@@ -86,22 +95,55 @@ fun smallWords(ink: Ink) = ink.ascent(Type.AREA_NAME) + ink.descent(Type.AREA_NA
     ink.ascent(Type.AREA_VALUE) + ink.descent(Type.AREA_VALUE)
 
 /**
- * How wide each area has to be for its name, and in a thin row for its name and size on one
- * line, clear of the cuts at both sides.
+ * How wide each area has to be for its name and size, one over the other, clear of the cuts at
+ * both sides.
  */
 fun nameWidths(names: Array<String>, values: Array<String>, ink: Ink): NameWidths {
-    // The cuts lean, so a line of text has less than the area's middle width.
-    fun room(type: Type) = 2 * (CLEAR + MAP_GAP / 2) +
-        if (type.face == Face.DISPLAY) DISPLAY_ROOM else BOLD_ROOM
-    fun set(type: Type) = FloatArray(names.size) { ink.width(names[it], type) + room(type) }
-    val small = set(Type.AREA_SMALLER)
-    val lines = LOW.map { (named, sized) ->
-        FloatArray(names.size) {
-            ink.width(names[it], named) + AFTER_NAME + ink.width(values[it], sized) + room(named)
-        }
+    fun set(named: Type, sized: Type, block: Float, broken: Boolean = false) = FloatArray(names.size) {
+        val value = values[it]
+        val figure = if (sized == Type.AREA_FIGURE || sized == Type.AREA_MID_FIGURE) {
+            val at = unitAt(value)
+            ink.width(value.substring(0, at), sized) + ink.width(value.substring(at), sized.unit)
+        } else ink.width(value, sized)
+        // The cuts lean, so two lines of text have less than the area's middle width.
+        val parts = if (broken) halves(names[it]) else null
+        val name = if (parts == null) ink.width(names[it], named)
+            else maxOf(ink.width(parts.first, named), ink.width(parts.second, named))
+        maxOf(name, figure) + 2 * (CLEAR + MAP_GAP / 2) +
+            block * Style.TAN + SPARE
     }
-    return NameWidths(listOf(set(Type.AREA_TALL_NAME), set(Type.AREA_MID_NAME), small),
-        listOf(set(Type.AREA_NAME), small), lines, tallFrom(ink) + MAP_GAP / 2)
+    val words = smallWords(ink)
+    val high = tallWords(ink)
+    val small = set(Type.AREA_SMALLER, Type.AREA_SMALLER_VALUE, words)
+    return NameWidths(
+        listOf(set(Type.AREA_TALL_NAME, Type.AREA_FIGURE, high),
+            set(Type.AREA_MID_NAME, Type.AREA_MID_FIGURE, high), small),
+        listOf(set(Type.AREA_NAME, Type.AREA_VALUE, words),
+            set(Type.AREA_NAME, Type.AREA_VALUE, words), small,
+            // Where even that is too much, as with all six in one low row, the names alone.
+            FloatArray(names.size) {
+                ink.width(names[it], Type.AREA_SMALLER) + 2 * (CLEAR + MAP_GAP / 2) +
+                    words * Style.TAN + SPARE
+            }),
+        tallFrom(ink) + MAP_GAP, lowRow(ink), maxOf(LOW_ROW, words + MAP_GAP + 1),
+        listOf(set(Type.AREA_TALL_NAME, Type.AREA_FIGURE, high + lineStep(ink), true),
+            set(Type.AREA_MID_NAME, Type.AREA_MID_FIGURE, high + lineStep(ink), true), small),
+        tallFrom(ink) + lineStep(ink) + MAP_GAP)
+}
+
+/** From one line of a broken name to the next. */
+private fun lineStep(ink: Ink) = ink.sp(Type.AREA_TALL_NAME.sp * 1.2f)
+
+/** A name of several words as two lines, the last word on the second. */
+private fun halves(name: String): Pair<String, String>? {
+    val at = name.lastIndexOf(' ')
+    return if (at > 0) name.substring(0, at) to name.substring(at + 1) else null
+}
+
+/** Where a size's unit starts, after its figure and the space. */
+private fun unitAt(value: String): Int {
+    val digits = value.indexOfLast(Char::isDigit) + 1
+    return if (value.getOrNull(digits)?.isWhitespace() == true) digits + 1 else digits
 }
 
 /** How an area's words are set, the largest first: its name and its size switch together. */
@@ -197,18 +239,17 @@ private class AreaWords(
         room(word.baseline, word.x)
 
     /**
-     * The name and the size in the first style that takes both, or else the name alone, and
-     * failing that nothing. Never the size alone, and nothing cut short.
+     * The first of [styles] that takes all its words, the name being all of each but the last;
+     * or else a name alone, and failing that nothing. Never the size alone, and nothing cut
+     * short.
      */
-    private fun add(styles: List<Pair<Word, Word>>) {
+    private fun add(styles: List<List<Word>>, from: Int = this.from) {
         val left = styles.drop(minOf(from, styles.lastIndex))
-        val both = left.firstOrNull { (a, b) -> b.baseline <= foot && fits(a) && fits(b) }
-        if (both != null) {
-            out.add(both.first)
-            out.add(both.second)
-        } else {
-            left.map { it.first }.firstOrNull(::fits)?.let(out::add)
+        val all = left.firstOrNull { words ->
+            words.last().baseline <= foot && words.all(::fits)
         }
+        if (all != null) out.addAll(all)
+        else left.map { it.first() }.firstOrNull(::fits)?.let(out::add)
     }
 
     private fun left(after: Float, textTop: Float) =
@@ -217,26 +258,32 @@ private class AreaWords(
             along(p[0], p[1], p[6], p[7], textTop) + MAP_GAP / 2 + CLEAR)
 
     private fun tall() {
-        val digits = value.indexOfLast(Char::isDigit) + 1
-        val space = if (value.getOrNull(digits)?.isWhitespace() == true) digits + 1 else digits
-        add(HIGH.map { (named, sized) ->
+        val space = unitAt(value)
+        val styles = ArrayList<List<Word>>()
+        var before = 0
+        HIGH.forEachIndexed { at, (named, sized) ->
+            if (at == from) before = styles.size
             val plain = named == Type.AREA_SMALLER
-            // Each style has its own space between the lines.
-            val figure = when (named) {
-                Type.AREA_TALL_NAME -> foot - FOOT - ink.sp(TALL_UNDER)
-                Type.AREA_MID_NAME -> foot - FOOT - ink.sp(MID_UNDER)
-                else -> foot - FOOT - ink.descent(sized)
-            }
-            val title = when (named) {
-                Type.AREA_TALL_NAME -> foot - FOOT - ink.sp(TALL_TITLE)
-                else -> figure - ink.ascent(sized) - LINES - ink.descent(named)
-            }
+            // The size's baseline is as high over the foot in every style and every row, low
+            // ones too: figures have nothing below it.
+            val figure = foot - PAD - ink.descent(Type.AREA_VALUE)
+            val title = if (named == Type.AREA_TALL_NAME) figure - figureStep(ink)
+                else figure - ink.ascent(sized) - LINES - ink.descent(named)
             val x = left(AFTER_TALL, title - ink.ascent(named))
-            Word(name, x, title, named) to
-                if (plain) Word(value, x, figure, sized)
+            val size = if (plain) Word(value, x, figure, sized)
                 else Word(value.substring(0, space), x, figure, sized,
                     unit = value.substring(space))
-        })
+            styles.add(listOf(Word(name, x, title, named), size))
+            // In the same style over two lines, before a smaller one.
+            val parts = halves(name)
+            val upper = title - lineStep(ink)
+            if (!plain && parts != null && upper - ink.ascent(named) >= top + PAD) {
+                val start = left(AFTER_TALL, upper - ink.ascent(named))
+                styles.add(listOf(Word(parts.first, start, upper, named),
+                    Word(parts.second, start, title, named), size.copy(x = start)))
+            }
+        }
+        add(styles, before)
     }
 
     private fun oneLine() {
@@ -246,7 +293,7 @@ private class AreaWords(
                 maxOf(0f, (foot - top - ink.ascent(named) - ink.descent(named)) / 2)
             val word = Word(name, left(AFTER_SMALL, start), start + ink.ascent(named), named)
             // There is no line for a size.
-            word to word.copy(baseline = foot + height)
+            listOf(word, word.copy(baseline = foot + height))
         })
     }
 
@@ -256,8 +303,8 @@ private class AreaWords(
                 LINES - ink.ascent(sized) - ink.descent(sized)) / 2)
             val title = start + ink.ascent(named)
             val x = left(AFTER_SMALL, start)
-            Word(name, x, title, named) to Word(value, x,
-                title + ink.descent(named) + LINES + ink.ascent(sized), sized)
+            listOf(Word(name, x, title, named), Word(value, x,
+                title + ink.descent(named) + LINES + ink.ascent(sized), sized))
         })
     }
 }

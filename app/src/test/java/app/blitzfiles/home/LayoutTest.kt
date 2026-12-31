@@ -29,6 +29,8 @@ class LayoutTest {
         override fun recentHead() = Heading(sp(11f), dp(18), dp(19))
         override fun cardText() = dp(4) + sp(16f) + sp(14f)
         override fun typesHead() = Heading(sp(14f))
+        override fun group() = maxOf(dp(48), sp(17f) + dp(8))
+        override fun groupInset() = (group() - maxOf(dp(36), sp(17f) + dp(8))) / 2
         override fun type(width: Int, least: Int) = maxOf(least, dp(32) + sp(16f) + sp(14f))
         override fun place(width: Int, least: Int) = maxOf(least, sp(20f) + dp(16))
     }
@@ -96,25 +98,65 @@ class LayoutTest {
     }
 
     @Test
-    fun aPhoneAtNormalTextShowsAllOfHome() {
-        for ((width, height) in upright.filter { it.second >= 780 }) {
+    fun aPhoneHasItsComfortableHeightsAndScrolls() {
+        for ((width, height) in upright.filter { it.second >= 780 && it.first < 600 }) {
             val plan = plan(width, height, 1f, 1f, true)
-            assertTrue("${width}x$height: ${plan.bottom}", plan.bottom <= height - 144)
+            assertEquals("${width}x$height", 144, plan.map!!.height)
+            assertEquals("${width}x$height", 88, plan.picture)
         }
+        // Nothing gives way to the groups.
+        val groups = homePlan(360, 636, 1f, false, true, Fake(1f, 1f), hasGroups = true)
+        assertEquals(144, groups.map!!.height)
+        assertEquals(88, groups.picture)
+        assertTrue(groups.places.last().bottom > 636)
     }
 
     @Test
-    fun theAppsNameTakesAThinStripAndTheMapHasTheRest() {
+    fun theAppsNameTakesAThinStrip() {
         val plan = plan(360, 780, 1f, 1f, true)
         assertEquals(6, plan.title.top)
         assertEquals(10, plan.free.top - plan.title.bottom)
         assertTrue(plan.free.top <= 32)
-        // Room for a tall row over two thin ones of 34.
-        assertEquals(125, plan.map!!.height)
-        assertEquals(82, plan.picture)
         // With the dock's 8, ten over the search field.
-        assertEquals(636, plan.bottom)
-        assertEquals(634, plan.places[1].bottom)
+        assertEquals(plan.places.last().bottom + 2, plan.bottom)
+    }
+
+    @Test
+    fun storageTakesARowAndTheBinAndFreeUpSpaceShareOne() {
+        for (scale in listOf(1f, 1.3f)) {
+            val plan = plan(360, 780, scale, 1f, true)
+            val (storage, bin, free) = plan.places
+            assertEquals(328, storage.width)
+            assertEquals(bin.top, free.top)
+            assertEquals(bin.right, free.left)
+            assertEquals(listOf(16, 344), listOf(bin.left, free.right))
+            assertEquals(storage.height, bin.height)
+            assertTrue(bin.top > storage.bottom)
+        }
+        // A card or drive has a row of its own under internal storage.
+        val (storage, card, bin, free) =
+            homePlan(360, 636, 1f, false, true, Fake(1f, 1f), placeCount = 4).places
+        assertEquals(328, card.width)
+        assertTrue(card.top > storage.bottom && bin.top > card.bottom)
+        assertEquals(bin.top, free.top)
+        // While choosing for another app there is neither, and each has its row.
+        val alone = homePlan(360, 636, 1f, false, true, Fake(1f, 1f), placeCount = 2,
+            paired = false).places
+        assertEquals(listOf(328, 328), alone.map { it.width })
+    }
+
+    @Test
+    fun theFootOfTheScreenDoesNotCutThroughWords() {
+        for (viewport in 560..900) {
+            val plan = homePlan(360, viewport, 1f, false, true, Fake(1f, 1f))
+            val rows = plan.places
+            val pushed = rows[0].top - plan.types.maxOf { it.bottom }
+            assertTrue("$viewport: $pushed", pushed in 12..24)
+            val middle = rows[0].top + rows[0].height / 2
+            // Either above the words, well below them, or too far to be worth a gap.
+            assertTrue("$viewport: $middle", viewport <= middle - 10 || viewport >= middle + 10 ||
+                viewport - (middle - 10) > 12)
+        }
     }
 
     /** The gaps over and under Recent and over and under File types, and over the places. */
@@ -134,7 +176,7 @@ class LayoutTest {
     fun aTallPhoneSpacesHomeByWhatIsSeen() {
         val plan = plan(360, 780, 1f, 1f, true)
         assertEquals(listOf(22, 10, 22, 10, 12), gaps(plan))
-        assertTrue(plan.picture in 80..86)
+        assertEquals(88, plan.picture)
         assertEquals(listOf(null, null, 22, 10, 12), gaps(plan(360, 780, 1f, 1f, false)))
     }
 
@@ -224,31 +266,52 @@ class LayoutTest {
         }
     }
 
-    @Test
-    fun threePlacesShareOneRowAboveTheFold() {
-        for (scale in listOf(1f, 1.3f)) {
-            val viewport = 780 - 144
-            val plan = homePlan(360, viewport, 1f, false, true, Stacked(scale), placeCount = 3)
-            val (first, second, third) = plan.places
-            assertEquals(listOf(first.top, first.top), listOf(second.top, third.top))
-            assertEquals(listOf(first.width, first.width), listOf(second.width, third.width))
-            assertTrue("$scale: $first", first.bottom <= viewport)
-        }
-        // Four make two rows of two.
-        val four = homePlan(360, 636, 1f, false, true, Fake(1f, 1f), placeCount = 4).places
-        assertEquals(four[0].top, four[1].top)
-        assertEquals(four[2].top, four[3].top)
-        assertTrue(four[2].top > four[0].bottom)
-    }
-
-    /** A narrow place has its icon and two lines of label over its second line. */
-    private class Stacked(private val scale: Float) : HomeMeasure by Fake(1f, scale) {
-        override fun place(width: Int, least: Int) =
-            maxOf(least, 16 + 26 + 2 * ceil(16f * scale).toInt() + ceil(14f * scale).toInt())
-    }
-
     private class Favoured(density: Float, scale: Float) : HomeMeasure by Fake(density, scale) {
         private val row = (48 * density).toInt()
         override fun favourite() = row
     }
+
+    /** The row of groups takes its own room; favourites squeeze nothing. */
+    @Test
+    fun theGroupsRowKeepsItsPlaceAndItsGaps() = each { width, height, scale, density, recent ->
+        val wide = (width * density).toInt()
+        val viewport = maxOf(0, ((height - 144) * density).toInt())
+        val measure = Favoured(density, scale)
+        val large = scale >= 1.5f
+        val bare = homePlan(wide, viewport, density, large, recent, measure, placeCount = 3,
+            hasGroups = true)
+        val plan = homePlan(wide, viewport, density, large, recent, measure, true, 3,
+            hasGroups = true)
+        val at = "${width}x$height at $scale, density $density"
+        val row = plan.groups!!
+        val inset = measure.groupInset()
+        assertTrue(at, row.left >= 0 && row.right <= wide && row.height >= 48 * density - 1)
+        assertTrue(at, plan.boxes.filter { it !== row }.none { overlap(it, row) })
+        val over = plan.recent?.takeIf { it.left == row.left }
+        if (over != null) assertEquals(at, (12 * density + 0.5f).toInt(),
+            row.top + inset - over.bottom)
+        // Favourites change nothing over them.
+        assertEquals(at, bare.map, plan.map)
+        assertEquals(at, bare.picture, plan.picture)
+        assertEquals(at, bare.folded, plan.folded)
+        assertEquals(at, bare.groups, plan.groups)
+    }
+
+    /** A phone's home keeps its gaps and its map's height, and scrolls where that doesn't fit. */
+    @Test
+    fun nothingIsSqueezedBelowItsLeast() {
+        for ((width, height) in upright.filter { it.first < 600 }) for (scale in listOf(1f, 1.3f)) {
+            val plan = plan(width, height, scale, 1f, true)
+            val at = "${width}x$height at $scale"
+            val (over, under, overTypes, underTypes, places) = gaps(plan)
+            assertEquals(at, 22 to 10, over to under)
+            if (overTypes != null) assertEquals(at, 22 to 10, overTypes to underTypes)
+            assertTrue("$at: $places", places!! in 12..24)
+            plan.map?.let { assertTrue("$at: ${it.height}", it.height >= 125) }
+            if (height - 144 >= 620) assertEquals(at, 88, plan.picture)
+        }
+    }
+
+    private fun overlap(a: Box, b: Box) =
+        a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
 }

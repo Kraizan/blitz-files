@@ -52,6 +52,8 @@ class PdfView(context: Context) : FrameLayout(context), ComponentCallbacks2 {
     /** The caller's: never recycled here. */
     private var preview: Bitmap? = null
     private var pages = 0
+    /** Where to begin, from 0, once the pages are known. */
+    private var start = 0
     private var page = 0
     private var busy = false
     private var forward = true
@@ -96,8 +98,9 @@ class PdfView(context: Context) : FrameLayout(context), ComponentCallbacks2 {
      * Shows the file at [path]. [preview], from [PdfPreviews] and so shaped like the first page,
      * is on screen as page 1 until that page is sharp.
      */
-    fun open(path: ByteArray, preview: Bitmap?) {
+    fun open(path: ByteArray, preview: Bitmap?, at: Int = 0) {
         close()
+        start = at
         this.preview = preview
         stats.opened()
         // Until the count is known there is one page, the preview's.
@@ -169,7 +172,9 @@ class PdfView(context: Context) : FrameLayout(context), ComponentCallbacks2 {
         pages = count
         store.reset(count)
         layout.reset(count, preview?.let { it.height.toFloat() / it.width } ?: PageLayout.A4)
-        view.moveTo(view.x, view.y)
+        val at = start.coerceIn(0, count - 1)
+        start = 0
+        view.moveTo(view.x, if (at > 0) layout.top(at).toDouble() else view.y)
         report()
         pump()
         invalidate()

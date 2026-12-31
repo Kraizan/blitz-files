@@ -1,19 +1,17 @@
 package app.blitzfiles.preview
 
-import app.blitzfiles.core.Volumes
-import android.graphics.Bitmap
-import android.graphics.RectF
-import app.blitzfiles.view.pdf.PdfPreviews
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Rect
+import android.graphics.RectF
 import android.os.Build
 import android.provider.MediaStore
 import android.text.TextUtils
@@ -25,9 +23,9 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import app.blitzfiles.NativeCore
 import app.blitzfiles.R
+import app.blitzfiles.archive.isArchiveCopy
 import app.blitzfiles.core.Dates
 import app.blitzfiles.core.ICON_APK
-import app.blitzfiles.archive.isArchiveCopy
 import app.blitzfiles.core.ICON_ARCHIVE
 import app.blitzfiles.core.ICON_AUDIO
 import app.blitzfiles.core.ICON_DOCUMENT
@@ -39,6 +37,7 @@ import app.blitzfiles.core.ICON_PDF
 import app.blitzfiles.core.ICON_SHEET
 import app.blitzfiles.core.ICON_VIDEO
 import app.blitzfiles.core.Perf
+import app.blitzfiles.core.Volumes
 import app.blitzfiles.core.Work
 import app.blitzfiles.core.iconFor
 import app.blitzfiles.core.isWithin
@@ -46,6 +45,7 @@ import app.blitzfiles.core.markText
 import app.blitzfiles.core.nameIn
 import app.blitzfiles.core.packList
 import app.blitzfiles.core.parentPath
+import app.blitzfiles.core.textOf
 import app.blitzfiles.core.walkFiles
 import app.blitzfiles.design.Fill
 import app.blitzfiles.design.Fonts
@@ -64,7 +64,9 @@ import app.blitzfiles.design.listWidth
 import app.blitzfiles.design.sheetText
 import app.blitzfiles.design.slanted
 import app.blitzfiles.design.spPx
+import app.blitzfiles.external.isIncomingCopy
 import app.blitzfiles.ops.FileActions
+import app.blitzfiles.view.pdf.PdfPreviews
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -119,6 +121,8 @@ class Details(
     /** The folder on screen holds them, so there is nothing to go to. */
     private val inFolder: Boolean,
     private val close: () -> Unit,
+    /** Goes to a file's folder, at the file. Without it only the folder is opened. */
+    private val showFile: ((ByteArray) -> Unit)? = null,
 ) {
     private val closed = AtomicBoolean()
     private var picture: Thumbnails.Want? = null
@@ -181,7 +185,7 @@ class Details(
                 preview.page = it
             }
         }
-        if ((kind == ICON_IMAGE || kind == ICON_VIDEO) && path.toByteArray().contentEquals(item.path)) {
+        if ((kind == ICON_IMAGE || kind == ICON_VIDEO) && textOf(item.path) != null) {
             val wide = main.listWidth()
             picture = Thumbnails.load(path, kind == ICON_VIDEO, wide, main.dp(Frame.PREVIEW)) {
                 preview.picture = it
@@ -273,7 +277,9 @@ class Details(
                 }
             })
         } else if (place != null) {
-            val open = if (inFolder) R.string.open else R.string.open_folder
+            val show = showFile?.takeIf { !inFolder && !item.folder }
+            val open = if (inFolder) R.string.open
+                else if (show != null) R.string.show_in_folder else R.string.open_folder
             column.put(PartsRow(main).apply {
                 tag = STICKY
                 fun add(@androidx.annotation.StringRes title: Int, run: () -> Unit) =
@@ -281,6 +287,7 @@ class Details(
                 if (item.open) add(open) {
                     close()
                     when {
+                        show != null -> show(place)
                         !inFolder -> openFolder(parentPath(place))
                         item.folder -> openFolder(item.path)
                         else -> files.open(item.path)
@@ -297,7 +304,7 @@ class Details(
         val extra = facts.extra
         read {
             val values = LongArray(2) { -1 }
-            if (isArchiveCopy(main, item.path)) {
+            if (isArchiveCopy(main, item.path) || isIncomingCopy(main, item.path)) {
                 // The app's own file, which the engine of a test build does not stat.
                 val copy = File(path)
                 values[0] = copy.length()

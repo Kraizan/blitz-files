@@ -7,12 +7,15 @@
     <string name="zip_password">Password</string>
     <string name="zip_unlock">Unlock</string>
     <string name="zip_opening">Opening\u2026 %1$d%%</string>
-    <string name="zip_damaged">this ZIP file is damaged or incomplete.</string>
+    <string name="zip_damaged">this archive is damaged or incomplete.</string>
     <string name="zip_needs_password">a password is needed.</string>
     <string name="zip_wrong_password">wrong password.</string>
-    <string name="zip_unsupported">this kind of ZIP can\'t be opened here.</string>
-    <string name="zip_too_many">this ZIP holds too many files.</string>
-    <string name="zip_unsafe">nothing in this ZIP can be extracted safely.</string>
+    <string name="zip_unsupported">this archive is packed in a way Blitz can\'t read.</string>
+    <string name="zip_too_many">this archive holds too many files.</string>
+    <string name="zip_unsafe">nothing in this archive can be extracted safely.</string>
+    <string name="zip_part_missing">a part of this split archive is missing.</string>
+    <string name="zip_part_named">%1$s is missing. Put all the parts in one folder.</string>
+    <string name="zip_memory">unpacking this archive needs more memory than Blitz allows.</string>
     <string name="zip_no_space">Not enough space to open this file.</string>
     <string name="extracting">Extracting\u2026</string>
     <string name="compressing">Compressing\u2026</string>
@@ -33,8 +36,8 @@
     <string name="skip_unsupported">left out: it is packed in a way Blitz can\'t read.</string>
     <string name="cancelled_extracted">Cancelled \u00b7 %1$,d of %2$s extracted</string>
     <plurals name="zip_files">
-        <item quantity="one">%d ZIP file</item>
-        <item quantity="other">%d ZIP files</item>
+        <item quantity="one">%d archive</item>
+        <item quantity="other">%d archives</item>
     </plurals>
     <plurals name="partly_extracted">
         <item quantity="one">%d extracted only in part</item>

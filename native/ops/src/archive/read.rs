@@ -102,10 +102,6 @@ pub(super) fn open_file(path: &[u8]) -> Result<File, i32> {
 }
 
 impl Archive {
-    pub(super) fn open(path: &[u8]) -> Result<Archive, i32> {
-        Archive::read(open_file(path)?)
-    }
-
     pub(super) fn read(file: File) -> Result<Archive, i32> {
         let meta = file.metadata().map_err(io)?;
         if meta.is_dir() {

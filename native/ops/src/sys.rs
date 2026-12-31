@@ -33,8 +33,9 @@ pub(crate) fn id_of(st: &libc::stat) -> Id {
     (st.st_dev as u64, st.st_ino as u64)
 }
 
+#[allow(clippy::unnecessary_cast)] // 32-bit Android has a wider st_mode.
 pub(crate) fn kind_of(st: &libc::stat) -> libc::mode_t {
-    st.st_mode & libc::S_IFMT
+    st.st_mode as libc::mode_t & libc::S_IFMT
 }
 
 /// (seconds, nanoseconds).

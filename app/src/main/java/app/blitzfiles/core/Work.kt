@@ -12,6 +12,7 @@ import app.blitzfiles.design.Frame
 import java.io.File
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
 
 /** Background threads, shared by every activity instance in the process. */
 object Work {
@@ -47,14 +48,33 @@ object Work {
             }, "blitz-count")
         }
     }
-    /** MediaStore's file times for searches by time, so that typing never waits for them. */
-    val dates: ExecutorService by lazy {
-        Executors.newSingleThreadExecutor { Thread(it, "blitz-dates") }
+    /** Adds up folders for a sort by size. The engine's threads take its priority. */
+    val sizes: ExecutorService by lazy {
+        Executors.newSingleThreadExecutor { Thread(it, "blitz-sizes") }
     }
     /** Home's numbers. */
     val home: ExecutorService by lazy {
         Executors.newSingleThreadExecutor { Thread(it, "blitz-home") }
     }
+    /** Walks storage for the search index. */
+    val index: ExecutorService by lazy { single("blitz-index") }
+    /** The same for cards and drives. */
+    val volumes: ExecutorService by lazy { single("blitz-volume-index", Process.THREAD_PRIORITY_BACKGROUND) }
+    /** Reads documents and groups them. */
+    val documents: ScheduledExecutorService by lazy {
+        Executors.newSingleThreadScheduledExecutor { thread("blitz-docs", Process.THREAD_PRIORITY_BACKGROUND, it) }
+    }
+    /** What the user does to groups and saved searches, which waits behind no reading. */
+    val groups: ExecutorService by lazy { single("blitz-groups") }
+
+    private fun thread(name: String, priority: Int, body: Runnable) = Thread({
+        Process.setThreadPriority(priority)
+        body.run()
+    }, name)
+
+    private fun single(name: String, priority: Int = Process.THREAD_PRIORITY_DEFAULT) =
+        Executors.newSingleThreadExecutor { thread(name, priority, it) }
+
     val search: Handler by lazy {
         val thread = HandlerThread("blitz-search", Process.THREAD_PRIORITY_URGENT_DISPLAY)
         thread.start()
@@ -110,79 +130,6 @@ object Perf {
 
     /** True once per process, for the first caller. */
     fun takeColdStart(): Boolean = coldStartPending.also { coldStartPending = false }
-}
-
-private const val REFRESH_INTERVAL_MS = 30_000L
-
-/** Loads and refreshes the search index. All state is main-thread only. */
-object SearchIndex {
-    enum class State { NONE, READY, FAILED }
-
-    var state = State.NONE
-        private set
-    var onChange: (() -> Unit)? = null
-
-    private val thread = Executors.newSingleThreadExecutor { Thread(it, "blitz-index") }
-    private var running = false
-    private var opened = false
-    private var startedAt: Long? = null
-    /** Storage has differed from the index since the last refresh started. */
-    private var stale = false
-    private var waiting = false
-
-    /** Refreshes soon after a difference, but not more than once per [REFRESH_INTERVAL_MS]. */
-    fun outdated(cacheFile: ByteArray, root: ByteArray) {
-        stale = true
-        // A running refresh may have passed the change already; it calls back here when done.
-        if (running || waiting) return
-        val wait = startedAt?.let { it + REFRESH_INTERVAL_MS - SystemClock.elapsedRealtime() } ?: 0
-        if (wait <= 0) return update(cacheFile, root)
-        waiting = true
-        Work.main.postDelayed({
-            waiting = false
-            if (stale) outdated(cacheFile, root)
-        }, wait)
-    }
-
-    /** The app has just changed storage itself: refreshes without waiting. */
-    fun changedByUs(cacheFile: ByteArray, root: ByteArray) {
-        stale = true
-        // A running refresh may have passed the change already; it calls back here when done.
-        if (!running) update(cacheFile, root)
-        else app.blitzfiles.volumes.VolumeIndex.refresh()
-    }
-
-    fun update(cacheFile: ByteArray, root: ByteArray) {
-        app.blitzfiles.volumes.VolumeIndex.refresh()
-        if (running) return
-        running = true
-        stale = false
-        startedAt = SystemClock.elapsedRealtime()
-        val open = !opened
-        opened = true
-        thread.execute {
-            if (open) {
-                val start = Perf.now()
-                val count = NativeCore.indexOpen(cacheFile, root)
-                Perf.log("indexLoad ms=${Perf.ms(start)} count=$count")
-                if (count > 0) Work.main.post { changed(State.READY) }
-            }
-            val start = Perf.now()
-            val count = NativeCore.indexRefresh()
-            Perf.log("indexRefresh ms=${Perf.ms(start)} count=$count")
-            Work.main.post {
-                running = false
-                // A failed refresh leaves an index that was already loaded usable.
-                changed(if (count >= 0 || state == State.READY) State.READY else State.FAILED)
-                if (stale) outdated(cacheFile, root)
-            }
-        }
-    }
-
-    private fun changed(next: State) {
-        state = next
-        onChange?.invoke()
-    }
 }
 
 /** Where the search index is kept, as the engine takes it. */

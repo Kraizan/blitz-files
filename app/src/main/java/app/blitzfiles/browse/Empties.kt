@@ -1,6 +1,7 @@
 package app.blitzfiles.browse
 
 import app.blitzfiles.R
+import app.blitzfiles.cleanup.CleanupStore
 import app.blitzfiles.core.Listing
 import app.blitzfiles.home.Category
 
@@ -41,10 +42,19 @@ object Empties {
         Category.RECENT_VIDEOS -> recent
         Category.DUPLICATES, Category.LARGE_FILES, Category.OLD_DOWNLOADS,
         Category.SPARE_APKS -> cleanup
+        Category.GROUP -> group
+        Category.SIMILAR_PHOTOS -> if (CleanupStore.comparing) comparing else cleanup
     }
+
+    private val group by lazy { kind(R.string.no_group_files, R.drawable.ic_document) }
 
     private val cleanup by lazy {
         Empty(R.string.no_cleanup_files, R.string.no_cleanup_files_line, Shape.BIN)
+    }
+
+    private val comparing by lazy {
+        Empty(R.string.still_comparing, R.string.still_comparing_line, Shape.SHEETS,
+            R.drawable.ic_image)
     }
 
     /** Recent's words under its Downloads chip, with that place's arrow. */

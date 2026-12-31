@@ -24,6 +24,7 @@ import android.os.SharedMemory
  */
 class PdfService : Service() {
     private var renderer: PdfRenderer? = null
+    private val reader = PdfText()
 
     private val watchdog by lazy {
         Handler(HandlerThread("pdf-watchdog").apply { start() }.looper)
@@ -32,7 +33,7 @@ class PdfService : Service() {
 
     private val binder = object : Binder() {
         override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
-            if (code !in PdfProtocol.OPEN..PdfProtocol.RENDER || reply == null) {
+            if (code !in PdfProtocol.OPEN..PdfProtocol.TEXT || reply == null) {
                 return super.onTransact(code, data, reply, flags)
             }
             data.enforceInterface(PdfProtocol.NAME)
@@ -43,6 +44,8 @@ class PdfService : Service() {
                     when (code) {
                         PdfProtocol.OPEN -> open(data, reply)
                         PdfProtocol.SIZES -> sizes(data, reply)
+                        PdfProtocol.OPEN_TEXT -> reader.open(data, reply)
+                        PdfProtocol.TEXT -> reader.text(data, reply)
                         else -> reply.writeInt(render(data))
                     }
                 } finally {

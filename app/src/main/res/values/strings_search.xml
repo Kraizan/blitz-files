@@ -2,4 +2,46 @@
 <resources>
     <string name="similar_names">Similar names</string>
     <string name="from_origin">From %1$s</string>
+    <string name="filters">Filters</string>
+    <plurals name="filters_on">
+        <item quantity="one">Filters, %1$d on</item>
+        <item quantity="other">Filters, %1$d on</item>
+    </plurals>
+    <string name="filter_type">Type</string>
+    <string name="filter_date">Date</string>
+    <string name="filter_size">Size</string>
+    <string name="filter_where">Where</string>
+    <string name="sort_results">Sort results</string>
+    <string name="any_date">Any date</string>
+    <string name="any_size">Any size</string>
+    <string name="custom">Custom</string>
+    <string name="custom_dates">Custom dates</string>
+    <string name="custom_size">Custom size</string>
+    <string name="date_from">From: %1$s</string>
+    <string name="date_to">To: %1$s</string>
+    <string name="size_small">Under 1 MB</string>
+    <string name="size_medium">1\u2013100 MB</string>
+    <string name="size_large">Over 100 MB</string>
+    <string name="size_from">From (MB)</string>
+    <string name="size_to">To (MB)</string>
+    <string name="best_match">Best match</string>
+    <string name="newest">Newest</string>
+    <string name="largest">Largest</string>
+    <string name="choose_folder_filter">Choose folder</string>
+    <string name="use_this_folder">Use this folder</string>
+    <string name="up_one_folder">Up one folder</string>
+    <string name="clear_all">Clear all</string>
+    <string name="show_files">Show files</string>
+    <plurals name="show_files_count">
+        <item quantity="one">Show %1$,d file</item>
+        <item quantity="other">Show %1$,d files</item>
+    </plurals>
+    <string name="show_more_files">Show %1$,d+ files</string>
+    <string name="folders_first">Folders first</string>
+    <plurals name="selected_first">
+        <item quantity="one">Selected only the first %1$,d result</item>
+        <item quantity="other">Selected only the first %1$,d results</item>
+    </plurals>
+    <string name="show_in_folder">Show in folder</string>
+    <string name="file_gone">That file is no longer there</string>
 </resources>

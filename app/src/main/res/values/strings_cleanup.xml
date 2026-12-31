@@ -28,4 +28,29 @@
         <item quantity="one">%1$d file will be deleted forever from the recycle bin. This can\'t be undone.</item>
         <item quantity="other">%1$d files will be deleted forever from the recycle bin. This can\'t be undone.</item>
     </plurals>
+    <string name="similar_photos">Similar photos</string>
+    <string name="similar_photos_line">Look almost the same</string>
+    <string name="comparing_photos">Comparing photos\u2026 %1$,d of %2$,d</string>
+    <string name="still_comparing">Still comparing</string>
+    <string name="still_comparing_line">Photos that look alike show up here as they are found.</string>
+    <string name="select_but_best">Select all but the best</string>
+    <!-- The size of the best photo of a set, and its folder. -->
+    <string name="best_line">Best \u00b7 %1$s \u00b7 %2$s</string>
+    <string name="every_copy_title">Delete every copy?</string>
+    <string name="every_photo_title">Delete every version?</string>
+    <string name="keep_newest">Keep newest</string>
+    <string name="keep_best">Keep best</string>
+    <string name="delete_all">Delete all</string>
+    <plurals name="every_copy">
+        <item quantity="one">This removes every copy of %1$,d file. Keeping the newest of each is suggested.</item>
+        <item quantity="other">This removes every copy of %1$,d files. Keeping the newest of each is suggested.</item>
+    </plurals>
+    <plurals name="every_photo">
+        <item quantity="one">This removes every photo in %1$,d set of similar ones, the best too. Keeping the best of each is suggested.</item>
+        <item quantity="other">This removes every photo in %1$,d sets of similar ones, the best too. Keeping the best of each is suggested.</item>
+    </plurals>
+    <plurals name="similar_set">
+        <item quantity="one">%1$d similar photo</item>
+        <item quantity="other">%1$d similar photos</item>
+    </plurals>
 </resources>

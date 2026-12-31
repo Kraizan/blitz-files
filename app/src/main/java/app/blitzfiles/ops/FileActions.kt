@@ -3,37 +3,58 @@ package app.blitzfiles.ops
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.ClipData
+import android.content.ComponentName
 import android.content.Intent
 import android.net.Uri
 import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
 import app.blitzfiles.R
 import app.blitzfiles.core.extensionOf
+import app.blitzfiles.external.Edited
+import app.blitzfiles.external.ExternalActivity
 import java.io.File
 
 /** For what has no type, or several that share nothing. */
 private const val ANY_TYPE = "*/*"
 
-/** Hands a file to another app with read access only. */
+private const val APK_TYPE = "application/vnd.android.package-archive"
+
+/** Hands a file to another app: to change it too when it is opened, and only to read it otherwise. */
 class FileActions(
     private val activity: Activity,
     private val say: (CharSequence) -> Unit,
 ) {
     /** Takes what Blitz shows itself; false for the rest. */
     var inBlitz: (ByteArray) -> Boolean = { false }
+    /** Asked before an APK goes to the installer. */
+    var mayInstall: () -> Boolean = { true }
 
     fun open(path: ByteArray) {
-        if (!inBlitz(path)) send(path, ::view)
+        if (!inBlitz(path)) view(path, ask = false)
     }
 
     /** Another app, asked for each time. */
-    fun openWith(path: ByteArray) = send(path) { uri, type ->
-        Intent.createChooser(view(uri, type), activity.getString(R.string.open_with))
+    fun openWith(path: ByteArray) = view(path, ask = true)
+
+    private fun view(path: ByteArray, ask: Boolean) {
+        val (uri, type) = handle(path) ?: return
+        if (type == APK_TYPE && !mayInstall()) return
+        val view = Intent(Intent.ACTION_VIEW).setDataAndType(uri, type)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        // Never a copy in the cache: what is saved to it would be lost.
+        if (type != APK_TYPE &&
+            !String(path, Charsets.UTF_8).startsWith(activity.cacheDir.path + "/")) {
+            view.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            Edited.handedOver(path)
+        }
+        start(if (ask) chooser(view, R.string.open_with) else view)
     }
 
-    private fun view(uri: Uri, type: String) =
-        Intent(Intent.ACTION_VIEW).setDataAndType(uri, type)
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    /** Without Blitz itself among the choices. */
+    private fun chooser(intent: Intent, title: Int) =
+        Intent.createChooser(intent, activity.getString(title)).putExtra(
+            Intent.EXTRA_EXCLUDE_COMPONENTS,
+            arrayOf(ComponentName(activity, ExternalActivity::class.java)))
 
     fun share(paths: List<ByteArray>) {
         val uris = ArrayList<Uri>(paths.size)
@@ -57,7 +78,7 @@ class FileActions(
         send.clipData = ClipData.newRawUri(null, uris[0]).apply {
             for (i in 1 until uris.size) addItem(ClipData.Item(uris[i]))
         }
-        start(Intent.createChooser(send, activity.getString(R.string.share)))
+        start(chooser(send, R.string.share))
     }
 
     /** The read-only handle and type to give another app, or null after saying why not. */
@@ -78,11 +99,6 @@ class FileActions(
             toast(R.string.cannot_open_file)
             null
         }
-    }
-
-    private fun send(path: ByteArray, intent: (Uri, String) -> Intent) {
-        val (uri, type) = handle(path) ?: return
-        start(intent(uri, type))
     }
 
     private fun start(intent: Intent) {

@@ -100,6 +100,8 @@ fn reason_code(reason: SkipReason) -> u8 {
         SkipReason::Unsafe => 8,
         SkipReason::Damaged => 9,
         SkipReason::Unsupported => 10,
+        SkipReason::Failed(_) => 11,
+        SkipReason::Changed => 12,
     }
 }
 
@@ -117,7 +119,7 @@ const TAG_FAILED: u8 = 4;
 type Item<'a> = (u8, i32, &'a [u8], &'a [(Vec<u8>, SkipReason)]);
 
 /// i32 0, u32 count, then per item: u8 tag, i32 code, path, u32 count of skipped entries, and for
-/// each its path and u8 reason.
+/// each its path, u8 reason and, for a failed entry only, i32 errno.
 fn encode(answers: &[Answer]) -> Vec<u8> {
     let mut out = 0i32.to_le_bytes().to_vec();
     out.extend_from_slice(&(answers.len() as u32).to_le_bytes());
@@ -140,6 +142,9 @@ fn encode(answers: &[Answer]) -> Vec<u8> {
         for (path, reason) in skipped {
             put_bytes(&mut out, path);
             out.push(reason_code(*reason));
+            if let SkipReason::Failed(error) = reason {
+                out.extend_from_slice(&error.to_le_bytes());
+            }
         }
     }
     out
@@ -252,6 +257,9 @@ fn conflict(code: jint) -> Result<Conflict, i32> {
         0 => Ok(Conflict::Skip),
         1 => Ok(Conflict::KeepBoth),
         2 => Ok(Conflict::Replace),
+        3 => Ok(Conflict::MergeSkip),
+        4 => Ok(Conflict::MergeKeepBoth),
+        5 => Ok(Conflict::MergeReplace),
         _ => Err(libc::EINVAL),
     }
 }
@@ -388,6 +396,49 @@ pub extern "system" fn Java_app_blitzfiles_NativeOps_moveTo<'a>(
                 other => other,
             })
             .collect())
+    })
+}
+
+/// i32 0, u32 count, then each item's stamp, empty where it can't be looked at. Changes nothing.
+#[no_mangle]
+pub extern "system" fn Java_app_blitzfiles_NativeOps_stamps<'a>(
+    env: JNIEnv<'a>,
+    _class: JClass<'a>,
+    items: JByteArray<'a>,
+) -> JByteArray<'a> {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let found = current().and_then(|ops| Ok((ops, paths(&env, &items)?)));
+        let out = found.map_or_else(refused, |(ops, items)| {
+            let mut out = 0i32.to_le_bytes().to_vec();
+            out.extend_from_slice(&(items.len() as u32).to_le_bytes());
+            items.iter().for_each(|item| put_bytes(&mut out, &ops.stamp(item)));
+            out
+        });
+        env.byte_array_from_slice(&out).ok()
+    }));
+    answer(&env, result.ok().flatten())
+}
+
+/// Puts each of `items` back where it was, `places`, if it still has its stamp.
+#[no_mangle]
+pub extern "system" fn Java_app_blitzfiles_NativeOps_putBack<'a>(
+    env: JNIEnv<'a>,
+    _class: JClass<'a>,
+    id: jlong,
+    items: JByteArray<'a>,
+    stamps: JByteArray<'a>,
+    places: JByteArray<'a>,
+) -> JByteArray<'a> {
+    change(&env, |ops| {
+        let (job, items) = (job(id)?, paths(&env, &items)?);
+        let (stamps, places) = (entries(&env, &stamps)?, paths(&env, &places)?);
+        if stamps.len() != items.len() || places.len() != items.len() {
+            return Err(libc::EINVAL);
+        }
+        let all: Vec<usize> = (0..items.len()).collect();
+        Ok(batched(&all, BATCH, &job, |batch| {
+            batch.iter().map(|&i| ops.put_back(&items[i], &stamps[i], &places[i])).collect()
+        }))
     })
 }
 

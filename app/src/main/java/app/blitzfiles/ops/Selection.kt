@@ -32,6 +32,9 @@ class Selection {
      */
     var fromHome = false
 
+    /** What may be selected, where not everything may. */
+    var only: ((Listing, Int) -> Boolean)? = null
+
     /** Back or the X. Returns whether home is where to go then. */
     fun dismiss(): Boolean {
         val home = fromHome
@@ -58,7 +61,7 @@ class Selection {
             remove(key)
             return null
         }
-        if (items.containsKey(key)) return null
+        if (items.containsKey(key) || only?.invoke(listing, i) == false) return null
         scope = scopeOf(listing)
         val item = Picked(path, listing.list.type(i))
         items[key] = item
@@ -132,7 +135,17 @@ class Pick(
     /** For extracting: the paths inside the archive, empty for all, and its password. */
     val inner: List<ByteArray> = emptyList(),
     val secret: ByteArray? = null,
-    val innerFolders: List<Boolean> = emptyList())
+    val innerFolders: List<Boolean> = emptyList(),
+    /** For keeping what another app shares: what takes the folder chosen. */
+    val saving: SaveTarget? = null)
+
+/** The folder picker used for files that are not yet on storage. */
+class SaveTarget(
+    /** For the line under the title. */
+    val line: String,
+    val save: (dest: ByteArray) -> Unit,
+    val cancelled: () -> Unit,
+)
 
 /** What outlives the activity: a theme or font size change keeps it. */
 object Session {

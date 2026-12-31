@@ -12,6 +12,12 @@ import app.blitzfiles.BuildConfig
 import app.blitzfiles.R
 import app.blitzfiles.browse.Browser
 import app.blitzfiles.browse.BrowserViews
+import app.blitzfiles.browse.HOME
+import app.blitzfiles.core.Work
+import app.blitzfiles.documents.Indexer
+import app.blitzfiles.groups.GroupActions
+import app.blitzfiles.groups.Groups
+import app.blitzfiles.groups.HomeGroup
 import app.blitzfiles.browse.Lister
 import app.blitzfiles.browse.Startup
 import app.blitzfiles.browse.TopBar
@@ -20,9 +26,11 @@ import app.blitzfiles.core.iconFor
 import app.blitzfiles.core.nameIn
 import app.blitzfiles.design.About
 import app.blitzfiles.design.Choice
+import app.blitzfiles.external.Modes
 import app.blitzfiles.favourites.Favourite
 import app.blitzfiles.favourites.Favourites
 import app.blitzfiles.design.onNextFrameCommitted
+import app.blitzfiles.ops.Session
 import app.blitzfiles.ops.Actions
 import app.blitzfiles.ops.FileActions
 import app.blitzfiles.search.Search
@@ -54,6 +62,13 @@ class HomeScreen(
 
     private var view: HomeView? = null
 
+    val groupActions by lazy {
+        GroupActions(activity, views).also { it.onChanged = ::groupChanged }
+    }
+
+    /** The row of groups as last read from its file, or null before that. */
+    private var groups: List<HomeGroup>? = null
+
     /** Puts home on screen. */
     fun appear() {
         // Waits for the preload, which also reads the favourites and the saved volumes.
@@ -71,15 +86,20 @@ class HomeScreen(
             onSelect = browser::selectRecent,
             onFavourite = ::openFavourite,
             onForget = ::askToForget,
-            onFree = { actions.cleanup.open() },
+            onFree = { if (!Modes.active) actions.cleanup.open() },
             shortcuts = places(),
             onOther = ::showOther,
+            onGroup = ::openGroup,
+            onGroupHeld = { groupActions.menu(it.key, it.name, it.saved) },
         ).also {
             view = it
             it.show(saved)
         }
         shown.showPlaces(places())
         shown.showFavourites(Favourites.shown())
+        // Room for the groups is settled before home is on screen, from whether there were any.
+        shown.reserveGroups(groups?.isNotEmpty() ?: HomeStore.groupsExpected)
+        groups?.let(shown::showGroups)
         views.showHome(shown.view)
         topBar.update()
         if (startup.started) {
@@ -88,6 +108,45 @@ class HomeScreen(
                 if (activity.isDestroyed || !views.homeShown) return@onNextFrameCommitted
                 shown.loadThumbnails()
                 refresh()
+                readGroups()
+            }
+        }
+    }
+
+    /** Reads the small file of the row, off the main thread. */
+    fun readGroups() {
+        val context = activity.applicationContext
+        Work.home.execute {
+            val read = Groups.home(context)
+            Work.main.post {
+                if (activity.isDestroyed) return@post
+                groups = read
+                // Into the room that is there; a row that has none comes next time.
+                view?.showGroups(read)
+            }
+        }
+    }
+
+    private fun openGroup(group: HomeGroup) {
+        if (group.saved) return search.openSaved(group.key)
+        browser.openFolder(groupPlace(group.key))
+        Indexer.change(activity, { it.record(group.key).opened = System.currentTimeMillis() / 1000 }) {}
+    }
+
+    /** The user has changed a group: its list, if on screen, follows. */
+    private fun groupChanged(key: String, gone: Boolean, into: String?) {
+        readGroups()
+        val here = browser.folder?.place
+        if (here == null || !here.contentEquals(groupPlace(key)) || views.homeShown) {
+            if (views.homeShown) views.root.post { if (views.homeShown) appear() }
+            return
+        }
+        when {
+            into != null -> browser.openFolder(groupPlace(into))
+            gone -> browser.navigate(HOME, tapped = null, restore = true)
+            else -> {
+                browser.refresh()
+                topBar.update()
             }
         }
     }
@@ -101,8 +160,12 @@ class HomeScreen(
                 detail = activity.getString(R.string.volume_free,
                     Formatter.formatShortFileSize(activity, volume.free))))
         }
-        add(HomePlace(R.drawable.ic_delete, activity.getString(R.string.recycle_bin),
-            open = actions.bin::openBin))
+        // Nothing in the bin is for another app, and nothing there is deleted on its behalf.
+        if (!Modes.active) add(HomePlace(R.drawable.ic_delete,
+            activity.getString(R.string.recycle_bin), open = actions.bin::openBin))
+        if (!Modes.active && Session.pick == null) add(HomePlace(R.drawable.ic_free_up,
+            activity.getString(R.string.free_up_space), id = R.id.home_free_up,
+            open = actions.cleanup::open))
     }
 
     /** A card or drive has come, gone or changed, and with it which favourites are there. */
@@ -131,6 +194,7 @@ class HomeScreen(
      */
     fun refresh() {
         if (!views.homeShown || search.searching) return
+        if (startup.started) readGroups()
         HomeStore.refresh(activity)
         Favourites.check(activity) { view?.showFavourites(Favourites.shown()) }
     }
@@ -147,6 +211,9 @@ class HomeScreen(
         views.sheets.ask(activity.getString(R.string.remove_favourite), About(
             if (favourite.folder) ICON_FOLDER else iconFor(name), name),
             activity.getString(R.string.remove_favourite_message),
+            Choice(activity.getString(R.string.show_in_folder), filled = true) {
+                browser.showInFolder(favourite.path)
+            },
             Choice(activity.getString(R.string.remove)) {
                 Favourites.remove(activity, listOf(favourite.path))
                 view?.showFavourites(Favourites.shown())

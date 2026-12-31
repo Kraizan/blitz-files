@@ -47,6 +47,28 @@ class PackedList(val bytes: ByteArray) {
     }
 }
 
+/** The line of a result's file that has the word, and where in it the word is. */
+class Line(val page: Int, val text: String, val from: Int, val to: Int)
+
+/**
+ * The results from [from] on, which were found by what is inside them: for each, the page the
+ * word is first on, and the word.
+ */
+class Inside(val from: Int, val pages: IntArray, val terms: List<String>) {
+    /** The line each row shows, read once the row is on screen. Main thread writes. */
+    val lines = java.util.concurrent.atomic.AtomicReferenceArray<Line>(pages.size)
+
+    /** Without the entries that aren't in [kept], positions in the whole list, in order. */
+    fun keeping(kept: List<Int>): Inside? {
+        val left = kept.filter { it >= from }
+        if (left.isEmpty()) return null
+        return Inside(kept.size - left.size, IntArray(left.size) { pages[left[it] - from] },
+            left.map { terms[it - from] }).also { made ->
+            left.forEachIndexed { i, old -> made.lines.set(i, lines.get(old - from)) }
+        }
+    }
+}
+
 /**
  * One thing the list can show: a folder's listing ([dir] set), or full paths, which are a
  * [category] or else search results.
@@ -78,13 +100,28 @@ class Listing(
     var dates: LongArray? = null
     /** Each entry's size as the query that sorted by it read it, for the rows to say. */
     var sizes: LongArray? = null
+    /** Sorted by size: the folders' stats hold what is in them, which their rows say. */
+    var folderTotals = false
+    /** Sorted by size, with totals still to be added up or checked. */
+    var sizesPending = false
     /** In search results, where what the exact search didn't find begins, or -1. */
     var extraFrom = -1
     /** Where the similar names begin, or -1. */
     var similarFrom = -1
+    /** The results found by what is inside the files, from their first on; null without any. */
+    var inside: Inside? = null
+    /** For a group's list: where it is, which [category] alone doesn't say. */
+    var group: ByteArray? = null
+    /** Search results that stopped at their limit: there may be more to load. */
+    var more = false
 
     /** Whether result [i] came from the second look, after the exact search. */
-    fun isExtra(i: Int) = extraFrom >= 0 && i >= extraFrom
+    fun isExtra(i: Int) = extraFrom >= 0 && i >= extraFrom && !isInside(i)
+
+    fun isInside(i: Int) = inside?.let { i >= it.from } == true
+
+    /** Whether result [i] only looks like what was typed. */
+    fun isSimilar(i: Int) = similarFrom >= 0 && i >= similarFrom && !isInside(i)
 
     /** For identical files: the number of the set each entry is in. */
     var sets: IntArray? = null
@@ -92,7 +129,7 @@ class Listing(
     val isResults get() = dir == null && category == null
 
     /** Where this is, for navigation. Null for search results. */
-    val place: ByteArray? get() = dir ?: category?.place
+    val place: ByteArray? get() = dir ?: group ?: category?.place
 
     /** (size, mtime) pairs, filled in as rows become visible. */
     @Volatile
@@ -156,13 +193,51 @@ class Listing(
             ByteArray(kept.size) { list.type(kept[it]).toByte() }))
         return Listing(dir, next, words, category).also { made ->
             made.grid = grid
+            made.group = group
+            made.order = order
+            made.inside = inside?.keeping(kept)
+            made.more = more
             if (extraFrom >= 0) made.extraFrom = kept.count { it < extraFrom }
             if (similarFrom >= 0) {
                 made.similarFrom = kept.count { it < similarFrom }.takeIf { it < kept.size } ?: -1
             }
             made.dates = dates?.let { old -> LongArray(kept.size) { old[kept[it]] } }
-        made.sizes = sizes?.let { old -> LongArray(kept.size) { old[kept[it]] } }
-        made.sets = sets?.let { old -> IntArray(kept.size) { old[kept[it]] } }
+            made.sizes = sizes?.let { old -> LongArray(kept.size) { old[kept[it]] } }
+                made.sets = sets?.let { old -> IntArray(kept.size) { old[kept[it]] } }
+        }
+    }
+
+    /** The same entries, with what was read beside them; loaded stats aside. */
+    fun sameEntries(other: Listing) = list.bytes.contentEquals(other.list.bytes) &&
+        dates.contentEquals(other.dates) && sizes.contentEquals(other.sizes) &&
+        extraFrom == other.extraFrom && similarFrom == other.similarFrom &&
+        inside?.from == other.inside?.from
+
+    /** Whether this begins with all of [old], in its order. */
+    fun startsWith(old: Listing) = list.count >= old.list.count &&
+        (0 until old.list.count).all { list.sameEntry(it, old.list, it) }
+
+    /** Leaves only the rows [first] to [last] loaded, so that the others are read again. */
+    fun forgetOutside(first: Int, last: Int) {
+        val all = stats ?: return
+        all.fill(NOT_LOADED, 0, (first * 2).coerceIn(0, all.size))
+        all.fill(NOT_LOADED, ((last + 1) * 2).coerceIn(0, all.size), all.size)
+    }
+
+    /** Takes what [old] had loaded for the paths that both have, wherever they now stand. */
+    fun carryByPath(old: Listing) {
+        if (old.stats == null) return
+        val loaded = HashMap<String, Int>()
+        for (i in 0 until old.list.count) {
+            if (old.size(i) != NOT_LOADED) loaded[keyOf(old.path(i))] = i
+        }
+        if (loaded.isEmpty()) return
+        val values = LongArray(2)
+        for (i in 0 until list.count) {
+            val at = loaded[keyOf(path(i))] ?: continue
+            values[0] = old.size(at)
+            values[1] = old.modified(at)
+            setStats(i, values, 1)
         }
     }
 

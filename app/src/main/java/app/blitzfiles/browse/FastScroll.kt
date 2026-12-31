@@ -143,12 +143,16 @@ class FastScroll(
     private fun label(i: Int): String {
         val listing = adapter.listing
         if (i < 0 || i >= listing.list.count) return ""
-        listing.dates?.let { return date(it[i]) }
+        // A category says when each was added, unless it is sorted by something else.
+        if (listing.category?.sortable != true || listing.order.by == SORT_DATE) {
+            listing.dates?.let { return date(it[i]) }
+        }
         val folder = listing.list.type(i) == PackedList.DIRECTORY
         fun folderName() = activity.resources.getStringArray(R.array.type_names)[ICON_FOLDER]
         return when (listing.order.by) {
             SORT_DATE -> listing.modified(i).let { if (it < 0) "" else date(it) }
-            SORT_SIZE -> if (folder) folderName() else listing.size(i).let {
+            SORT_SIZE -> if (folder && !listing.folderTotals) folderName()
+            else (listing.sizes?.get(i) ?: listing.size(i)).let {
                 if (it < 0) "" else Formatter.formatShortFileSize(activity, it)
             }
             SORT_TYPE -> if (folder) folderName() else extensionOf(name(listing, i)).ifEmpty {

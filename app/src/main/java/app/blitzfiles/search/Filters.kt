@@ -1,15 +1,8 @@
 package app.blitzfiles.search
 
-import android.content.Context
-import android.view.Gravity
-import android.view.View
-import android.view.accessibility.AccessibilityNodeInfo
-import android.widget.HorizontalScrollView
-import android.widget.LinearLayout
-import android.widget.TextView
-import androidx.annotation.ColorRes
 import app.blitzfiles.R
 import app.blitzfiles.core.ICON_APK
+import app.blitzfiles.core.ICON_ARCHIVE
 import app.blitzfiles.core.ICON_AUDIO
 import app.blitzfiles.core.ICON_DOCUMENT
 import app.blitzfiles.core.ICON_IMAGE
@@ -17,212 +10,216 @@ import app.blitzfiles.core.ICON_PDF
 import app.blitzfiles.core.ICON_SHEET
 import app.blitzfiles.core.ICON_VIDEO
 import app.blitzfiles.core.StorageFolders
-import app.blitzfiles.design.Slant
-import app.blitzfiles.design.Space
-import app.blitzfiles.design.Style
-import app.blitzfiles.design.Tone
-import app.blitzfiles.design.dp
-import app.blitzfiles.design.pressSlant
 import java.io.File
-import java.util.Calendar
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.temporal.TemporalAdjusters
 
-/** What a chip's height keeps around its words: its insets and their own room, dp. */
-private const val CHIP_ROOM = 28
+/** The size units of the filters, as Android writes sizes. */
+const val MEGABYTE = 1_000_000L
+private const val LARGE = 100 * MEGABYTE
+/** A custom date left open. */
+const val NO_DAY = Long.MIN_VALUE
+
+/** A kind of file to search for, in the order of the panel. [bit] is the engine's TYPE_ bit. */
+enum class Kind(val bit: Int, val label: Int, val icon: Int?) {
+    PDF(64, R.string.pdf, ICON_PDF),
+    IMAGES(1, R.string.images, ICON_IMAGE),
+    VIDEOS(2, R.string.videos, ICON_VIDEO),
+    DOCUMENTS(8, R.string.documents, ICON_DOCUMENT),
+    SHEETS(128, R.string.sheets, ICON_SHEET),
+    AUDIO(4, R.string.audio, ICON_AUDIO),
+    APPS(16, R.string.apps, ICON_APK),
+    FOLDERS(32, R.string.folders, null),
+    ARCHIVES(256, R.string.archives, ICON_ARCHIVE),
+}
+
+/** The kinds that always stand in the row above the search field. */
+val QUICK_KINDS = listOf(Kind.PDF, Kind.IMAGES, Kind.VIDEOS, Kind.DOCUMENTS)
+
+enum class DateChoice(val label: Int) {
+    ANY(R.string.any_date), TODAY(R.string.today), WEEK(R.string.this_week),
+    MONTH(R.string.this_month), YEAR(R.string.this_year), CUSTOM(R.string.custom),
+}
+
+enum class SizeChoice(val label: Int) {
+    ANY(R.string.any_size), SMALL(R.string.size_small), MEDIUM(R.string.size_medium),
+    LARGE(R.string.size_large), CUSTOM(R.string.custom),
+}
+
+/** A folder that apps keep files in, and where it lies under a storage root. */
+enum class SourceFolder(val label: Int, val folders: List<String>) {
+    DOWNLOADS(R.string.downloads, listOf(StorageFolders.DOWNLOAD)),
+    CAMERA(R.string.camera, listOf(StorageFolders.CAMERA)),
+    SCREENSHOTS(R.string.screenshots,
+        listOf(StorageFolders.CAMERA_SCREENSHOTS, StorageFolders.PICTURE_SCREENSHOTS)),
+    WHATSAPP(R.string.whatsapp, StorageFolders.WHATSAPP_MEDIA),
+}
+
+/** The order results come in. The numbers are the engine's. */
+enum class ResultOrder(val label: Int) {
+    BEST(R.string.best_match), NEWEST(R.string.newest), LARGEST(R.string.largest),
+}
+
+/** Which sources exist under any of [roots], as bits by their ordinals. Blocking. */
+fun existingSources(roots: List<String>): Int = SourceFolder.entries.sumOf { source ->
+    val there = roots.any { root -> source.folders.any { File(root, it).isDirectory } }
+    if (there) 1 shl source.ordinal else 0
+}
+
+/** Whether the engine would find no word in [query]. */
+fun isBlank(query: String) = query.all { it in " \t\n\u000c\r/" }
 
 /**
- * The search filters that are on, as bits of one number: the types, four source
- * folders, and at most one time.
+ * The search filters that are on, and the order of the results. Choices of one group widen each
+ * other; groups narrow each other. It never changes: each change makes another.
  */
-object Filters {
-    private const val SOURCE_SHIFT = 6
-    private const val TIME_SHIFT = 10
-    private const val TIMES = 15 shl TIME_SHIFT
-    private const val PDF_BIT = 14
-    private const val SHEETS_BIT = 15
+data class SearchFilters(
+    /** The [Kind]s' bits. */
+    val types: Int = 0,
+    val date: DateChoice = DateChoice.ANY,
+    /** A custom range's first and last day, as epoch days, or [NO_DAY]. */
+    val fromDay: Long = NO_DAY,
+    val toDay: Long = NO_DAY,
+    val size: SizeChoice = SizeChoice.ANY,
+    /** A custom size's range in bytes: at least [least], and under [most] unless that is 0. */
+    val least: Long = 0,
+    val most: Long = 0,
+    /** The [SourceFolder]s, as bits by their ordinals. */
+    val sources: Int = 0,
+    /** The roots of the chosen cards and drives. */
+    val volumes: List<String> = emptyList(),
+    /** A chosen folder, with what is in it. */
+    val folder: String? = null,
+    val order: ResultOrder = ResultOrder.BEST,
+    /** The key of a group to search inside, which then stands for every other place. */
+    val group: String? = null,
+) {
+    fun has(kind: Kind) = types and kind.bit != 0
 
-    private val TYPE_LABELS = intArrayOf(R.string.images, R.string.videos, R.string.audio,
-        R.string.documents, R.string.apps, R.string.folders)
+    fun has(source: SourceFolder) = sources and (1 shl source.ordinal) != 0
 
-    private val SOURCE_LABELS =
-        intArrayOf(R.string.whatsapp, R.string.camera, R.string.downloads, R.string.screenshots)
+    fun toggle(kind: Kind) = copy(types = types xor kind.bit)
 
-    /** Where each source keeps files, under the storage root. */
-    private val SOURCE_FOLDERS = arrayOf(
-        StorageFolders.WHATSAPP_MEDIA.toTypedArray(),
-        arrayOf(StorageFolders.CAMERA),
-        arrayOf(StorageFolders.DOWNLOAD),
-        arrayOf(StorageFolders.CAMERA_SCREENSHOTS, StorageFolders.PICTURE_SCREENSHOTS),
-    )
+    fun toggle(source: SourceFolder) = copy(sources = sources xor (1 shl source.ordinal))
 
-    private val TIME_LABELS = intArrayOf(
-        R.string.today, R.string.this_week, R.string.this_month, R.string.this_year)
+    fun toggleVolume(root: String) =
+        copy(volumes = if (root in volumes) volumes - root else volumes + root)
 
-    /** PDF, Images, Videos, Documents, Sheets, Audio, then apps and folders. */
-    private val KIND_ORDER = listOf(PDF_BIT, 0, 1, 3, SHEETS_BIT, 2, 4, 5)
+    fun withDate(choice: DateChoice) = copy(date = choice, fromDay = NO_DAY, toDay = NO_DAY)
 
-    private fun label(bit: Int) = when (bit) {
-        PDF_BIT -> R.string.pdf
-        SHEETS_BIT -> R.string.sheets
-        else -> TYPE_LABELS[bit]
-    }
+    fun withSize(choice: SizeChoice) = copy(size = choice, least = 0, most = 0)
 
-    /** The engine's TYPE_ bits: the six types in place, then PDF and Sheets. */
-    fun types(bits: Int) = (bits and 63) or ((bits ushr PDF_BIT and 3) shl 6)
+    /** A custom range with neither end filters nothing. */
+    private val dated get() = date != DateChoice.ANY &&
+        (date != DateChoice.CUSTOM || fromDay != NO_DAY || toDay != NO_DAY)
 
-    fun sources(bits: Int) = bits and (15 shl SOURCE_SHIFT)
+    private val sized get() = size != SizeChoice.ANY &&
+        (size != SizeChoice.CUSTOM || least > 0 || most > 0)
 
-    fun time(bits: Int) = bits and TIMES
+    /** Whether results are kept to certain places. */
+    val placed get() = sources != 0 || volumes.isNotEmpty() || folder != null || group != null
+
+    /** How many filters are on. */
+    val count get() = Integer.bitCount(types) + Integer.bitCount(sources) + volumes.size +
+        (if (folder != null) 1 else 0) + (if (group != null) 1 else 0) + (if (dated) 1 else 0) + (if (sized) 1 else 0)
+
+    /** Whether they narrow anything. The order alone doesn't. */
+    val active get() = count > 0
 
     /**
-     * [bits] with chip [bit] turned over. Chips of one group widen each other, so any number can
-     * be on, except that a new time replaces the last one.
+     * (since, until, least, most) as the engine takes them, times in seconds, or empty if
+     * neither time nor size is filtered by. Weeks start on [weekStart].
      */
-    fun toggle(bits: Int, bit: Int): Int {
-        val one = 1 shl bit
-        val others = if (one and TIMES != 0) TIMES and one.inv() else 0
-        return (bits and others.inv()) xor one
-    }
-
-    /** The chips to show, as (bit, label). [sources] has a bit for each source that exists. */
-    fun chips(sources: Int): List<Pair<Int, Int>> =
-        KIND_ORDER.map { it to label(it) } +
-            SOURCE_LABELS.indices.filter { sources and (1 shl it) != 0 }
-                .map { SOURCE_SHIFT + it to SOURCE_LABELS[it] } +
-            TIME_LABELS.mapIndexed { i, label -> TIME_SHIFT + i to label }
-
-    /** Which sources exist. Blocking. */
-    fun existingSources(root: String): Int = SOURCE_FOLDERS.indices.sumOf { i ->
-        if (SOURCE_FOLDERS[i].any { File(root, it).isDirectory }) 1 shl i else 0
-    }
-
-    /** The chosen sources' folders, each ended by a zero byte, as the engine takes them. */
-    fun sourcePaths(bits: Int, root: String): ByteArray {
-        val paths = StringBuilder()
-        for (i in SOURCE_FOLDERS.indices) {
-            if (bits and (1 shl SOURCE_SHIFT + i) == 0) continue
-            SOURCE_FOLDERS[i].forEach { paths.append(root).append('/').append(it).append('\u0000') }
+    fun bounds(today: LocalDate, zone: ZoneId, weekStart: DayOfWeek): LongArray {
+        if (!dated && !sized) return LongArray(0)
+        var since = Long.MIN_VALUE
+        var until = Long.MAX_VALUE
+        fun start(day: LocalDate) = day.atStartOfDay(zone).toEpochSecond()
+        when (date) {
+            DateChoice.ANY -> {}
+            DateChoice.TODAY -> since = start(today)
+            DateChoice.WEEK -> since = start(today.with(TemporalAdjusters.previousOrSame(weekStart)))
+            DateChoice.MONTH -> since = start(today.withDayOfMonth(1))
+            DateChoice.YEAR -> since = start(today.withDayOfYear(1))
+            DateChoice.CUSTOM -> {
+                // Either way round.
+                val swapped = fromDay != NO_DAY && toDay != NO_DAY && fromDay > toDay
+                val from = if (swapped) toDay else fromDay
+                val to = if (swapped) fromDay else toDay
+                if (from != NO_DAY) since = start(LocalDate.ofEpochDay(from))
+                if (to != NO_DAY) until = start(LocalDate.ofEpochDay(to).plusDays(1))
+            }
         }
+        var low = 0L
+        var high = Long.MAX_VALUE
+        when (size) {
+            SizeChoice.ANY -> {}
+            SizeChoice.SMALL -> high = MEGABYTE
+            SizeChoice.MEDIUM -> {
+                low = MEGABYTE
+                high = LARGE + 1
+            }
+            SizeChoice.LARGE -> low = LARGE + 1
+            SizeChoice.CUSTOM -> {
+                val swapped = most in 1 until least
+                low = if (swapped) most else least
+                val top = if (swapped) least else most
+                // Both ends count.
+                if (top > 0) high = top + 1
+            }
+        }
+        return longArrayOf(since, until, low, high)
+    }
+
+    /**
+     * The folders to search inside, each ended by a zero byte, as the engine takes them: empty
+     * for everywhere. [roots] are the storage root and the volumes', which may each hold a
+     * source.
+     */
+    fun paths(roots: List<String>, members: List<ByteArray> = emptyList()): ByteArray {
+        if (group != null) return filesOf(members)
+        val paths = StringBuilder()
+        fun add(path: String) {
+            paths.append(path).append('\u0000')
+        }
+        for (source in SourceFolder.entries) {
+            if (!has(source)) continue
+            for (root in roots) source.folders.forEach { add("$root/$it") }
+        }
+        // One that has gone holds nothing, which is what it should find.
+        volumes.forEach(::add)
+        folder?.let(::add)
         return paths.toString().toByteArray()
     }
 
-    /** When the chosen time began, in seconds, or 0 without one. */
-    fun since(bits: Int): Long {
-        val time = time(bits) shr TIME_SHIFT
-        if (time == 0) return 0
-        val day = Calendar.getInstance().apply {
-            set(Calendar.HOUR_OF_DAY, 0)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
+    /** A group's files, as [paths] gives folders; one of none finds nothing. */
+    private fun filesOf(members: List<ByteArray>): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        for (path in members) {
+            out.write(path)
+            out.write(0)
         }
-        when (Integer.numberOfTrailingZeros(time)) {
-            1 -> while (day.get(Calendar.DAY_OF_WEEK) != day.firstDayOfWeek) {
-                day.add(Calendar.DAY_OF_MONTH, -1)
-            }
-            2 -> day.set(Calendar.DAY_OF_MONTH, 1)
-            3 -> day.set(Calendar.DAY_OF_YEAR, 1)
+        if (members.isEmpty()) out.write(byteArrayOf('?'.code.toByte(), 0))
+        return out.toByteArray()
+    }
+
+    /** As one string, to keep with the activity's state. */
+    fun save(): String = (listOf(types.toString(), date.name, fromDay.toString(), toDay.toString(),
+        size.name, least.toString(), most.toString(), sources.toString(), order.name,
+        folder.orEmpty(), group.orEmpty()) + volumes).joinToString("\u0000")
+
+    companion object {
+        val NONE = SearchFilters()
+
+        fun restore(saved: String?): SearchFilters {
+            val parts = saved?.split('\u0000') ?: return NONE
+            if (parts.size < 11) return NONE
+            return SearchFilters(parts[0].toInt(), DateChoice.valueOf(parts[1]), parts[2].toLong(),
+                parts[3].toLong(), SizeChoice.valueOf(parts[4]), parts[5].toLong(),
+                parts[6].toLong(), parts[7].toInt(), parts.drop(11), parts[9].ifEmpty { null },
+                ResultOrder.valueOf(parts[8]), parts[10].ifEmpty { null })
         }
-        return day.timeInMillis / 1000
-    }
-
-    /** Whether the engine would find no word in [query]. */
-    fun isBlank(query: String) = query.all { it in " \t\n\u000c\r/" }
-}
-
-/** One scrolling line of chips that turn filters on and off. */
-class ChipBar(private val context: Context, private val onToggle: (bit: Int) -> Unit) {
-    private val row = LinearLayout(context).apply {
-        setPadding(context.dp(Space.EDGE), 0, context.dp(Space.SMALL), 0)
-    }
-
-    val view = HorizontalScrollView(context).apply {
-        isHorizontalScrollBarEnabled = false
-        addView(row)
-    }
-
-    private val chips = ArrayList<Pair<Int, TextView>>()
-    private var sources = -1
-    private var on = 0
-    /** The ones that were on when search opened come first, and then nothing moves. */
-    private var first = 0
-
-    fun open(bits: Int, existing: Int) {
-        first = bits
-        show(bits, existing)
-        arrange()
-        view.scrollTo(0, 0)
-    }
-
-    private fun arrange() {
-        row.removeAllViews()
-        chips.sortedBy { if (first and (1 shl it.first) != 0) 0 else 1 }
-            .forEach { row.addView(it.second) }
-    }
-
-    /** Makes the chips, or remakes them when the sources that exist are found. */
-    fun show(bits: Int, existing: Int) {
-        on = bits
-        if (existing != sources) {
-            sources = existing
-            row.removeAllViews()
-            chips.clear()
-            for ((bit, label) in Filters.chips(existing)) {
-                val chip = chip(bit, label)
-                chips.add(bit to chip)
-                row.addView(chip, LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    LinearLayout.LayoutParams.MATCH_PARENT).apply { marginEnd = context.dp(Space.SMALL) })
-            }
-            arrange()
-        }
-        chips.forEach { (bit, chip) -> paint(chip, bit, on and (1 shl bit) != 0) }
-    }
-
-    /** The tone of a chip that stands for a kind of file, or null. */
-    private fun toneOf(bit: Int): Tone? = when (bit) {
-        0 -> Tone.of(ICON_IMAGE)
-        1 -> Tone.of(ICON_VIDEO)
-        2 -> Tone.of(ICON_AUDIO)
-        3 -> Tone.of(ICON_DOCUMENT)
-        4 -> Tone.of(ICON_APK)
-        14 -> Tone.of(ICON_PDF)
-        15 -> Tone.of(ICON_SHEET)
-        else -> null
-    }
-
-    private fun chip(bit: Int, label: Int) = TextView(context).apply {
-        setText(label)
-        textSize = Style.SECONDARY
-        typeface = Style.BOLD
-        gravity = Gravity.CENTER
-        // The shape, 12dp less, grows with its words.
-        minHeight = maxOf(context.dp(Space.TOUCH), paint.fontSpacing.toInt() + context.dp(CHIP_ROOM))
-        minWidth = context.dp(Space.TOUCH)
-        setOnClickListener { onToggle(bit) }
-        val lean = context.dp(Style.CHIP_CUT).toFloat()
-        foreground = context.pressSlant(lean, lean, context.dp(Style.CHIP_INSET))
-        accessibilityDelegate = object : View.AccessibilityDelegate() {
-            override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
-                super.onInitializeAccessibilityNodeInfo(host, info)
-                info.className = "android.widget.ToggleButton"
-                info.isSelected = on and (1 shl bit) != 0
-            }
-        }
-    }
-
-    /**
-     * Off, a kind of file is its colour on the panel. On, it is filled with it, and TalkBack says
-     * it is selected. The label stays where it is.
-     */
-    private fun paint(chip: TextView, bit: Int, checked: Boolean) {
-        val tone = toneOf(bit)
-        @ColorRes val ink = if (checked) tone?.on ?: R.color.on_strong else tone?.mark ?: R.color.ink
-        @ColorRes val fill = if (checked) tone?.fill ?: R.color.strong else R.color.panel
-        chip.setTextColor(context.getColor(ink))
-        val cut = context.dp(Style.CHIP_CUT).toFloat()
-        // 36dp to see, in a 48dp target.
-        chip.background = Slant(context.getColor(fill), cut, cut, context.dp(Style.CHIP_INSET))
-        // After the background, whose own padding would replace it.
-        chip.setPadding(context.dp(Space.EDGE), 0, context.dp(Space.EDGE), 0)
     }
 }

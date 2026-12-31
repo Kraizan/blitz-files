@@ -1,5 +1,7 @@
 package app.blitzfiles.browse
 
+import app.blitzfiles.core.SORT_SIZE
+import app.blitzfiles.core.ICON_FILE
 import app.blitzfiles.core.Volumes
 import app.blitzfiles.core.ICON_PDF
 import android.content.Context
@@ -13,10 +15,12 @@ import android.text.TextUtils
 import android.text.format.Formatter
 import android.util.TypedValue
 import app.blitzfiles.R
+import app.blitzfiles.cleanup.isBest
 import app.blitzfiles.core.Dates
 import app.blitzfiles.core.ICON_FOLDER
 import app.blitzfiles.core.ICON_IMAGE
 import app.blitzfiles.core.ICON_VIDEO
+import app.blitzfiles.core.Line
 import app.blitzfiles.core.Listing
 import app.blitzfiles.core.PackedList
 import app.blitzfiles.core.Perf
@@ -126,6 +130,9 @@ class RowText(
     val tile: android.graphics.Bitmap,
     /** Laid out as a grid cell. */
     val grid: Boolean,
+    /** The line of the file that has the word, and the highlight in [detailLayout]. */
+    val line: Line?,
+    val detailMark: Path?,
 ) {
     fun samePath(other: Listing, i: Int): Boolean =
         listing.dir.contentEquals(other.dir) && other.list.sameEntry(i, listing.list, position)
@@ -208,8 +215,10 @@ class RowFactory(
     fun row(listing: Listing, i: Int, width: Int, old: RowText?, grid: Boolean): RowText {
         val size = listing.size(i)
         val modified = listing.modified(i)
+        val line = listing.inside?.takeIf { i >= it.from }?.let { it.lines.get(i - it.from) }
         if (old != null && old.listing === listing && old.position == i && old.width == width &&
-            old.grid == grid && old.size == size && old.modified == modified) return old
+            old.grid == grid && old.size == size && old.modified == modified &&
+            old.line === line) return old
 
         val same = if (old != null && old.width == width && old.grid == grid &&
             old.samePath(listing, i)) old else null
@@ -230,7 +239,7 @@ class RowFactory(
                 listing.words.joinToString(" ").toByteArray())
             else Highlight.ranges(name, listing.words)
         // A similar name's letters don't line up with what was typed: the whole word is marked.
-        if (listing.similarFrom >= 0 && i >= listing.similarFrom) {
+        if (listing.isSimilar(i)) {
             ranges = Highlight.wholeWords(name, ranges)
         }
         val mark = if (same != null && nameLayout === same.nameLayout &&
@@ -242,19 +251,33 @@ class RowFactory(
         val sorted = listing.sizes?.get(i)
         val unchanged = same != null && same.size == size && same.modified == modified &&
             same.listing.sizes?.get(same.position) == sorted &&
-            !listing.isExtra(i) && !same.listing.isExtra(same.position)
+            same.listing.folderTotals == listing.folderTotals &&
+            isBest(listing, i) == isBest(same.listing, same.position) &&
+            !listing.isExtra(i) && !same.listing.isExtra(same.position) &&
+            !listing.isInside(i) && !same.listing.isInside(same.position)
+        val excerpt = line?.let { context.getString(R.string.inside_line, it.page + 1, "") }
         val detail = if (unchanged) same!!.detail
+            else if (line != null) excerpt + oneLine(line.text)
+            else if (listing.isInside(i)) oneLine(parentOf(listing, i))
             else if (listing.isResults) found(listing, i, name, icon, size, modified, textWidth)
             else if (listing.category?.recent == true) recentDetail(listing, i, icon, size, modified)
+            else if (isBest(listing, i) && sorted != null) context.getString(R.string.best_line,
+                android.text.format.Formatter.formatShortFileSize(context, sorted),
+                oneLine(parentOf(listing, i)))
             else if (sorted != null) context.getString(R.string.size_in_folder,
                 android.text.format.Formatter.formatShortFileSize(context, sorted),
                 oneLine(parentOf(listing, i)))
             else if (fullPath) oneLine(parentOf(listing, i))
+            // Sorted by size, a folder says what it holds.
+            else if (icon == ICON_FOLDER && listing.folderTotals && listing.order.by == SORT_SIZE)
+                sizeAndDate(ICON_FILE, size, modified)
             else sizeAndDate(icon, size, modified)
         val detailLayout = if (unchanged) same!!.detailLayout
             // A cell only says it to TalkBack.
             else if (grid || detail.isEmpty()) null
-            else layout(detail, detailPaint, textWidth)
+            else layout(detail, detailPaint, textWidth, atEnd = line != null)
+        val detailMark = if (line == null || detailLayout == null) null else mark(detailLayout,
+            detail, intArrayOf(excerpt!!.length + line.from, excerpt.length + line.to), false)
 
         detailNs += Perf.now() - from
         val thumbPath = if (same != null) same.thumbPath else thumbPath(listing, i)
@@ -262,7 +285,8 @@ class RowFactory(
         val tile = same?.tile ?: art.of(icon, name, grid)
         markNs += Perf.now() - from
         return RowText(listing, i, width, name, icon, nameLayout, ranges, mark, size, modified,
-            detail, detailLayout, thumbPath, tile, grid)
+            detail, detailLayout, thumbPath, tile, grid,
+            line, detailMark)
     }
 
     /**
@@ -330,7 +354,9 @@ class RowFactory(
      * Text that fits needs no line breaking or ellipsis. BoringLayout takes such text if it reads
      * left to right throughout, Devanagari included; Arabic, emoji and the rest go the long way.
      */
-    private fun layout(text: String, paint: TextPaint, width: Int): Layout {
+    private fun layout(
+        text: String, paint: TextPaint, width: Int, atEnd: Boolean = false,
+    ): Layout {
         val simple = BoringLayout.isBoring(text, paint)
         if (simple != null && simple.width <= width) {
             return BoringLayout.make(
@@ -338,7 +364,8 @@ class RowFactory(
         }
         return StaticLayout.Builder.obtain(text, 0, text.length, paint, width)
             .setMaxLines(1)
-            .setEllipsize(TextUtils.TruncateAt.MIDDLE)
+            .setEllipsize(
+                if (atEnd) TextUtils.TruncateAt.END else TextUtils.TruncateAt.MIDDLE)
             .build()
     }
 

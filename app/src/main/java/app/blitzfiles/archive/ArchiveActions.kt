@@ -42,7 +42,7 @@ private const val SHEET_SIDE = 20
 private const val CANCELLED = 125
 private const val ENOSPC = 28
 
-/** What can be done with ZIP files. Made when first needed. Main thread only. */
+/** What can be done with archives: ZIP, RAR and 7z. Made when first needed. Main thread only. */
 class ArchiveActions(
     private val activity: Activity,
     private val views: BrowserViews,
@@ -62,9 +62,38 @@ class ArchiveActions(
         val locked = inside.isLocked(name)
         val size = listing.size(i)
         val origin = CopyOrigin(inside.zip, inner, locked)
+        val known = Unlocked[inside.zip]
         if (!locked) copy(origin, name, size, null)
+        else if (known != null) copy(origin, name, size, known)
         else actions.naming.password { copy(origin, name, size, it) }
     }
+
+    /**
+     * Says why the archive just tapped or walked into has no list: [error] is one of the archive
+     * codes. An encrypted list asks for its password and opens [dir] with it.
+     */
+    fun cannotList(dir: ByteArray, error: Int) {
+        val failure = listFailure ?: return
+        if (error == E_PASSWORD || error == E_WRONG_PASSWORD) {
+            Unlocked.forget(failure.zip)
+            // Once the folder that stays is back on screen.
+            Work.main.post {
+                if (activity.isDestroyed) return@post
+                actions.naming.password(error == E_WRONG_PASSWORD) {
+                    Unlocked[failure.zip] = it
+                    browser.openFolder(dir)
+                }
+            }
+        } else if (error == E_VOLUME && failure.missing.isNotEmpty()) {
+            sayMissing(failure.missing)
+        } else {
+            archiveError(error)?.let { say(activity.getString(it)) }
+        }
+    }
+
+    private fun say(words: String) = views.say(words.replaceFirstChar { it.uppercase() })
+
+    private fun sayMissing(part: String) = say(activity.getString(R.string.zip_part_named, part))
 
     /** Extracts, beside its archive, the file that the viewer shows a copy of. */
     fun extractCopied(origin: CopyOrigin) =
@@ -225,9 +254,14 @@ class ArchiveActions(
     fun moreItems(selected: List<Picked>): List<SheetItem> {
         val items = ArrayList<SheetItem>()
         val paths = selected.map { it.path }
-        if (selected.all { !it.folder && isZipName(it.path) }) {
-            items += item(R.string.zip_extract_here, R.drawable.ic_copy) { extract(paths, emptyList(), emptyList(), false, null) }
-            items += item(R.string.zip_extract_to, R.drawable.ic_move) { extract(paths, emptyList(), emptyList(), true, null) }
+        if (selected.all { !it.folder && isArchiveName(it.path) }) {
+            // The parts of one split archive are extracted once.
+            val archives = paths.filter { path ->
+                val first = firstPart(path)
+                first == null || paths.none { it.contentEquals(first) }
+            }
+            items += item(R.string.zip_extract_here, R.drawable.ic_copy) { extract(archives, emptyList(), emptyList(), false, null) }
+            items += item(R.string.zip_extract_to, R.drawable.ic_move) { extract(archives, emptyList(), emptyList(), true, null) }
         }
         items += item(R.string.zip_compress, R.drawable.ic_new_folder) { compress(selected) }
         return items
@@ -241,8 +275,14 @@ class ArchiveActions(
         if (locked == null) {
             Work.stat.execute {
                 // A folder is marked locked if anything under it is.
-                val any = zips.any { zip -> readArchive(zip, ByteArray(0)).children.any { it.locked } }
-                Work.main.post { if (!activity.isDestroyed) extract(zips, chosen, chosenFolders, pick, any) }
+                val read = zips.map { readArchive(it, ByteArray(0)) }
+                val any = read.any { contents -> contents.children.any { it.locked } }
+                val missing = read.singleOrNull()?.missing.orEmpty()
+                Work.main.post {
+                    if (activity.isDestroyed) return@post
+                    if (missing.isNotEmpty()) sayMissing(missing)
+                    else extract(zips, chosen, chosenFolders, pick, any)
+                }
             }
             return
         }
@@ -259,7 +299,9 @@ class ArchiveActions(
                 if (actions.results.run(plan)) actions.selection.clearSelection()
             }
         }
-        if (locked) actions.naming.password(done = ::go) else go(null)
+        // One whose list had to be unlocked is not asked about again.
+        val known = zips.singleOrNull()?.let { Unlocked[it] }
+        if (known != null) go(known) else if (locked) actions.naming.password(done = ::go) else go(null)
     }
 
     // Compressing

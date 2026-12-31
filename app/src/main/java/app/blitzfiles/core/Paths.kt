@@ -6,6 +6,10 @@ import java.nio.ByteOrder
 
 private const val SLASH = '/'.code.toByte()
 
+/** [bytes] as a String, if they are valid UTF-8 and so lose nothing by it; else null. */
+fun textOf(bytes: ByteArray): String? =
+    String(bytes, Charsets.UTF_8).takeIf { it.toByteArray().contentEquals(bytes) }
+
 /** A path as a map key, byte for byte. */
 fun keyOf(path: ByteArray) = String(path, Charsets.ISO_8859_1)
 

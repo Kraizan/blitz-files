@@ -456,4 +456,34 @@
     <string name="media_on_ten">On 10 seconds</string>
     <string name="media_shuffle">Shuffle</string>
     <string name="media_repeat">Repeat</string>
+    <string name="replace_folder_note">Replace moves the whole existing folder, with everything in it, to the recycle bin. Replaced files go there too.</string>
+    <string name="merge">Merge</string>
+    <string name="merge_note">Merge combines the folders’ contents. Replace moves the whole existing folder, with everything in it, to the recycle bin.</string>
+    <string name="merge_files_title">Files with the same name</string>
+    <string name="merge_files_note">This is for every file whose name is taken. A replaced file goes to the recycle bin.</string>
+    <plurals name="merge_skipped">
+        <item quantity="one">%1$,d with a taken name skipped</item>
+        <item quantity="other">%1$,d with taken names skipped</item>
+    </plurals>
+    <plurals name="merge_left">
+        <item quantity="one">%1$,d with a taken name left where it was</item>
+        <item quantity="other">%1$,d with taken names left where they were</item>
+    </plurals>
+    <string name="putting_back">Moving back…</string>
+    <string name="did_put_back">%1$s moved back</string>
+    <string name="did_rename_back">Old name put back</string>
+    <string name="none_put_back">Nothing was put back</string>
+    <string name="cancelled_put_back">Cancelled \u00b7 %1$,d of %2$s moved back</string>
+    <plurals name="not_put_back">
+        <item quantity="one">%1$,d couldn’t be put back</item>
+        <item quantity="other">%1$,d couldn’t be put back</item>
+    </plurals>
+    <string name="skip_changed">left where it is: it has changed since it was moved.</string>
+    <string name="back_taken">left where it is: its old name is taken again.</string>
+    <string name="back_gone">not found: it, or the folder it was in, is no longer there.</string>
+    <string name="blocked_folder">Android doesn’t let file managers open this folder.</string>
+    <string name="notice_to">%1$s to %2$s</string>
+    <string name="notice_some_failed">%1$,d of %2$s failed</string>
+    <string name="notice_done">Blitz Files finished</string>
+    <string name="notice_failed">Blitz Files couldn’t finish</string>
 </resources>

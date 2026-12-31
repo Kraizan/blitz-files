@@ -12,6 +12,7 @@ import app.blitzfiles.ops.FileActions
 import app.blitzfiles.preview.RowLoading
 import app.blitzfiles.search.Search
 import app.blitzfiles.search.SimilarHeading
+import app.blitzfiles.search.nearEnd
 
 /** The list on screen: its adapter and fast scroller, and the rows made for it off this thread. */
 class ListPane(
@@ -40,6 +41,7 @@ class ListPane(
     private val art by lazy { TypeArt(activity) }
     val listRows by lazy { RowFactory(activity, root, art) }
     val searchRows by lazy { RowFactory(activity, root, art) }
+    val insideRows by lazy { RowFactory(activity, root, art) }
     val aheadRows by lazy { RowFactory(activity, root, art) }
     val sortRows by lazy { RowFactory(activity, root, art) }
     var fast: FastScroll? = null
@@ -97,6 +99,11 @@ class ListPane(
                 loading.prepareAhead(dy)
                 fast?.scrolled(dy)
                 made.scrolled(dy)
+                if (dy > 0 && made.listing.more && nearEnd(
+                        views.layout.findLastVisibleItemPosition(), made.listing.list.count)) {
+                    // Not from inside the list's own layout, which it would change.
+                    recyclerView.post(search::loadMore)
+                }
             }
         })
     }
@@ -108,6 +115,17 @@ class ListPane(
 
     fun redrawSelection() {
         if (made) adapter.selectionChanged()
+    }
+
+    private var mark: RecyclerView.ItemDecoration? = null
+
+    /** Marks the row of [path] for a moment. It is drawn over the list, so nothing moves. */
+    fun flash(path: ByteArray) {
+        mark?.let(views.list::removeItemDecoration)
+        val next = Flash(activity, path)
+        mark = next
+        views.list.addItemDecoration(next)
+        views.list.postDelayed({ views.list.removeItemDecoration(next) }, FLASH_MS)
     }
 
     /** Puts [listing] on screen. */

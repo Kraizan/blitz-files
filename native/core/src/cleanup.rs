@@ -18,6 +18,10 @@ const CHUNK: usize = 128 * 1024;
 /// Files of one group kept open at once; a larger group opens each for every chunk.
 const MOST_OPEN: usize = 64;
 const APK_ENDING: &[u8] = b".apk";
+/// Photos that are looked at for ones like them. Never GIFs.
+const PHOTO_ENDINGS: [&[u8]; 6] = [b".jpg", b".jpeg", b".png", b".webp", b".heic", b".heif"];
+/// A smaller file is too little of a photo to compare.
+const LEAST_PHOTO: u64 = 4 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Found {
@@ -48,8 +52,14 @@ pub struct Survey {
     pub large: Vec<Found>,
     pub old: Vec<Found>,
     pub apks: Vec<Found>,
+    /// Newest first, so that shots of one burst are looked at together.
+    pub photos: Vec<Found>,
     /// Files that may have a twin.
     pub candidates: Vec<Candidate>,
+}
+
+fn ends_with(name: &[u8], ending: &[u8]) -> bool {
+    name.len() > ending.len() && name[name.len() - ending.len()..].eq_ignore_ascii_case(ending)
 }
 
 fn metadata(path: &[u8]) -> Option<Metadata> {
@@ -121,11 +131,11 @@ pub fn survey(root: &[u8], downloads: &[u8], limits: &Limits, cancel: &AtomicBoo
         {
             survey.old.push(found.clone());
         }
-        let name = &found.path;
-        if name.len() > APK_ENDING.len()
-            && name[name.len() - APK_ENDING.len()..].eq_ignore_ascii_case(APK_ENDING)
-        {
+        if ends_with(&found.path, APK_ENDING) {
             survey.apks.push(found.clone());
+        }
+        if found.size >= LEAST_PHOTO && PHOTO_ENDINGS.iter().any(|e| ends_with(&found.path, e)) {
+            survey.photos.push(found.clone());
         }
         if found.size >= limits.least_duplicate {
             survey.candidates.push(Candidate { found, device: meta.dev(), inode: meta.ino() });
@@ -137,6 +147,7 @@ pub fn survey(root: &[u8], downloads: &[u8], limits: &Limits, cancel: &AtomicBoo
     for list in [&mut survey.large, &mut survey.old, &mut survey.apks] {
         list.sort_by(|a, b| b.size.cmp(&a.size).then_with(|| a.path.cmp(&b.path)));
     }
+    survey.photos.sort_by(|a, b| b.time.cmp(&a.time).then_with(|| a.path.cmp(&b.path)));
     Some(survey)
 }
 

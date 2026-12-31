@@ -350,10 +350,13 @@ impl Ops {
             return Err(failed(libc::EPERM));
         }
         match sys::stat_at(&dest.fd, name) {
-            Ok(existing) if conflict != Conflict::KeepBoth && sys::id_of(&existing) == id => {
+            Ok(existing)
+                if !matches!(conflict, Conflict::KeepBoth | Conflict::MergeKeepBoth)
+                    && sys::id_of(&existing) == id =>
+            {
                 return Err(Outcome::Skipped(SkipReason::SameItem))
             }
-            Ok(_) if conflict == Conflict::Skip => {
+            Ok(_) if matches!(conflict, Conflict::Skip | Conflict::MergeSkip) => {
                 return Err(Outcome::Skipped(SkipReason::Exists))
             }
             Ok(_) | Err(libc::ENOENT) => {}

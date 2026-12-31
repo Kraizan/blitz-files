@@ -1,5 +1,5 @@
-//! JNI for `app.blitzfiles.archive.NativeArchive`: ZIP files, over `blitz_ops::archive`. Like
-//! `ops`, every body runs inside `catch_unwind` and never claims more than is known.
+//! JNI for `app.blitzfiles.archive.NativeArchive`: ZIP, RAR and 7z files, over
+//! `blitz_ops::archive`. Like `ops`, every body runs inside `catch_unwind` and never claims more than is known.
 
 use crate::ops::{self, Answer};
 use crate::{bytes, confine};
@@ -10,7 +10,7 @@ use jni::JNIEnv;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
 /// i32 0, u32 count, then per child: name, u8 folder, u8 locked, i64 size, i64 mtime. Or a
-/// negative code in place of the 0.
+/// negative code in place of the 0, followed by the name of the missing volume if that is why.
 fn encode(found: Result<Vec<Child>, i32>) -> Vec<u8> {
     let children = match found {
         Ok(mut children) => {
@@ -42,11 +42,23 @@ pub extern "system" fn Java_app_blitzfiles_archive_NativeArchive_list<'a>(
     _class: JClass<'a>,
     zip: JByteArray<'a>,
     inner: JByteArray<'a>,
+    secret: JByteArray<'a>,
 ) -> JByteArray<'a> {
     let result = catch_unwind(AssertUnwindSafe(|| {
-        let found = ops::path(&env, &zip)
-            .and_then(|zip| archive::list(&zip, &bytes(&env, &inner)?));
-        env.byte_array_from_slice(&encode(found)).ok()
+        let found = ops::path(&env, &zip).and_then(|zip| {
+            let secret = password(&env, &secret)?;
+            Ok((archive::list(&zip, &bytes(&env, &inner)?, secret.as_deref()), zip, secret))
+        });
+        let out = match found {
+            Ok((Err(archive::E_VOLUME), zip, secret)) => {
+                let mut out = encode(Err(archive::E_VOLUME));
+                out.extend(archive::missing_part(&zip, secret.as_deref()).unwrap_or_default());
+                out
+            }
+            Ok((found, ..)) => encode(found),
+            Err(code) => encode(Err(code)),
+        };
+        env.byte_array_from_slice(&out).ok()
     }));
     ops::answer(&env, result.ok().flatten())
 }

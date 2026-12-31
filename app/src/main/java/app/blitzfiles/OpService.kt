@@ -1,7 +1,6 @@
 package app.blitzfiles
 
 import android.app.Notification
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
@@ -11,13 +10,23 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.os.SystemClock
+import app.blitzfiles.core.Volumes
+import app.blitzfiles.core.nameIn
+import app.blitzfiles.core.storageRootPath
+import app.blitzfiles.external.Modes
+import app.blitzfiles.ops.Finished
 import app.blitzfiles.ops.OpKind
 import app.blitzfiles.ops.Operations
 import app.blitzfiles.ops.Running
+import app.blitzfiles.ops.Screen
 import app.blitzfiles.ops.Stop
+import app.blitzfiles.ops.announces
+import app.blitzfiles.ops.notice
+import app.blitzfiles.ops.operationChannel
+import app.blitzfiles.ops.operationNotification
+import app.blitzfiles.ops.report
 import app.blitzfiles.ops.stopping
 
-private const val CHANNEL = "operations"
 private const val ONGOING = 1
 private const val STOPPED = 2
 private const val ACTION_CANCEL = "app.blitzfiles.CANCEL"
@@ -93,31 +102,11 @@ class OpService : Service() {
         finish()
     }
 
-    private fun notifications(): NotificationManager {
-        val manager = getSystemService(NotificationManager::class.java)
-        if (manager.getNotificationChannel(CHANNEL) == null) {
-            manager.createNotificationChannel(
-                NotificationChannel(CHANNEL, getString(R.string.channel_operations),
-                    NotificationManager.IMPORTANCE_LOW).apply {
-                    setSound(null, null)
-                    enableVibration(false)
-                })
-        }
-        return manager
-    }
-
-    private fun open() = PendingIntent.getActivity(this, 0,
-        Intent(this, MainActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
-        PendingIntent.FLAG_IMMUTABLE)
+    private fun notifications() = operationChannel(this)
 
     private fun builder(): Notification.Builder {
         notifications()
-        return Notification.Builder(this, CHANNEL)
-            .setSmallIcon(R.drawable.ic_notification)
-            .setColor(getColor(R.color.spark))
-            .setContentIntent(open())
-            .setOnlyAlertOnce(true)
+        return openingBuilder(this)
     }
 
     private fun ongoing(running: Running?): Notification {
@@ -174,6 +163,8 @@ class OpService : Service() {
          * refuses otherwise, and then the operation is cancelled.
          */
         fun begin(context: Context, running: Running) {
+            // The service lives in Blitz's own process and knows nothing of this one's work.
+            if (Modes.active) return
             val kind = running.plan.kind
             // A single rename or new folder is never long.
             if (running.inService || kind == OpKind.RENAME || kind == OpKind.NEW_FOLDER) return
@@ -187,6 +178,46 @@ class OpService : Service() {
     }
 }
 
+/** For notices that open Blitz when tapped. */
+private fun openingBuilder(context: Context) = operationNotification(context)
+    .setContentIntent(PendingIntent.getActivity(context, 0,
+        Intent(context, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+        PendingIntent.FLAG_IMMUTABLE))
+
+/**
+ * Says how a long operation ended, if Blitz isn't on screen to say it. Shown only if
+ * notifications are allowed. Main thread.
+ */
+fun announce(context: Context, done: Finished, long: Boolean) {
+    val report = context.resources.report(done)
+    val byUser = report.stopped && done.stop == null
+    if (!announces(done.plan.kind, long, Screen.shown, byUser)) return
+    val folder = done.plan.dest?.let {
+        if (it.contentEquals(storageRootPath().toByteArray())) {
+            context.getString(R.string.internal_storage)
+        } else {
+            Volumes.at(it)?.label ?: String(nameIn(it), Charsets.UTF_8)
+        }
+    }
+    val notice = context.resources.notice(done, report, folder)
+    // Kept for when Blitz is opened after Android has ended the process.
+    Operations.keep(context, report)
+    // The folder's name is not for the lock screen.
+    val public = openingBuilder(context).setContentTitle(notice.publicTitle).build()
+    val builder = openingBuilder(context)
+        .setContentTitle(notice.title)
+        .setVisibility(Notification.VISIBILITY_PRIVATE)
+        .setPublicVersion(public)
+        .setAutoCancel(true)
+    notice.text?.let { builder.setContentText(it).setStyle(Notification.BigTextStyle().bigText(it)) }
+    operationChannel(context).notify(STOPPED, builder.build())
+}
+
+/** Blitz is open, and says it itself. */
+fun clearNotice(context: Context) =
+    context.getSystemService(NotificationManager::class.java).cancel(STOPPED)
+
 /** What the operation is doing, as a title. */
 val OpKind.doing: Int
     get() = when (this) {
@@ -199,4 +230,5 @@ val OpKind.doing: Int
         OpKind.NEW_FOLDER -> R.string.creating
         OpKind.EXTRACT -> R.string.extracting
         OpKind.COMPRESS -> R.string.compressing
+        OpKind.PUT_BACK -> R.string.putting_back
     }

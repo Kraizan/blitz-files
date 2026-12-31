@@ -14,6 +14,8 @@ mod older;
 mod fault_tests;
 #[cfg(test)]
 mod faults;
+mod merge;
+mod undo;
 #[cfg(test)]
 mod volume_tests;
 mod sys;
@@ -35,6 +37,20 @@ pub enum Conflict {
     KeepBoth,
     /// Moves the existing item to the bin first.
     Replace,
+    /// A folder meeting a folder is merged with it (see `Ops::merge`). Any other clash is as
+    /// `Skip`.
+    MergeSkip,
+    /// As `MergeSkip`, with any other clash as `KeepBoth`.
+    MergeKeepBoth,
+    /// As `MergeSkip`, where a file meeting a file is as `Replace`. A file is never put in the
+    /// place of a folder or a link, nor they in the place of anything: those are as `KeepBoth`.
+    MergeReplace,
+}
+
+impl Conflict {
+    pub fn merges(self) -> bool {
+        matches!(self, Conflict::MergeSkip | Conflict::MergeKeepBoth | Conflict::MergeReplace)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -58,6 +74,10 @@ pub enum SkipReason {
     Damaged,
     /// An archive's entry packed in a way this can't read.
     Unsupported,
+    /// Inside a merged folder: nothing was done with this entry; an errno value.
+    Failed(i32),
+    /// Not put back: it is not as it was when it was moved.
+    Changed,
 }
 
 /// What happened to one item.
@@ -524,7 +544,23 @@ impl Ops {
             Err(libc::EEXIST) => {}
             Err(e) => return Err(e),
         }
+        let conflict = match conflict {
+            Conflict::MergeSkip => Conflict::Skip,
+            Conflict::MergeKeepBoth => Conflict::KeepBoth,
+            Conflict::MergeReplace => {
+                let file = |dir: &OwnedFd, name: &[u8]| -> Res<bool> {
+                    Ok(sys::kind_of(&sys::stat_at(dir, name)?) == libc::S_IFREG)
+                };
+                if file(from, from_name)? && file(&to.fd, name)? {
+                    Conflict::Replace
+                } else {
+                    Conflict::KeepBoth
+                }
+            }
+            other => other,
+        };
         match conflict {
+            Conflict::MergeSkip | Conflict::MergeKeepBoth | Conflict::MergeReplace => Err(libc::EINVAL),
             Conflict::Skip => Ok(Placed::Skip(SkipReason::Exists)),
             Conflict::KeepBoth => {
                 let is_dir = sys::kind_of(&sys::stat_at(from, from_name)?) == libc::S_IFDIR;
