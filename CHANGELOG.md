@@ -5,6 +5,8 @@ version and a date.
 
 ## Unreleased
 
+## 0.6.0 - 2026-12-31
+
 - Suggested collections on the home screen: documents that look alike, more files like those in a collection, and searches you make often. Each shows its files with their pictures: open one to check it, or untick it. Nothing is made until you say so, and what you dismiss is not suggested again. Searches are remembered on the phone only.
 - Similar photos: among shots of the same resolution, the sharpest is now suggested to keep. The first visit to Free up space after updating looks at every photo again, which can take several minutes.
 - Filters above the search field keep their size when you turn one on.
