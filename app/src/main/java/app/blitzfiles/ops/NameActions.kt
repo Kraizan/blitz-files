@@ -1,52 +1,38 @@
 package app.blitzfiles.ops
 
-import app.blitzfiles.core.Volumes
 import android.app.Activity
-import android.graphics.drawable.Drawable
-import android.graphics.drawable.LayerDrawable
-import android.text.Editable
 import android.text.InputType
-import android.text.TextWatcher
 import android.view.View
 import android.view.ViewTreeObserver
-import android.widget.EditText
-import android.view.ViewGroup
-import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import app.blitzfiles.R
 import app.blitzfiles.browse.Browser
 import app.blitzfiles.browse.BrowserViews
+import app.blitzfiles.core.NAME_BYTES
+import app.blitzfiles.core.Volumes
 import app.blitzfiles.core.Work
 import app.blitzfiles.core.extensionOf
 import app.blitzfiles.core.nameIn
 import app.blitzfiles.core.parentPath
 import app.blitzfiles.design.Choice
-import app.blitzfiles.design.Frame
 import app.blitzfiles.design.Slant
 import app.blitzfiles.design.Space
 import app.blitzfiles.design.Style
 import app.blitzfiles.design.dp
+import app.blitzfiles.design.filterChip
 import app.blitzfiles.design.icon
+import app.blitzfiles.design.paintChip
 import app.blitzfiles.design.pressSlant
+import app.blitzfiles.similar.Titles
+import app.blitzfiles.similar.suggestedName
 
 /** The line that says what is wrong with a name, dp: its least height and its mark. */
 private const val NAME_REASON_HIGH = 32
 private const val NAME_REASON_ICON = 20
-/** The button beside a name field, and the room in it at each side, dp. */
-private const val NAME_BUTTON_WIDE = 101
-private const val NAME_BUTTON_START = 20
-private const val NAME_BUTTON_END = 12
-/** The room around a name in its field, dp. */
-private const val FIELD_PAD = 16
-private const val FIELD_PAD_Y = 8
-/** The line under a field whose name can't be used, dp, and its lean against the field's. */
-private const val WRONG_LINE = 3
-/** The most bytes a file's name may take. */
-private const val NAME_BYTES = 255
-
 private val NAME_FORBIDDEN = charArrayOf('/', '\u0000')
 
 /** Whether FAT and exFAT keep [name] as it is; the engine holds the same rule. */
@@ -57,6 +43,7 @@ internal fun fitsDrive(name: String) =
 class NameActions(
     private val activity: Activity,
     private val views: BrowserViews,
+    private val root: ByteArray,
     private val clashes: Clashes,
     private val subjects: SheetSubjects,
 ) {
@@ -140,6 +127,23 @@ class NameActions(
                 Choice(activity.getString(R.string.change)) { start(next) })
         }
         namesIn(parentPath(path), taken, recheck)
+        if (!item.folder) suggest(path, name)
+    }
+
+    /** Offers the title of the document being renamed, once it is found. */
+    private fun suggest(path: ByteArray, name: String) {
+        val open = asked
+        Titles.ask(activity, root, path) { title ->
+            if (title == null || asked !== open) return@ask
+            val next = suggestedName(title, name) ?: return@ask
+            val stem = next.substring(0, next.length - (name.length - name.lastIndexOf('.')))
+            titleChip.text = activity.getString(R.string.use_title, stem)
+            titleChip.setOnClickListener {
+                nameField.setText(next)
+                nameField.setSelection(stem.length)
+            }
+            titleChip.visibility = View.VISIBLE
+        }
     }
 
     fun newFolder() {
@@ -175,19 +179,22 @@ class NameActions(
     // The name field, in the dock
 
     private var nameBar: LinearLayout? = null
-    private lateinit var nameField: EditText
+    private lateinit var nameField: NameField
     private lateinit var nameReason: TextView
     private lateinit var nameButton: Button
+    private lateinit var titleChip: TextView
 
     fun bar(): LinearLayout = nameBar ?: LinearLayout(activity).also { bar ->
         bar.orientation = LinearLayout.VERTICAL
         nameReason = reasonLine()
         bar.addView(nameReason)
-        nameField = makeField()
-        nameButton = makeButton()
+        nameField = nameField(activity, ::confirmName, ::checkName).apply { id = R.id.name_field }
+        nameButton = nameButton(activity, ::confirmName)
         // The button's slant runs beside the field's, so their boxes overlap.
         bar.addView(NameRow(activity, nameField, nameButton),
             LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = activity.dp(Space.TIGHT) })
+        titleChip = makeChip()
+        bar.addView(titleChip, LinearLayout.LayoutParams(-2, -2))
         nameBar = bar
     }
 
@@ -206,44 +213,16 @@ class NameActions(
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
     }
 
-    private fun makeField() = NameField(activity).apply {
-        id = R.id.name_field
-        textSize = Style.BODY
-        setTextColor(activity.getColor(R.color.ink))
-        setHintTextColor(activity.getColor(R.color.ink_soft))
-        background = fieldShape(false)
-        padField(this)
-        isSingleLine = true
-        // The keyboard offers nothing over what it takes for a password that is shown.
-        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or
-            InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
-        // Set after the type, which would otherwise bring a password's face with it.
-        typeface = Style.REGULAR
-        // A single line, set above, would replace a least height in lines.
-        minimumHeight = activity.dp(Frame.FIELD_HIGH)
-        imeOptions = EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_EXTRACT_UI or
-            EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
-        // A file's name is nothing the phone knows about its owner.
-        importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
-        isSaveEnabled = false
-        setOnEditorActionListener { _, action, _ ->
-            if (action == EditorInfo.IME_ACTION_DONE) confirmName()
-            action == EditorInfo.IME_ACTION_DONE
-        }
-        addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-            override fun afterTextChanged(s: Editable?) = checkName()
-        })
-    }
-
-    private fun makeButton() = activity.textButton("", onClick = ::confirmName).apply {
-        textSize = Style.MARK
-        minHeight = activity.dp(Frame.FIELD_HIGH)
-        minimumHeight = activity.dp(Frame.FIELD_HIGH)
-        setPadding(0, 0, 0, 0)
-        minWidth = activity.dp(NAME_BUTTON_WIDE)
-        foreground = activity.pressSlant(activity.dp(Style.FIELD_CUT).toFloat(), 0f)
+    private fun makeChip() = filterChip(activity, role = null) {}.apply {
+        paintChip(this, null, false, activity.dp(Space.EDGE), R.color.field)
+        // Straight at the left, as the field it stands under, and in line with it.
+        val cut = activity.dp(Style.CHIP_CUT).toFloat()
+        val inset = activity.dp(Style.CHIP_INSET)
+        background = Slant(activity.getColor(R.color.field), 0f, cut, inset)
+        foreground = activity.pressSlant(0f, cut, inset)
+        setPadding(activity.dp(Space.EDGE), 0, activity.dp(Space.EDGE), 0)
+        ellipsize = android.text.TextUtils.TruncateAt.END
+        visibility = View.GONE
     }
 
     /**
@@ -259,6 +238,7 @@ class NameActions(
         val bar = bar()
         val next = Naming(initial, problem, done, note)
         asked = next
+        titleChip.visibility = View.GONE
         bar.accessibilityPaneTitle = activity.getString(title)
         nameField.hint = activity.getString(title)
         nameField.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or
@@ -300,41 +280,9 @@ class NameActions(
         val said = if (typed == asked?.initial) asked?.note else wrong
         if (nameReason.text.toString() != (said ?: "")) nameReason.text = said ?: ""
         nameReason.visibility = if (said == null) View.GONE else View.VISIBLE
-        val usable = asked != null && wrong == null
-        if (nameButton.isEnabled != usable || nameButton.background == null) {
-            nameButton.isEnabled = usable
-            nameButton.setTextColor(activity.getColor(
-                if (usable) R.color.on_fill_on else R.color.ink_soft))
-            nameButton.background = Slant(activity.getColor(if (usable) R.color.fill_on else R.color.off),
-                activity.dp(Style.FIELD_CUT).toFloat(), 0f)
-            nameButton.setPadding(activity.dp(NAME_BUTTON_START), 0, activity.dp(NAME_BUTTON_END), 0)
-        }
+        nameButton.setUsable(asked != null && wrong == null)
         // The line under the field says which one is wrong.
-        if (fieldWrong != (said != null)) {
-            fieldWrong = said != null
-            val at = nameField.selectionStart to nameField.selectionEnd
-            nameField.background = fieldShape(fieldWrong)
-            padField(nameField)
-            nameField.setSelection(at.first, at.second)
-        }
-    }
-
-    /** The right side is cut on a slant, which the name has to stop short of. */
-    private fun padField(field: View) = field.setPadding(activity.dp(FIELD_PAD), activity.dp(FIELD_PAD_Y),
-        activity.dp(Style.FIELD_CUT + Space.SMALL), activity.dp(FIELD_PAD_Y))
-
-    private var fieldWrong = false
-
-    private fun fieldShape(wrong: Boolean): Drawable {
-        val cut = activity.dp(Style.FIELD_CUT).toFloat()
-        val field = Slant(activity.getColor(R.color.field), 0f, cut)
-        if (!wrong) return field
-        val line = Slant(activity.getColor(R.color.danger), 0f, cut * 3 / Frame.FIELD_HIGH)
-        return LayerDrawable(arrayOf(field, line)).apply {
-            setLayerGravity(1, android.view.Gravity.BOTTOM)
-            setLayerHeight(1, activity.dp(WRONG_LINE))
-            setLayerWidth(1, ViewGroup.LayoutParams.MATCH_PARENT)
-        }
+        nameField.showWrong(said != null)
     }
 
     /** The dock goes back before anything is done, so a second tap does nothing. */

@@ -17,6 +17,7 @@ import android.view.WindowInsets
 import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -26,6 +27,7 @@ import androidx.annotation.ColorRes
 import androidx.annotation.StringRes
 import app.blitzfiles.BuildConfig
 import app.blitzfiles.R
+import app.blitzfiles.core.DOT
 import app.blitzfiles.core.ICON_FOLDER
 import app.blitzfiles.core.ICON_VIDEO
 import app.blitzfiles.core.Work
@@ -202,6 +204,12 @@ class Sheets(
         closed = null
         behind.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
         behind.descendantFocusability = ViewGroup.FOCUS_BEFORE_DESCENDANTS
+        if (open.findFocus() is EditText) {
+            // Its keyboard goes with it, and focus to what is behind: left to look for a place,
+            // it may land in the search field there.
+            hideKeyboard(open)
+            behind.requestFocus()
+        }
         return open
     }
 
@@ -250,7 +258,7 @@ class Sheets(
                 val more = read { opened > own }
                 Work.main.post {
                     if (more != null) {
-                        under.text = listOfNotNull(meta, more).joinToString(" \u00b7 ")
+                        under.text = listOfNotNull(meta, more).joinToString(DOT)
                     }
                 }
             }, "blitz-sheet").start()
@@ -302,7 +310,7 @@ class Sheets(
             about == null -> content.put(heading(title, null))
             aboutFirst -> content.put(header(about))
             else -> content.put(header(about, title,
-                listOfNotNull(about.name, about.size).joinToString(" \u00b7 ")))
+                listOfNotNull(about.name, about.size).joinToString(DOT)))
         }
         content.say(message, true)
         val made = choices.map { choice ->
@@ -353,11 +361,18 @@ class Sheets(
     }
 
     /** Actions, one to a row, under what they are about. Their actions close the sheet. */
-    fun menu(title: String, about: About?, entries: List<SheetItem>) {
+    fun menu(
+        title: String, about: About?, entries: List<SheetItem>,
+        /** Writes [title] over the entries, where nothing says what they are about. */
+        heading: Boolean = false,
+        /** Shows each entry's detail under its label. */
+        details: Boolean = false,
+    ) {
         val content = content()
         about?.let { content.put(header(it)) }
+        if (heading) content.put(heading(title, null))
         entries.forEachIndexed { i, item ->
-            content.put(row(item), if (i == 0 && about != null) Frame.AFTER_HEAD else 0)
+            content.put(row(item, details = details), if (i == 0 && (about != null || heading)) Frame.AFTER_HEAD else 0)
         }
         open(title, content)
     }
@@ -393,8 +408,19 @@ class Sheets(
         closed = onClose
     }
 
+    /** A sheet of its own content under its [title]. */
+    fun titled(title: String, content: View) = open(title, content().apply {
+        put(heading(title, null))
+        put(content, Frame.AFTER_HEAD)
+    })
+
+    private fun hideKeyboard(from: View) {
+        activity.getSystemService(InputMethodManager::class.java)
+            .hideSoftInputFromWindow(from.windowToken, 0)
+    }
+
     /** [iconRoom] keeps a menu's rows in line, with an icon or without. */
-    private fun row(item: SheetItem, iconRoom: Boolean = true) = LinearLayout(activity).apply {
+    private fun row(item: SheetItem, iconRoom: Boolean = true, details: Boolean = false) = LinearLayout(activity).apply {
         gravity = Gravity.CENTER_VERTICAL
         minimumHeight = activity.dp(Frame.ROW)
         foreground = activity.pressTint()
@@ -408,8 +434,12 @@ class Sheets(
                 marginEnd = activity.dp(Frame.ICON_GAP)
             })
         }
-        addView(activity.sheetText(item.label, Style.BODY, ENTRY_LINE),
-            LinearLayout.LayoutParams(0, WRAP, 1f))
+        val words = content()
+        words.put(activity.sheetText(item.label, Style.BODY, ENTRY_LINE))
+        item.detail?.takeIf { details }?.let {
+            words.put(activity.sheetText(it, Style.DETAIL, Style.DETAIL_LINE, R.color.ink_soft))
+        }
+        addView(words, LinearLayout.LayoutParams(0, WRAP, 1f))
         val on = item.checked
         if (on != null) {
             addView(View(activity).apply { background = Switch(activity, on) },
@@ -454,8 +484,7 @@ class Sheets(
 
     private fun open(title: String, content: View): View {
         dismiss()
-        activity.getSystemService(InputMethodManager::class.java)
-            .hideSoftInputFromWindow(host.windowToken, 0)
+        hideKeyboard(host)
         val scrim = FrameLayout(activity).apply {
             setBackgroundColor(activity.getColor(R.color.scrim))
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO

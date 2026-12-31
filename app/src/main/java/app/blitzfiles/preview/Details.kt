@@ -123,6 +123,10 @@ class Details(
     private val close: () -> Unit,
     /** Goes to a file's folder, at the file. Without it only the folder is opened. */
     private val showFile: ((ByteArray) -> Unit)? = null,
+    /** What the document calls itself, where its name says nothing. */
+    private val title: String? = null,
+    /** "More like this", for a document it is offered for. */
+    private val moreLike: ((ByteArray) -> Unit)? = null,
 ) {
     private val closed = AtomicBoolean()
     private var picture: Thumbnails.Want? = null
@@ -204,6 +208,7 @@ class Details(
                     ellipsize = TextUtils.TruncateAt.END
                 }
             }, 12)
+        title?.let { column.put(label(it), Space.TIGHT) }
     }
 
     /** The facts that are read after the sheet is up. */
@@ -294,6 +299,7 @@ class Details(
                     }
                 }
                 add(R.string.copy_path) { copy(String(place, Charsets.UTF_8)) }
+                moreLike?.let { like -> add(R.string.more_like_this) { like(item.path) } }
             })
         }
     }

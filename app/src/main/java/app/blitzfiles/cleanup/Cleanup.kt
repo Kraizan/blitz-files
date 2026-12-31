@@ -2,27 +2,19 @@ package app.blitzfiles.cleanup
 
 import android.app.Activity
 import android.text.format.Formatter
-import android.view.Gravity
 import android.view.View
-import android.widget.FrameLayout
 import android.widget.TextView
-import app.blitzfiles.NativeCore
 import app.blitzfiles.R
 import app.blitzfiles.browse.Browser
 import app.blitzfiles.browse.BrowserViews
 import app.blitzfiles.core.Listing
 import app.blitzfiles.core.Work
-import app.blitzfiles.core.packList
-import app.blitzfiles.core.storageRootPath
 import app.blitzfiles.core.keyOf
 import app.blitzfiles.core.nameIn
 import app.blitzfiles.design.Choice
 import app.blitzfiles.design.MessageAction
-import app.blitzfiles.design.Slant
-import app.blitzfiles.design.Space
-import app.blitzfiles.design.Style
-import app.blitzfiles.design.dp
-import app.blitzfiles.design.pressSlant
+import app.blitzfiles.design.chipOverDock
+import app.blitzfiles.design.filterChip
 import app.blitzfiles.home.Category
 import app.blitzfiles.ops.Actions
 import app.blitzfiles.ops.Finished
@@ -93,32 +85,36 @@ class Cleanup(
         return shown.view
     }
 
-    private fun fill(shown: CleanupScreen) =
-        shown.show(CleanupStore.findings, CleanupStore.binBytes, CleanupStore.scanning,
-            comparing())
+    private fun fill(shown: CleanupScreen) = shown.show(CleanupStore.findings,
+        CleanupStore.binBytes, CleanupStore.scanning, CleanupStore.known, CleanupStore.comparing)
 
-    /** The changes to the similar photos that their list, if shown, was made after. */
-    private var listed = 0
+    /** The list that is shown, and the changes to its section it was last made after. */
+    private var listed: Pair<Section, Int>? = null
 
     private fun redraw() {
-        screen?.takeIf { showing }?.let(::fill)
-        if (browser.folder?.category != Category.SIMILAR_PHOTOS) return
-        actions.topBar.update()
-        // Not under a selection: what is ticked must stay where it is.
-        if (listed != CleanupStore.similarChanges && !actions.selection.selecting) {
-            listed = CleanupStore.similarChanges
+        // Not under a finger, which may be on its way to a row.
+        screen?.let { shown -> browser.whenStill({ showing }) { fill(shown) } }
+        val category = browser.folder?.category?.takeIf { it.cleanup } ?: return
+        if (category == Category.SIMILAR_PHOTOS) actions.topBar.update()
+        val section = CleanupStore.sectionOf(category)
+        val now = section to CleanupStore.changes(section)
+        browser.whenStill({ listed != now && browser.folder?.category == category }) {
+            // Not under a selection: what is ticked must stay where it is.
+            if (actions.selection.selecting) return@whenStill
+            listed = now
             browser.reload()
         }
     }
 
-    /** How far the comparing of photos has got, or null when it is done. */
-    fun comparing(): String? = if (!CleanupStore.comparing) null else
-        activity.getString(R.string.comparing_photos, CleanupStore.compared, CleanupStore.toCompare)
+    /** Said over the similar photos while they haven't all been compared, or null. */
+    fun comparing(): String? =
+        if (CleanupStore.comparing) activity.getString(R.string.similar_still_looking) else null
 
     /**
-     * Asks first if deleting [chosen], from a list of sets, would take every file of one. [shown]
-     * is the list they were picked in, or null to go by what the scan found. [delete] gets what
-     * is to go; it may be called later, or never. False if this is none of this screen's business.
+     * Leaves out of [chosen], from one of the lists, what has changed since it was compared, and
+     * asks first if deleting the rest would take every file of a set. [shown] is the list they
+     * were picked in, or null to go by what the scan found. [delete] gets what is to go; it may
+     * be called later, or never. False if this is none of this screen's business.
      */
     fun confirmDelete(
         chosen: List<ByteArray>, shown: Listing?, delete: (List<ByteArray>) -> Unit,
@@ -126,39 +122,42 @@ class Cleanup(
         val category = browser.folder?.category ?: return false
         if (!CleanupStore.open || !category.cleanup) return false
         val section = CleanupStore.sectionOf(category)
-        if (!section.inSets) return false
         val findings = CleanupStore.findings
         val keys = chosen.mapTo(HashSet(), ::keyOf)
-        val all = shown?.let(::members) ?: findings.all(section)
-        val touched = all.filter { keyOf(it.path) in keys }.mapTo(HashSet()) { it.set }
-        val members = all.filter { it.set in touched }
+        val all = shown?.let(::listed) ?: findings.all(section)
+        val members = if (section.inSets) {
+            val touched = all.filter { keyOf(it.path) in keys }.mapTo(HashSet()) { it.set }
+            all.filter { it.set in touched }
+        } else {
+            all.filter { keyOf(it.path) in keys }
+        }
         if (members.isEmpty()) return false
-        val root = storageRootPath().toByteArray()
         Work.stat.execute {
-            // Gone or written to since: no longer a copy that would be left.
-            val values = LongArray(members.size * 2)
-            val read = NativeCore.statEntries(
-                root, packList(members.map { it.path }), 0, members.size, values)
-            val there = members.indices.filter {
-                it < read && values[it * 2] == members[it].size &&
-                    values[it * 2 + 1] == members[it].time
-            }.mapTo(HashSet()) { members[it] }
+            // Gone or written to since: no longer a copy that would be left, nor one to delete.
+            val there = unchanged(members).toHashSet()
             Work.main.post {
                 if (activity.isDestroyed || views.sheetShown) return@post
-                val keep = Findings.wholeSets(members, keys) { it in there && findings.stays(it) }
-                if (keep.isEmpty()) delete(chosen)
-                else ask(section, chosen, keep, delete)
+                val changed = members.filter { it !in there }.mapTo(HashSet()) { keyOf(it.path) }
+                val going = chosen.filter { keyOf(it) !in changed }
+                if (going.size < chosen.size) views.say(R.string.changed_since)
+                if (going.isEmpty()) return@post
+                val keep = if (!section.inSets) emptyList() else Findings.wholeSets(
+                    members, going.mapTo(HashSet(), ::keyOf)) { it in there && findings.stays(it) }
+                if (keep.isEmpty()) delete(going)
+                else ask(section, going, keep, delete)
             }
         }
         return true
     }
 
-    /** The list's entries with the sets they stand in. */
-    private fun members(listing: Listing): List<Item>? {
-        val sets = listing.sets ?: return null
+    /** The list's entries as they were listed. */
+    private fun listed(listing: Listing): List<Item>? {
         val sizes = listing.sizes ?: return null
         val times = listing.dates ?: return null
-        return List(listing.list.count) { Item(listing.path(it), sizes[it], times[it], sets[it]) }
+        val sets = listing.sets
+        return List(listing.list.count) {
+            Item(listing.path(it), sizes[it], times[it], sets?.get(it) ?: 0)
+        }
     }
 
     private fun ask(
@@ -239,26 +238,10 @@ class Cleanup(
     private lateinit var chipText: TextView
 
     private val chip by lazy {
-        FrameLayout(activity).apply {
-            setPadding(activity.dp(Space.EDGE), 0, activity.dp(Space.EDGE), 0)
-            addView(TextView(activity).apply {
-                chipText = this
-                textSize = Style.SECONDARY
-                typeface = Style.BOLD
-                gravity = Gravity.CENTER
-                minHeight = activity.dp(Space.TOUCH)
-                setTextColor(activity.getColor(R.color.ink))
-                val cut = activity.dp(Style.CHIP_CUT).toFloat()
-                background = Slant(activity.getColor(R.color.panel), cut, cut,
-                    activity.dp(Style.CHIP_INSET))
-                foreground = activity.pressSlant(cut, cut, activity.dp(Style.CHIP_INSET))
-                setPadding(activity.dp(Space.EDGE), 0, activity.dp(Space.EDGE), 0)
-                isClickable = true
-                isFocusable = true
-                setOnClickListener { actions.selection.selectAll(::notFirst) }
-            }, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT))
+        chipText = filterChip(activity, role = null) {
+            actions.selection.selectAll(::notFirst)
         }
+        chipOverDock(chipText)
     }
 
     /** Each set starts with the one to keep: the newest copy, or the best photo. */
@@ -276,6 +259,9 @@ class Cleanup(
     fun destroy() {
         // A newer activity's may already be there.
         if (CleanupStore.onChange === listener) CleanupStore.onChange = null
-        if (activity.isFinishing) CleanupStore.close()
+        if (!activity.isFinishing) return
+        CleanupStore.close()
+        // The work goes on only while the app is in front; the job has the rest.
+        CleanupStore.stop()
     }
 }

@@ -26,6 +26,8 @@ import app.blitzfiles.design.FrameWatch
 import app.blitzfiles.design.onNextFrameCommitted
 import app.blitzfiles.design.onNextFrameTimed
 import app.blitzfiles.home.Category
+import app.blitzfiles.home.collectionId
+import app.blitzfiles.home.isCollectionsScreen
 import app.blitzfiles.home.HomeScreen
 import app.blitzfiles.home.HomeStore
 import app.blitzfiles.ops.Actions
@@ -33,6 +35,7 @@ import app.blitzfiles.ops.Session
 import app.blitzfiles.preview.ROWS_BEHIND
 import app.blitzfiles.search.Search
 import app.blitzfiles.search.Snapshot
+import app.blitzfiles.similar.AlikeList
 
 /** A file this near the top of a list is in sight when it opens. */
 private const val IN_SIGHT = 5
@@ -80,6 +83,13 @@ class Browser(
     internal var fallback: Listing? = null
         private set
 
+    /** The screen of collections is what is behind everything, and no list. */
+    private var collectionsShown = false
+    /** It covers the list, unless a search started there has its results up. */
+    val showingCollections get() = collectionsShown && !search.searching
+    /** The collection on screen was opened from home, which Back then returns to. */
+    private var fromHome = false
+
     /** Cancels the category query of the latest lister.navigation. */
     private var querying: CancellationSignal? = null
 
@@ -103,13 +113,22 @@ class Browser(
 
     /** Lists where the app starts, which is a folder or category and not home. */
     fun start() {
+        if (isCollectionsScreen(target)) {
+            showCollections()
+            views.root.onNextFrameCommitted(startup::homeDrawn)
+            return
+        }
         // Its result is handled on this thread, so after the views are in place.
         val signal = CancellationSignal().also { querying = it }
-        lister.list(target, ++lister.navigation, 0, signal) { showFirst(it.listing) }
+        lister.list(target, ++lister.navigation, 0, signal) {
+            showFirst(it.listing)
+            if (it.partial && AlikeList.pathOf(target) != null) reload()
+        }
     }
 
     /** Stops whatever is still being read. */
     fun stop() {
+        AlikeList.cancel()
         lister.navigation++
         querying?.cancel()
         lister.dropPrefetch()
@@ -120,7 +139,10 @@ class Browser(
     fun visible(on: Boolean) = outside.visible(on)
 
     /** See [OutsideChanges.refresh]. */
-    fun refresh() = outside.refresh()
+    fun refresh() {
+        if (showingCollections) home.collectionsScreen.refresh(look = true)
+        outside.refresh()
+    }
 
     /** See [OutsideChanges.check]. */
     fun check(shown: Listing, id: Int) = outside.check(shown, id)
@@ -151,6 +173,7 @@ class Browser(
     /** Shows home, unless search results are showing. */
     fun showHome() {
         folder = null
+        collectionsShown = false
         outside.show(Watched.Media)
         if (search.wantsResults) return
         pane.fast?.hide()
@@ -170,6 +193,26 @@ class Browser(
         navigate(dir, Perf.now(), restore = false, mark = path)
     }
 
+    /**
+     * Opens what is like the file at [path], and lets Back return to here. [leaving] closes what
+     * the request came from, once it is known that there is a list to show.
+     */
+    fun showAlike(path: ByteArray, leaving: () -> Unit = {}) {
+        AlikeList.whenRead(activity, path, { views.say(R.string.not_read_yet) }) {
+            if (activity.isDestroyed) return@whenRead
+            leaving()
+            actions.bin.leave()
+            actions.selection.clearSelection()
+            val place = AlikeList.place(path)
+            val left = search.snapshot()
+            val from = target
+            lister.dropPrefetch()
+            if (search.searching) search.close(restoreFolder = false)
+            trip = Trip(place, from, left)
+            navigate(place, Perf.now(), restore = false)
+        }
+    }
+
     fun returnFromShow() {
         val back = trip ?: return
         trip = null
@@ -178,12 +221,19 @@ class Browser(
     }
 
     fun openFolder(dir: ByteArray) {
+        val within = folder?.takeIf { it.category == Category.COLLECTION && !views.homeShown }
+        if (Category.at(dir) == Category.COLLECTION && !isCollectionsScreen(dir)) {
+            fromHome = views.homeShown
+            home.collections.opened(collectionId(dir))
+        }
         actions.bin.leave()
         actions.selection.clearSelection()
         val tapped = Perf.now()
         val ready = lister.take(dir)
         // Results stay on screen until the folder is ready.
         if (search.searching) search.close(restoreFolder = false)
+        // Back from a folder of a collection returns to the collection.
+        else within?.place?.let { if (Category.at(dir) == null) trip = Trip(dir, it, null) }
         navigate(dir, tapped, restore = false, ready = ready)
     }
 
@@ -226,6 +276,7 @@ class Browser(
     ) {
         // Going anywhere else gives up returning.
         if (trip?.isAt(dir) == false) trip = null
+        AlikeList.cancel()
         views.hideSheet()
         actions.naming.cancelNaming()
         actions.selection.clearSelection()
@@ -247,10 +298,27 @@ class Browser(
             if (left && restore && views.homeShown) views.slideContent(back = true)
             return
         }
+        if (isCollectionsScreen(dir)) {
+            lister.navigation++
+            showCollections()
+            topBar.update()
+            return
+        }
         val from = if (restore) scrolls[key(dir)]?.first ?: 0 else 0
         lister.list(dir, ++lister.navigation, from, signal, ready, disk = mark != null) {
             arrive(it, dir, opening, restore, select, mark)
         }
+    }
+
+    private fun showCollections() {
+        folder = null
+        fallback = null
+        collectionsShown = true
+        outside.show(Watched.Off)
+        // Nothing of the last list stays behind it, to be seen as a search starts.
+        pane.display(Listing(null, PackedList(ByteArray(8)), category = Category.COLLECTION))
+        views.showEmpty(null)
+        home.collectionsScreen.refresh(look = true)
     }
 
     /** Shows what a lister.navigation to [dir] found. [opening] is set if a tap started it. */
@@ -371,7 +439,11 @@ class Browser(
 
     private fun parentOf(dir: ByteArray): ByteArray {
         val top = Volumes.of(dir)?.root ?: root
-        if (Category.at(dir) != null || dir.contentEquals(top)) return HOME
+        if (Category.at(dir) == Category.COLLECTION && !isCollectionsScreen(dir) && !fromHome) {
+            return Category.COLLECTION.place
+        }
+        if (Category.at(dir) != null || AlikeList.pathOf(dir) != null ||
+            dir.contentEquals(top)) return HOME
         val slash = dir.lastIndexOf('/'.code.toByte())
         return if (slash > top.size) dir.copyOf(slash) else top
     }
@@ -381,6 +453,7 @@ class Browser(
             cannotOpen(listing.place ?: root, back = null)
         } else {
             showFolder(listing)
+            if (listing.category == Category.COLLECTION) reload()
         }
         views.root.onNextFrameCommitted {
             if (views.homeShown) startup.homeDrawn(it) else startup.drawn(it, listing)
@@ -390,6 +463,7 @@ class Browser(
     /** Makes [listing] the current folder, and draws it unless search results are showing. */
     private fun showFolder(listing: Listing) {
         folder = listing
+        collectionsShown = false
         outside.show(watched(listing))
         topBar.update()
         totals.start()
@@ -415,6 +489,8 @@ class Browser(
         next.openMs = old.openMs
         folder = next
         topBar.updateLine()
+        // The button over a list of what is alike comes with the first match.
+        if (next.alike != null) topBar.showRecentChips()
         totals.start()
         if (search.wantsResults) return
         val layout = views.layout
@@ -579,7 +655,10 @@ class Browser(
 
     fun restoreFolderList() {
         val shown = folder
-        if (shown == null) {
+        if (collectionsShown) {
+            showCollections()
+            topBar.update()
+        } else if (shown == null) {
             showHome()
         } else if (pane.adapter.listing !== shown) {
             showFolder(shown)
@@ -644,8 +723,10 @@ class Browser(
         SearchIndex.changedByUs(activity.indexFile(), root)
         search.forgetStats()
         dropFromResults(removed)
+        if (showingCollections) home.collectionsScreen.refresh()
         val shown = folder ?: return
-        if (shown.dir != null) reload(written)
+        // A collection's files follow a rename or a move, so it is listed again too.
+        if (shown.dir != null || shown.category == Category.COLLECTION) reload(written)
         else shown.without(removed)?.let { updateListing(it) }
     }
 

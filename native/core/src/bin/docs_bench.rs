@@ -1,12 +1,14 @@
-//! Times search inside documents and the making of groups on made-up collections.
+//! Times search inside documents, the finding of likenesses, and titles on
+//! made-up collections.
 //!
 //!     cargo run --release -p blitz-core --bin docs_bench -- [documents] [runs]
 
 #[path = "../../tests/made_up/mod.rs"]
 mod made_up;
 
+use blitz_core::docs::alike::similar;
 use blitz_core::docs::search::{search, Query, ORDER_BEST};
-use blitz_core::docs::{groups, Store};
+use blitz_core::docs::Store;
 use std::sync::atomic::AtomicBool;
 use std::time::Instant;
 
@@ -95,14 +97,27 @@ fn main() {
         println!("search {text:<22} {median:>6} / {p95:<6} us  ({hits} hits)");
     }
 
+    let cancel = AtomicBool::new(false);
     let mut times = Vec::new();
-    let mut found = 0;
-    for _ in 0..runs.min(10) {
+    let mut matched = 0;
+    for run in 0..runs {
+        // A document of a series and a one-off in turn.
+        let asked = made_up::found(&docs[(run * 3 + run % 2) * 7 % docs.len()]).path;
         let started = Instant::now();
-        found = std::hint::black_box(groups::find(&view, true)).len();
-        times.push(started.elapsed().as_millis());
+        matched += std::hint::black_box(similar(&view, &asked, 30, &cancel)).len();
+        times.push(started.elapsed().as_micros());
     }
     let (median, p95) = median_and_p95(times);
-    println!("groups {median} / {p95} ms  ({found} groups)");
+    println!("similar {median} / {p95} us  ({} found on average)", matched / runs);
+
+    let paths: Vec<Vec<u8>> = docs.iter().take(20).map(|d| made_up::found(d).path).collect();
+    let started = Instant::now();
+    std::hint::black_box(view.title(&paths[0]));
+    let first = started.elapsed().as_micros();
+    let started = Instant::now();
+    for path in &paths {
+        std::hint::black_box(view.title(path));
+    }
+    println!("titles: first {first} us, then 20 rows in {} us", started.elapsed().as_micros());
     let _ = std::fs::remove_dir_all(dir);
 }

@@ -12,9 +12,9 @@ downloads, APK files), favourites, SD cards and USB drives.
 
 RAR (4 and 5) and 7z files open and extract as ZIP files do. They are not made.
 
-Search inside PDFs, and groups of documents that Blitz finds by itself.
+Search inside PDFs. Titles for PDFs whose names say nothing, and more like this one.
 
-Similar photos in Free up space.
+Collections that the user makes. Similar photos, old files and unused apps in Free up space.
 
 Later: grouped results by month, text inside photos and scans.
 
@@ -97,7 +97,7 @@ Later additions, all in the Kotlin `Native*` files: indexList (a folder from the
 indexSearchFiltered, indexCount, indexCancel, folderSizes and folderSizesCancel; and the file operations: jobStart, jobProgress,
 jobCancel and jobEnd around copy, moveTo, trash, restore, restoreTo and deleteForever, plus rename,
 createDir, listTrash and listLeftovers. Operations return a report with a result per item.
-`documents/NativeDocs.kt` is the index of documents and the groups made from it.
+`documents/NativeDocs.kt` is the index of documents, their titles, and what is like what.
 
 ## Index
 
@@ -113,8 +113,7 @@ createDir, listTrash and listLeftovers. Operations return a report with a result
 ## Inside documents
 
 - Android reads the text (`PdfRenderer`, or `PdfRendererPreV` with S extension 13), in an isolated
-  process, one PDF at a time at background priority. Phones with neither have no search inside, and
-  group by names alone with stricter rules.
+  process, one PDF at a time at background priority. Phones with neither have no search inside.
 - Only PDFs on the phone's own storage. New and changed ones (path, size, time), newest first; a
   moved or renamed one isn't read again. Limits per file (`DocumentLimits`): 50 pages, 512K
   characters, 4,000 different words, 200 MB, 20 s, 8 s a call, 384 MB of memory. Locked, scanned
@@ -130,25 +129,44 @@ createDir, listTrash and listLeftovers. Operations return a report with a result
 - The index (`native/core/src/docs`) keeps each document's different words and the first page of
   each, in immutable mapped segments merged by size, and a list of documents written whole. No
   text. It is in `noBackupFilesDir`; damaged, it is built again; turned off, it is deleted.
+- A title is the biggest text near the top of the first page (`view/pdf/PdfTitle.kt`, shapes
+  only, no words; none rather than a doubtful one). Android gives no text size, so lines are
+  selected to learn where they are drawn: 60 lines and 500 ms at most. Asked for after the text,
+  while the file is open. Files read before titles get one look at their first page.
+- A title is shown only for a name that says nothing (`docs/names.rs`): no word left once numbers
+  and ids are set aside, one word with a number, or one that three documents share.
+- Documents like one (`docs/alike.rs`): shared words weighed by rarity, first three pages, or one
+  title with a little in common. Copies first. Worked out on the tap; nothing is kept.
+- `similar/`: titles in rows are looked up with the sizes of the rows on screen, and checked
+  against the file. "More like this" is a place of its own (a 1 byte, then the path), listed as
+  the file first and then read again for the matches.
 - Names are searched first and shown as before. Matches inside follow under "Inside PDFs", once the
   name results are complete, and the next key cancels them. The line a match is on is read from the
   file only for rows on screen.
 
-## Groups
+## Collections
 
-- No list of words. A word of several names makes a group only if the files are also alike inside
-  (shared words weighted by rarity), or names are all there is and more files agree. Files that no
-  name brings together group by likeness alone, named by a word they share. A name stands only
-  while most of its group's files have it.
-- Alike pairs are found from each document's rarest words, never by comparing all pairs.
-- Found again only when the documents have changed, off the main thread. What the user renames,
-  hides, merges or takes out is kept apart from what was found, so it outlasts that.
-- Home reads one small file, after it has settled, into room of fixed height. The row is low and
-  has no heading. Home scrolls; nothing on it gives up height for another part.
+- Only the user makes them. Blitz once found groups by itself; most said nothing, so that is gone.
+  Searches saved in it are taken over once, and its files removed.
+- A collection is a list of paths, or a saved search that fills itself. Files stay where they are.
+  Taking one out, or deleting a collection, never touches a file, and both can be undone.
+- Members follow a rename, move, delete or restore made in Blitz (`ops/Follow.kt`). One that has
+  gone is kept but not shown, so it is back if the file is.
+- `filesDir/collections.bin` is backed up and written whole or not at all; a damaged one is set
+  aside. Home reads one small file of its own, never the collections, into room of fixed height.
 - The storage map's areas follow the sizes, within the least width each name and size needs
   (`home/StorageMap.kt`, plain sums with tests). Its order and rows are remembered between runs.
-- Groups found by older rules are found again once (`RULES_VERSION`).
-- A test (`native/core/tests/groups.rs`) scores the groups on made-up documents in three languages.
+
+## Free up space
+
+- The last results are shown at once, and only what changed since is worked out: new photos are
+  read and compared with the rest. A job does the same while charging and idle.
+- Old files: anywhere but `Android`, neither written, moved nor opened in Blitz for a year, and in
+  no other list; no photos or videos. Android doesn't tell when another app opened a file. One
+  copied to the phone counts from its arrival.
+- Unused apps (`apps/`): needs Usage access, asked for when the list is opened. Never offered:
+  system apps, and those that hold a role such as keyboard, launcher or VPN. An app with no
+  record of use is listed apart. Android confirms every uninstall.
 
 ## Filters and sorting
 
@@ -173,8 +191,7 @@ Photos that look almost the same: burst shots, and resized, recompressed or rese
 match can cost a photo, so every limit leans towards missing one. `cleanup/`: `Fingerprint`,
 `Likeness` and `Similar` need no Android; `PhotoScan` decodes, `PrintCache` keeps.
 
-- Only while Free up space is open, after its other lists, on two background threads that wait
-  while the app is off screen. JPEG, PNG, WebP, HEIC; no GIF, animation, side under 200 px, hidden
+- While Free up space is open, after its other lists, or by its job, on background threads. JPEG, PNG, WebP, HEIC; no GIF, animation, side under 200 px, hidden
   file or other apps' data. Decoded subsampled and upright; the EXIF thumbnail is never used, as
   an editor may have left an old one.
 - Candidates share a part of two 64-bit hashes. They are confirmed on a 48 x 48 grey and an 8 x 8
@@ -195,11 +212,10 @@ match can cost a photo, so every limit leans towards missing one. `cleanup/`: `F
 ## Background work
 
 - Heavy work takes turns (`core/Turns.kt`), a unit at a time: one operation, one folder add-up,
-  one walk, one photo, one PDF, one grouping. Priorities: what the user asked for and watches
-  (operations, folder sizes), which never waits; then index walks, photo comparison, PDF reading,
-  grouping. A unit waits while anything higher is under way, and `Cancel` calls a wait off.
+  one walk, one photo, one PDF. Priorities: what the user asked for and watches
+  (operations, folder sizes), which never waits; then index walks, photo comparison, PDF reading. A unit waits while anything higher is under way, and `Cancel` calls a wait off.
 - A walk that a search is waiting for, and the first one, don't wait for a turn.
-- What the user does to groups and saved searches has a thread of its own, behind no reading.
+- What the user does to collections has a thread of its own, behind no reading.
   Search inside PDFs runs below name search in priority.
 
 ## Staying up to date
@@ -234,7 +250,8 @@ match can cost a photo, so every limit leans towards missing one. `cleanup/`: `F
 - No bare numbers for looks, times or limits. A name says what the value is for. Shared values live
   in `Space`, `Frame` and `Style`; a value only one component uses stays private there.
 - Colours, words and drawables live in resources. No user-visible text in code.
-- Packages by feature: home, browse, search, documents, groups, ops, preview, view, design, core.
+- Packages by feature: home, browse, search, documents, similar, collections,
+  cleanup, apps, ops, preview, view, design, core.
 - No layers for their own sake: no DI, base classes, or interfaces with a single implementation.
 - Nothing on the main thread that reads storage, and no allocation while drawing.
 

@@ -9,6 +9,7 @@ import android.net.Uri
 import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
 import app.blitzfiles.R
+import app.blitzfiles.cleanup.Opened
 import app.blitzfiles.core.extensionOf
 import app.blitzfiles.external.Edited
 import app.blitzfiles.external.ExternalActivity
@@ -48,6 +49,7 @@ class FileActions(
             Edited.handedOver(path)
         }
         start(if (ask) chooser(view, R.string.open_with) else view)
+        Opened.note(activity, path)
     }
 
     /** Without Blitz itself among the choices. */

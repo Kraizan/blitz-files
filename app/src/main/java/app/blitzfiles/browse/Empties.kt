@@ -25,9 +25,13 @@ object Empties {
 
     private fun noMatch(line: Int) = Empty(R.string.no_match, line, Shape.SEARCH)
 
-    /** For a folder's listing or a category's. */
+    private val alike by lazy {
+        Empty(R.string.alike_empty, R.string.alike_empty_line, Shape.SHEETS, R.drawable.ic_document)
+    }
+
+    /** For a folder's listing, a category's or a "More like this" list. */
     fun of(listing: Listing): Empty = when (listing.category) {
-        null -> folder
+        null -> if (listing.alike != null) alike else folder
         Category.IMAGES -> kind(R.string.no_images, R.drawable.ic_image)
         Category.VIDEOS -> kind(R.string.no_videos, EmptyPicture.PLAY)
         Category.AUDIO -> kind(R.string.no_audio, R.drawable.ic_audio)
@@ -41,12 +45,15 @@ object Empties {
         Category.RECENT, Category.RECENT_IMAGES, Category.RECENT_DOCUMENTS,
         Category.RECENT_VIDEOS -> recent
         Category.DUPLICATES, Category.LARGE_FILES, Category.OLD_DOWNLOADS,
-        Category.SPARE_APKS -> cleanup
-        Category.GROUP -> group
+        Category.SPARE_APKS, Category.OLD_FILES -> cleanup
+        Category.COLLECTION -> collection
         Category.SIMILAR_PHOTOS -> if (CleanupStore.comparing) comparing else cleanup
     }
 
-    private val group by lazy { kind(R.string.no_group_files, R.drawable.ic_document) }
+    private val collection by lazy {
+        Empty(R.string.no_collection_files, R.string.no_collection_files_line, Shape.SHEETS,
+            R.drawable.ic_collection)
+    }
 
     private val cleanup by lazy {
         Empty(R.string.no_cleanup_files, R.string.no_cleanup_files_line, Shape.BIN)

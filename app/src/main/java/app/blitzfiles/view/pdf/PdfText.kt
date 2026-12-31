@@ -1,14 +1,20 @@
 package app.blitzfiles.view.pdf
 
+import android.annotation.SuppressLint
 import android.graphics.pdf.PdfRenderer
 import android.graphics.pdf.PdfRendererPreV
+import android.graphics.pdf.content.PdfPageTextContent
+import android.graphics.pdf.models.selection.PageSelection
+import android.graphics.pdf.models.selection.SelectionBoundary
 import android.os.Build
 import android.os.Parcel
 import android.os.ParcelFileDescriptor
 import android.os.Process
+import android.os.SystemClock
 import android.os.ext.SdkExtensions
 import android.system.Os
 import android.system.OsConstants
+import app.blitzfiles.documents.DocumentLimits
 import java.io.File
 
 /** The most memory, resident, that reading one file may bring this process to. */
@@ -25,6 +31,8 @@ fun pdfTextAvailable(): Boolean = Build.VERSION.SDK_INT >= 35 ||
 internal class PdfText {
     private var modern: PdfRenderer? = null
     private var older: PdfRendererPreV? = null
+    /** The first page's text as selection counts it, kept from reading it for the title. */
+    private var first: String? = null
 
     fun open(data: Parcel, reply: Parcel) {
         Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
@@ -59,12 +67,16 @@ internal class PdfText {
         try {
             if (Build.VERSION.SDK_INT >= 35) {
                 modern!!.openPage(page).use { open ->
-                    for (part in open.textContents) add(text, part.text, most)
+                    val parts = open.textContents
+                    if (page == 0) first = joined(parts)
+                    for (part in parts) add(text, part.text, most)
                 }
             } else if (Build.VERSION.SDK_INT >= 31 &&
                 SdkExtensions.getExtensionVersion(Build.VERSION_CODES.S) >= TEXT_EXTENSION) {
                 older!!.openPage(page).use { open ->
-                    for (part in open.textContents) add(text, part.text, most)
+                    val parts = open.textContents
+                    if (page == 0) first = joined(parts)
+                    for (part in parts) add(text, part.text, most)
                 }
             } else {
                 status = PdfProtocol.UNSUPPORTED
@@ -78,6 +90,54 @@ internal class PdfText {
         reply.writeInt(status)
         if (status == PdfProtocol.OK) reply.writeString(text.toString())
     }
+
+    /** Android gives no size of text, but says where any characters of it are drawn. */
+    fun title(reply: Parcel) {
+        var title = ""
+        try {
+            val until = SystemClock.elapsedRealtime() + DocumentLimits.TITLE_MS
+            val expired = { SystemClock.elapsedRealtime() > until }
+            if (Build.VERSION.SDK_INT >= 35) {
+                modern!!.openPage(0).use { page ->
+                    val text = first ?: joined(page.textContents)
+                    title = titleOf(text, page.width.toFloat(), page.height.toFloat(),
+                        DocumentLimits.TITLE_LINES, expired) { from, to ->
+                        boxes(page.selectContent(SelectionBoundary(from), SelectionBoundary(to)))
+                    }
+                }
+            } else if (Build.VERSION.SDK_INT >= 31 &&
+                SdkExtensions.getExtensionVersion(Build.VERSION_CODES.S) >= TEXT_EXTENSION) {
+                older!!.openPage(0).use { page ->
+                    val text = first ?: joined(page.textContents)
+                    title = titleOf(text, page.width.toFloat(), page.height.toFloat(),
+                        DocumentLimits.TITLE_LINES, expired) { from, to ->
+                        boxes(page.selectContent(SelectionBoundary(from), SelectionBoundary(to)))
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            title = ""
+        } catch (e: OutOfMemoryError) {
+            title = ""
+        }
+        reply.writeInt(PdfProtocol.OK)
+        reply.writeString(title)
+    }
+
+    @SuppressLint("NewApi") // Only called where the text of pages is available.
+    private fun joined(parts: List<PdfPageTextContent>): String {
+        val text = StringBuilder()
+        for (part in parts) {
+            val room = PdfProtocol.MOST_PAGE_CHARS - text.length
+            if (room <= 0) break
+            text.append(part.text, 0, minOf(part.text.length, room))
+        }
+        return text.toString()
+    }
+
+    @SuppressLint("NewApi") // Only called where the text of pages is available.
+    private fun boxes(selection: PageSelection?): List<Box> = selection?.selectedTextContents
+        .orEmpty().flatMap { it.bounds }.map { Box(it.left, it.top, it.right, it.bottom) }
 
     private fun add(text: StringBuilder, part: String, most: Int) {
         val room = most - text.length
@@ -93,6 +153,7 @@ internal class PdfText {
     }
 
     private fun close() {
+        first = null
         modern?.close()
         modern = null
         if (Build.VERSION.SDK_INT >= 31 &&

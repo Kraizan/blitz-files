@@ -231,21 +231,15 @@ class ArchiveActions(
 
     private var actionBar: ActionRow? = null
 
-    private fun item(label: Int, icon: Int, action: () -> Unit) =
-        SheetItem(activity.getString(label), icon = icon) {
-            views.hideSheet()
-            action()
-        }
-
     /** For the menu, while an archive is on screen: all of it. */
     fun menuItems(): List<SheetItem> {
         val inside = browser.folder?.archive ?: return emptyList()
         val locked = inside.anyLocked()
         return listOf(
-            item(R.string.zip_extract_here, R.drawable.ic_copy) {
+            views.sheetItem(R.string.zip_extract_here, R.drawable.ic_copy) {
                 extract(listOf(inside.zip), emptyList(), emptyList(), false, locked)
             },
-            item(R.string.zip_extract_to, R.drawable.ic_move) {
+            views.sheetItem(R.string.zip_extract_to, R.drawable.ic_move) {
                 extract(listOf(inside.zip), emptyList(), emptyList(), true, locked)
             })
     }
@@ -260,10 +254,10 @@ class ArchiveActions(
                 val first = firstPart(path)
                 first == null || paths.none { it.contentEquals(first) }
             }
-            items += item(R.string.zip_extract_here, R.drawable.ic_copy) { extract(archives, emptyList(), emptyList(), false, null) }
-            items += item(R.string.zip_extract_to, R.drawable.ic_move) { extract(archives, emptyList(), emptyList(), true, null) }
+            items += views.sheetItem(R.string.zip_extract_here, R.drawable.ic_copy) { extract(archives, emptyList(), emptyList(), false, null) }
+            items += views.sheetItem(R.string.zip_extract_to, R.drawable.ic_move) { extract(archives, emptyList(), emptyList(), true, null) }
         }
-        items += item(R.string.zip_compress, R.drawable.ic_new_folder) { compress(selected) }
+        items += views.sheetItem(R.string.zip_compress, R.drawable.ic_new_folder) { compress(selected) }
         return items
     }
 

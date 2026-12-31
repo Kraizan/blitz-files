@@ -110,8 +110,10 @@ class Listing(
     var similarFrom = -1
     /** The results found by what is inside the files, from their first on; null without any. */
     var inside: Inside? = null
-    /** For a group's list: where it is, which [category] alone doesn't say. */
-    var group: ByteArray? = null
+    /** For a collection's list: where it is, which [category] alone doesn't say. */
+    var collection: ByteArray? = null
+    /** For a "More like this" list. */
+    var alike: app.blitzfiles.similar.Alike? = null
     /** Search results that stopped at their limit: there may be more to load. */
     var more = false
 
@@ -129,7 +131,7 @@ class Listing(
     val isResults get() = dir == null && category == null
 
     /** Where this is, for navigation. Null for search results. */
-    val place: ByteArray? get() = dir ?: group ?: category?.place
+    val place: ByteArray? get() = dir ?: collection ?: alike?.place ?: category?.place
 
     /** (size, mtime) pairs, filled in as rows become visible. */
     @Volatile
@@ -193,7 +195,8 @@ class Listing(
             ByteArray(kept.size) { list.type(kept[it]).toByte() }))
         return Listing(dir, next, words, category).also { made ->
             made.grid = grid
-            made.group = group
+            made.collection = collection
+            made.alike = alike
             made.order = order
             made.inside = inside?.keeping(kept)
             made.more = more

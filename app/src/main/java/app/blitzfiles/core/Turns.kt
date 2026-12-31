@@ -5,7 +5,7 @@ package app.blitzfiles.core
  * asked for and watches: they never wait.
  */
 enum class Priority(val rank: Int) {
-    COPY(0), FOLDER_SIZES(0), REFRESH(1), PHOTOS(2), READING(3), GROUPING(4),
+    COPY(0), FOLDER_SIZES(0), REFRESH(1), PHOTOS(2), READING(3),
 }
 
 /** The one way to call off work that takes turns. From any thread. */

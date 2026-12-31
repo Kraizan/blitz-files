@@ -1,11 +1,19 @@
 package app.blitzfiles.favourites
 
+import app.blitzfiles.core.Kept
 import app.blitzfiles.core.isWithin
+import app.blitzfiles.core.mark as markKept
+import app.blitzfiles.core.moved as movedKept
 import java.io.DataInputStream
 import java.io.DataOutputStream
 
 /** One favourite. A missing one is not shown, but kept until it is removed. */
-class Favourite(val path: ByteArray, val folder: Boolean, val present: Boolean = true)
+class Favourite(
+    override val path: ByteArray, val folder: Boolean, override val present: Boolean = true,
+) : Kept<Favourite> {
+    override fun movedTo(next: ByteArray) = Favourite(next, folder)
+    override fun there(now: Boolean) = Favourite(path, folder, now)
+}
 
 private const val MAGIC = 0x46415631
 private const val MOST = 1_000
@@ -30,34 +38,14 @@ class FavouriteList {
     fun remove(path: ByteArray): Boolean = entries.removeAll { it.path.contentEquals(path) }
 
     /** [from] is now at [to]: it, and whatever was inside it, keeps its place here. */
-    fun moved(from: ByteArray, to: ByteArray): Boolean {
-        var changed = false
-        for (i in entries.indices) {
-            val entry = entries[i]
-            if (!isWithin(entry.path, from)) continue
-            val next = to + entry.path.copyOfRange(from.size, entry.path.size)
-            entries[i] = Favourite(next, entry.folder)
-            changed = true
-        }
-        return changed
-    }
+    fun moved(from: ByteArray, to: ByteArray): Boolean = entries.movedKept(from, to)
 
     /** Marks what is at or inside [path] as there or not. */
     fun present(path: ByteArray, there: Boolean): Boolean =
         mark { if (isWithin(it.path, path)) there else it.present }
 
     /** Marks each entry as [there] says, asked in the order of [all]. */
-    fun mark(there: (Favourite) -> Boolean): Boolean {
-        var changed = false
-        for (i in entries.indices) {
-            val entry = entries[i]
-            val now = there(entry)
-            if (now == entry.present) continue
-            entries[i] = Favourite(entry.path, entry.folder, now)
-            changed = true
-        }
-        return changed
-    }
+    fun mark(there: (Favourite) -> Boolean): Boolean = entries.markKept(there)
 
     fun write(out: DataOutputStream) {
         out.writeInt(MAGIC)

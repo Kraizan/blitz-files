@@ -1,10 +1,11 @@
-//! JNI for `app.blitzfiles.documents.NativeDocs`: the index of the words inside documents, the
-//! search of it and the groups made from it.
+//! JNI for `app.blitzfiles.documents.NativeDocs`: the index of the words inside documents and of
+//! their titles, the search of it, and what is alike in it.
 
 use crate::{bounds, bytes, cancellable_or, confine, current_index, int_call, lock, packed_call,
     source_paths, EINVAL, EIO};
+use blitz_core::docs::alike::similar;
 use blitz_core::docs::search::{search, Query};
-use blitz_core::docs::{groups, Found, Reading, Store, View, DOCUMENT_ENDINGS};
+use blitz_core::docs::{Found, Reading, Store, View, DOCUMENT_ENDINGS, READ};
 use blitz_core::index::Filter;
 use blitz_core::packed;
 use jni::objects::{JByteArray, JClass, JLongArray, JObjectArray, JString};
@@ -143,7 +144,8 @@ pub extern "system" fn Java_app_blitzfiles_documents_NativeDocs_sync<'a>(
     })
 }
 
-/// Up to `most` documents to read, newest first; each one's size and time go into `stats`.
+/// Up to `most` documents to read, newest first; each one's size and time go into `stats`. Its
+/// type byte is 1 if it has been read and only its title is wanted.
 #[no_mangle]
 pub extern "system" fn Java_app_blitzfiles_documents_NativeDocs_pending<'a>(
     env: JNIEnv<'a>, _class: JClass<'a>, most: jint, stats: JLongArray<'a>,
@@ -155,16 +157,16 @@ pub extern "system" fn Java_app_blitzfiles_documents_NativeDocs_pending<'a>(
         let values: Vec<i64> =
             pending.iter().flat_map(|d| [d.size as i64, d.mtime]).collect();
         env.set_long_array_region(&stats, 0, &values).map_err(|_| EIO)?;
-        Ok(packed::pack(pending.iter().map(|d| (d.path.as_slice(), 0))))
+        Ok(packed::pack(pending.iter().map(|d| (d.path.as_slice(), u8::from(d.status == READ)))))
     })
 }
 
-/// Keeps what reading one document gave, its status and each page's text, for
+/// Keeps what reading one document gave, its status, each page's text and its title, for
 /// [`commit`](Java_app_blitzfiles_documents_NativeDocs_commit) to write.
 #[no_mangle]
 pub extern "system" fn Java_app_blitzfiles_documents_NativeDocs_add<'a>(
     mut env: JNIEnv<'a>, _class: JClass<'a>, path: JByteArray<'a>, size: jlong, mtime: jlong,
-    status: jint, pages: JObjectArray<'a>,
+    status: jint, pages: JObjectArray<'a>, title: JString<'a>,
 ) -> jint {
     let reading = (|| -> Result<Reading, i32> {
         let path = bytes(&env, &path)?;
@@ -177,7 +179,14 @@ pub extern "system" fn Java_app_blitzfiles_documents_NativeDocs_add<'a>(
             texts.push(env.get_string(&page).map(String::from).map_err(|_| EIO)?);
             env.delete_local_ref(page).map_err(|_| EIO)?;
         }
+        // Null if the title wasn't looked for.
+        let title = if title.is_null() {
+            None
+        } else {
+            Some(env.get_string(&title).map(String::from).map_err(|_| EIO)?)
+        };
         Ok(Reading {
+            title,
             path,
             size: size as u64,
             mtime,
@@ -267,32 +276,74 @@ pub extern "system" fn Java_app_blitzfiles_documents_NativeDocs_search<'a>(
     })
 }
 
-/// The groups: i32 count; for each its key, its name, i32 members, and for each member its
-/// path, i64 size and i64 time. Each text is an i32 length and UTF-8 or path bytes.
+/// For each path of the packed list `paths`, its title and whether its name says nothing: an i32
+/// count, a byte for each (1 if the name says nothing), then each title (UTF-8, empty where there
+/// is none) followed by a newline. `stats` gets the size and time of the file as it was read, or
+/// -1. An i32 of -errno for a list that doesn't read.
 #[no_mangle]
-pub extern "system" fn Java_app_blitzfiles_documents_NativeDocs_groups<'a>(
-    env: JNIEnv<'a>, _class: JClass<'a>, use_text: jboolean,
+pub extern "system" fn Java_app_blitzfiles_documents_NativeDocs_titles<'a>(
+    env: JNIEnv<'a>, _class: JClass<'a>, paths: JByteArray<'a>, stats: JLongArray<'a>,
 ) -> JByteArray<'a> {
     packed_call(&env, || {
-        let view = view().ok_or(EINVAL)?;
-        let found = groups::find(&view, use_text != 0);
-        let mut out = Vec::new();
-        let text = |out: &mut Vec<u8>, text: &[u8]| {
-            out.extend_from_slice(&(text.len() as i32).to_le_bytes());
-            out.extend_from_slice(text);
-        };
-        out.extend_from_slice(&(found.len() as i32).to_le_bytes());
-        for group in found {
-            text(&mut out, group.key.as_bytes());
-            text(&mut out, group.name.as_bytes());
-            let members: Vec<_> = group.members.iter().filter_map(|&id| view.doc(id)).collect();
-            out.extend_from_slice(&(members.len() as i32).to_le_bytes());
-            for doc in members {
-                text(&mut out, &doc.path);
-                out.extend_from_slice(&(doc.size as i64).to_le_bytes());
-                out.extend_from_slice(&doc.mtime.to_le_bytes());
-            }
+        let paths = bytes(&env, &paths)?;
+        let paths = packed::Reader::new(&paths).ok_or(EINVAL)?;
+        let view = view().unwrap_or_default();
+        let mut found = Vec::with_capacity(paths.count());
+        let mut read = Vec::with_capacity(paths.count() * 2);
+        for i in 0..paths.count() {
+            let path = paths.name(i).ok_or(EINVAL)?;
+            found.push(view.title(path));
+            read.extend(view.document(path).map_or([-1, -1], |d| [d.size as i64, d.mtime]));
+        }
+        env.set_long_array_region(&stats, 0, &read).map_err(|_| EIO)?;
+        let mut out = (found.len() as i32).to_le_bytes().to_vec();
+        out.extend(found.iter().map(|&(_, nothing)| u8::from(nothing)));
+        for (title, _) in found {
+            out.extend_from_slice(title.as_bytes());
+            out.push(b'\n');
         }
         Ok(out)
+    })
+}
+
+/// What became of reading the file at `path`; 0, not read, for one the index doesn't have.
+#[no_mangle]
+pub extern "system" fn Java_app_blitzfiles_documents_NativeDocs_status<'a>(
+    env: JNIEnv<'a>, _class: JClass<'a>, path: JByteArray<'a>,
+) -> jint {
+    int_call(|| {
+        let path = bytes(&env, &path)?;
+        let view = view().unwrap_or_default();
+        Ok(view.document(&path).map_or(0, |d| jint::from(d.status)))
+    })
+}
+
+/// The documents most like the one at `path`, copies of it first, then the likest: an i32 length,
+/// a packed list of that length whose type byte is 1 for a copy, then an f32 likeness for each.
+/// Empty for one with no text, or if cancelled by `indexCancel`.
+#[no_mangle]
+pub extern "system" fn Java_app_blitzfiles_documents_NativeDocs_similar<'a>(
+    env: JNIEnv<'a>, _class: JClass<'a>, path: JByteArray<'a>, limit: jint, ticket: jint,
+) -> JByteArray<'a> {
+    packed_call(&env, || {
+        let path = bytes(&env, &path)?;
+        confine::check(&path)?;
+        let limit = usize::try_from(limit).map_err(|_| EINVAL)?;
+        let none = || 0i32.to_le_bytes().to_vec();
+        let Some(view) = view() else { return Ok(none()) };
+        cancellable_or(ticket, || 0i32.to_le_bytes().to_vec(), |index, cancel| {
+            // Room for those that have gone.
+            let found = similar(&view, &path, limit.saturating_mul(2), cancel);
+            let paths = packed::pack(found.iter().map(|a| (a.doc.path.as_slice(), 0)));
+            let filter = Filter { types: 0, sources: &[], stated: None };
+            let keep = index.passing(&paths, &filter);
+            let kept: Vec<_> = found.iter().zip(keep).filter(|(_, k)| *k).map(|(a, _)| a)
+                .take(limit).collect();
+            let list = packed::pack(kept.iter().map(|a| (a.doc.path.as_slice(), u8::from(a.copy))));
+            let mut out = (list.len() as i32).to_le_bytes().to_vec();
+            out.extend_from_slice(&list);
+            out.extend(kept.iter().flat_map(|a| a.likeness.to_le_bytes()));
+            out
+        })
     })
 }

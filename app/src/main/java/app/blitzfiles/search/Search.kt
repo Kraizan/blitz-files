@@ -20,6 +20,7 @@ import app.blitzfiles.browse.Lister
 import app.blitzfiles.browse.Menus
 import app.blitzfiles.browse.RowFactory
 import app.blitzfiles.browse.TopBar
+import app.blitzfiles.collections.Collections
 import app.blitzfiles.core.FrameInterval
 import app.blitzfiles.core.Listing
 import app.blitzfiles.core.PackedList
@@ -34,11 +35,9 @@ import app.blitzfiles.core.packList
 import app.blitzfiles.design.onNextFrameCommitted
 import app.blitzfiles.design.onNextFrameTimed
 import app.blitzfiles.design.windowWidth
-import app.blitzfiles.documents.Indexer
-import app.blitzfiles.groups.Groups
 import app.blitzfiles.home.Category
 import app.blitzfiles.home.HomeStore
-import app.blitzfiles.home.groupKey
+import app.blitzfiles.home.collectionId
 import app.blitzfiles.ops.Actions
 import app.blitzfiles.ops.Session
 import java.time.LocalDate
@@ -205,22 +204,27 @@ class Search(
         views.searchField.setText(Session.query)
         views.searchField.setSelection(views.searchField.text.length)
         if (!actions.selection.selecting) views.searchField.requestFocus()
-        // A new process hasn't the group's files yet.
-        if (filters.group != null) Indexer.background({ Groups.all(activity) }) {
-            if (activity.isDestroyed) return@background
+        // A new process hasn't the collection's files yet.
+        if (filters.collection != null) withCollections({}) {
             showRow()
             rerun()
         }
     }
 
+    /** Reads the collections off the main thread, and gives what [read] found to [then]. */
+    private fun <T> withCollections(read: () -> T, then: (T) -> Unit) {
+        val app = activity.applicationContext
+        Work.collections.execute {
+            Collections.load(app)
+            val found = read()
+            Work.main.post { if (!activity.isDestroyed) then(found) }
+        }
+    }
+
     /** Opens search as the saved search of [id] was kept. */
     fun openSaved(id: String) {
-        Indexer.background({
-            // Its filters may name a group, whose files must be at hand.
-            Groups.all(activity)
-            Groups.saved(activity).firstOrNull { it.id == id }
-        }) { saved ->
-            if (saved == null || activity.isDestroyed || searching) return@background
+        withCollections({ Collections.read(activity) { it.get(id)?.search } }) { saved ->
+            if (saved == null || searching) return@withCollections
             open()
             filters = SearchFilters.restore(saved.filters)
             showRow()
@@ -230,15 +234,15 @@ class Search(
         }
     }
 
-    /** What is searched for and how, to keep as a group; null if there is nothing to keep. */
-    fun asGroup(): Pair<String, String>? =
+    /** What is searched for and how, to keep as a collection; null if there is nothing to keep. */
+    fun toKeep(): Pair<String, String>? =
         if (wantsResults) views.searchField.text.toString() to filters.save() else null
 
     fun open() {
-        // Opened over a group's list, it looks inside that group.
-        val within = browser.folder?.takeIf { it.category == Category.GROUP && !views.homeShown }
-            ?.place?.let(::groupKey)
-        if (within != null) filters = filters.copy(group = within)
+        // Opened over a collection's list, it looks inside that collection.
+        val within = browser.folder?.takeIf { it.category == Category.COLLECTION && !views.homeShown }
+            ?.place?.let(::collectionId)
+        if (within != null) filters = filters.copy(collection = within)
         lister.dropPrefetch()
         HomeStore.cancel()
         views.hideSheet()
@@ -257,7 +261,9 @@ class Search(
     }
 
     private fun showRow() {
-        val named = { key: String -> Groups.known(key)?.name ?: activity.getString(R.string.group) }
+        val named = { id: String ->
+            Collections.brief(id)?.name ?: activity.getString(R.string.collection)
+        }
         val chips = rowChips(filters, named) { root ->
             Volumes.list.firstOrNull { it.path == root }?.label ?: root.substringAfterLast('/')
         }
@@ -436,7 +442,11 @@ class Search(
         stated = true
         val bounds = chosen.bounds(LocalDate.now(), ZoneId.systemDefault(),
             WeekFields.of(Locale.getDefault()).firstDayOfWeek)
-        val members = chosen.group?.let { key -> Groups.known(key)?.members?.map { it.path } }
+        val members = chosen.collection?.let { id ->
+            Collections.read(activity) { list ->
+                list.get(id)?.members?.filter { it.present }?.map { it.path }
+            }
+        }
         return Narrowed(chosen.types, chosen.paths(roots(), members.orEmpty()), bounds, chosen.order.ordinal,
             Prefs.hidden(activity))
     }

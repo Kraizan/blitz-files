@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="collections">Collections</string>
+    <string name="collection">Collection</string>
+    <string name="see_all_collections">See all collections</string>
+    <string name="add_to_collection">Add to collection</string>
+    <string name="new_collection">New collection</string>
+    <string name="collection_name">Name</string>
+    <string name="rename_collection">Rename collection</string>
+    <string name="delete_collection">Delete collection, keep files</string>
+    <string name="collection_deleted">Deleted %1$s. Its files are kept.</string>
+    <string name="pin_to_home">Pin to home</string>
+    <string name="take_off_home">Take off home</string>
+    <string name="pinned">Pinned to home</string>
+    <string name="unpinned">Taken off home</string>
+    <string name="home_full">Home is full. Take a collection off it first.</string>
+    <string name="move_up">Move up</string>
+    <string name="move_down">Move down</string>
+    <string name="share_all">Share all</string>
+    <string name="nothing_to_share">Nothing to share</string>
+    <string name="added_to">Added to %1$s</string>
+    <string name="already_in">Already in %1$s</string>
+    <string name="not_added">Couldn\'t add: not found</string>
+    <string name="removed_from">Removed from %1$s</string>
+    <string name="remove_from_collection">Remove from collection</string>
+    <plurals name="taken_out">
+        <item quantity="one">Removed from %1$s. The file is kept.</item>
+        <item quantity="other">Removed from %1$s. The files are kept.</item>
+    </plurals>
+    <string name="has_this">Has this already</string>
+    <string name="has_these">Has these already</string>
+    <string name="save_as_collection">Save search as collection</string>
+    <string name="saved_as_collection">Saved to Collections</string>
+    <string name="saved_search">Saved search</string>
+    <string name="saved_search_named">%1$s, saved search</string>
+    <string name="more_for">More for %1$s</string>
+    <string name="no_collections">No collections yet</string>
+    <string name="no_collections_line">Put files and folders together. They stay where they are.</string>
+    <string name="no_collection_files">Nothing in this collection</string>
+    <string name="no_collection_files_line">Select files, then More, then Add to collection.</string>
+</resources>

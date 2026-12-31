@@ -14,6 +14,7 @@ import app.blitzfiles.core.keyOf
 import app.blitzfiles.core.parentPath
 import app.blitzfiles.core.storageRootPath
 import app.blitzfiles.external.Modes
+import app.blitzfiles.collections.Collections
 import app.blitzfiles.favourites.Favourites
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -258,6 +259,7 @@ object Operations {
             val all = List(plan.sources.size) { outcomes.getOrNull(it) ?: unknownOutcome() }
             markChanged(plan, all)
             Favourites.follow(app, plan, all)
+            Collections.follow(app, plan, all)
             val lost = used.firstOrNull { !Volumes.isThere(it) }?.label
             Volumes.refresh()
             Work.main.post {

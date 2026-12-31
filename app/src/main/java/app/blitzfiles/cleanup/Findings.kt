@@ -9,10 +9,16 @@ import java.nio.ByteOrder
 /** One file a scan found. [set] numbers the identical files it is one of. */
 class Item(val path: ByteArray, val size: Long, val time: Long, val set: Int = 0)
 
+/** Whether two lists say the same of the same files, in one order. */
+fun sameItems(a: List<Item>, b: List<Item>) = a.size == b.size && a.indices.all {
+    a[it].size == b[it].size && a[it].time == b[it].time && a[it].set == b[it].set &&
+        a[it].path.contentEquals(b[it].path)
+}
+
 enum class Section(
     /** Its files stand in sets, of which the first is the one to keep. */
     val inSets: Boolean = false,
-) { DUPLICATES(true), SIMILAR(true), LARGE, OLD_DOWNLOADS, APKS }
+) { DUPLICATES(true), SIMILAR(true), LARGE, OLD_DOWNLOADS, APKS, OLD_FILES }
 
 /** What a scan found, less what has since left its place. Main thread only. Needs no Android. */
 class Findings {
@@ -29,6 +35,10 @@ class Findings {
 
     @Synchronized
     fun has(section: Section) = section in found
+
+    /** The same files for another visit, with nothing taken as gone. */
+    @Synchronized
+    fun copy() = Findings().also { to -> found.forEach(to::put) }
 
     /** The bytes of the file at [path], or 0 if no scan found it. */
     @Synchronized

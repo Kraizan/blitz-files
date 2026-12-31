@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="more_like_this">More like this</string>
+    <string name="not_read_yet">Blitz hasn\'t read this document yet</string>
+    <string name="copy_mark">Copy</string>
+    <string name="alike_empty">Nothing like this yet</string>
+    <string name="alike_empty_line">Only documents with readable text can be compared.</string>
+    <string name="add_all_to_collection">Add all to a collection</string>
+    <string name="use_title">Use \"%1$s\"</string>
+    <string name="bin_from">From %1$s</string>
+    <string name="bin_deleted">deleted %1$s</string>
+</resources>

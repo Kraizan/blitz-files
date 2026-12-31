@@ -93,8 +93,8 @@ data class SearchFilters(
     /** A chosen folder, with what is in it. */
     val folder: String? = null,
     val order: ResultOrder = ResultOrder.BEST,
-    /** The key of a group to search inside, which then stands for every other place. */
-    val group: String? = null,
+    /** The id of a collection to search inside, which then stands for every other place. */
+    val collection: String? = null,
 ) {
     fun has(kind: Kind) = types and kind.bit != 0
 
@@ -119,11 +119,11 @@ data class SearchFilters(
         (size != SizeChoice.CUSTOM || least > 0 || most > 0)
 
     /** Whether results are kept to certain places. */
-    val placed get() = sources != 0 || volumes.isNotEmpty() || folder != null || group != null
+    val placed get() = sources != 0 || volumes.isNotEmpty() || folder != null || collection != null
 
     /** How many filters are on. */
     val count get() = Integer.bitCount(types) + Integer.bitCount(sources) + volumes.size +
-        (if (folder != null) 1 else 0) + (if (group != null) 1 else 0) + (if (dated) 1 else 0) + (if (sized) 1 else 0)
+        (if (folder != null) 1 else 0) + (if (collection != null) 1 else 0) + (if (dated) 1 else 0) + (if (sized) 1 else 0)
 
     /** Whether they narrow anything. The order alone doesn't. */
     val active get() = count > 0
@@ -179,7 +179,7 @@ data class SearchFilters(
      * source.
      */
     fun paths(roots: List<String>, members: List<ByteArray> = emptyList()): ByteArray {
-        if (group != null) return filesOf(members)
+        if (collection != null) return filesOf(members)
         val paths = StringBuilder()
         fun add(path: String) {
             paths.append(path).append('\u0000')
@@ -194,7 +194,7 @@ data class SearchFilters(
         return paths.toString().toByteArray()
     }
 
-    /** A group's files, as [paths] gives folders; one of none finds nothing. */
+    /** A collection's files, as [paths] gives folders; one of none finds nothing. */
     private fun filesOf(members: List<ByteArray>): ByteArray {
         val out = java.io.ByteArrayOutputStream()
         for (path in members) {
@@ -208,7 +208,7 @@ data class SearchFilters(
     /** As one string, to keep with the activity's state. */
     fun save(): String = (listOf(types.toString(), date.name, fromDay.toString(), toDay.toString(),
         size.name, least.toString(), most.toString(), sources.toString(), order.name,
-        folder.orEmpty(), group.orEmpty()) + volumes).joinToString("\u0000")
+        folder.orEmpty(), collection.orEmpty()) + volumes).joinToString("\u0000")
 
     companion object {
         val NONE = SearchFilters()

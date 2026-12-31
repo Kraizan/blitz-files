@@ -1,9 +1,5 @@
 package app.blitzfiles.browse
 
-import app.blitzfiles.core.SORT_SIZE
-import app.blitzfiles.core.ICON_FILE
-import app.blitzfiles.core.Volumes
-import app.blitzfiles.core.ICON_PDF
 import android.content.Context
 import android.graphics.Path
 import android.icu.text.BreakIterator
@@ -16,14 +12,19 @@ import android.text.format.Formatter
 import android.util.TypedValue
 import app.blitzfiles.R
 import app.blitzfiles.cleanup.isBest
+import app.blitzfiles.core.DOT
 import app.blitzfiles.core.Dates
+import app.blitzfiles.core.ICON_FILE
 import app.blitzfiles.core.ICON_FOLDER
 import app.blitzfiles.core.ICON_IMAGE
+import app.blitzfiles.core.ICON_PDF
 import app.blitzfiles.core.ICON_VIDEO
 import app.blitzfiles.core.Line
 import app.blitzfiles.core.Listing
 import app.blitzfiles.core.PackedList
 import app.blitzfiles.core.Perf
+import app.blitzfiles.core.SORT_SIZE
+import app.blitzfiles.core.Volumes
 import app.blitzfiles.core.iconFor
 import app.blitzfiles.core.originName
 import app.blitzfiles.design.Space
@@ -33,6 +34,10 @@ import app.blitzfiles.design.dp
 import app.blitzfiles.search.Highlight
 import app.blitzfiles.search.NativeSearch
 import app.blitzfiles.search.Origins
+import app.blitzfiles.similar.Part
+import app.blitzfiles.similar.Titles
+import app.blitzfiles.similar.joined
+import app.blitzfiles.similar.titleLine
 import kotlin.math.ceil
 
 /** A selected or pressed row's fill, held in from the sides and from top and bottom, dp. */
@@ -45,6 +50,12 @@ private const val LINE_ROOM = 1.5f
 private const val NAME_DOWN = 1.15f
 private const val DETAIL_DOWN = 1.1f
 private const val CELL_LINES_ROOM = 2.8f
+
+/**
+ * In text sizes: the least a cut title is given before something else on its line goes, about a
+ * dozen letters.
+ */
+private const val LEAST_TITLE = 8
 
 private const val SLASH = '/'.code.toByte()
 /** The narrowest a grid column may be, and how far the list is held in from the sides for one. */
@@ -133,13 +144,18 @@ class RowText(
     /** The line of the file that has the word, and the highlight in [detailLayout]. */
     val line: Line?,
     val detailMark: Path?,
+    /** A document's title, which [detail] shows, and what TalkBack reads after the name. */
+    val title: String?,
+    /** All that the second line has besides it, for TalkBack. */
+    val said: String,
 ) {
     fun samePath(other: Listing, i: Int): Boolean =
         listing.dir.contentEquals(other.dir) && other.list.sameEntry(i, listing.list, position)
 
     /** Whether a row showing [other] already looks like this. */
     fun looksLike(other: RowText): Boolean =
-        width == other.width && grid == other.grid && detail == other.detail && ranges.contentEquals(other.ranges) &&
+        width == other.width && grid == other.grid && detail == other.detail && title == other.title &&
+            ranges.contentEquals(other.ranges) &&
             samePath(other.listing, other.position)
 }
 
@@ -201,7 +217,7 @@ class RowFactory(
             layout(name, namePaint, width)
             layout(name.repeat(3), namePaint, width)
         }
-        layout("$size \u00b7 3 Jan 2025", detailPaint, width)
+        layout("$size${DOT}3 Jan 2025", detailPaint, width)
         art.of(ICON_FOLDER, "", false)
         for (name in arrayOf("a.pdf", "a.jpg", "a.png", "a.mp4", "a.mp3", "a.docx", "a.xlsx",
             "a.txt", "a.apk", "a.zip", "a")) {
@@ -216,9 +232,11 @@ class RowFactory(
         val size = listing.size(i)
         val modified = listing.modified(i)
         val line = listing.inside?.takeIf { i >= it.from }?.let { it.lines.get(i - it.from) }
+        // A cell has no line for it.
+        val title = if (grid) null else Titles.of(listing, i)
         if (old != null && old.listing === listing && old.position == i && old.width == width &&
             old.grid == grid && old.size == size && old.modified == modified &&
-            old.line === line) return old
+            old.line === line && old.title == title) return old
 
         val same = if (old != null && old.width == width && old.grid == grid &&
             old.samePath(listing, i)) old else null
@@ -254,24 +272,38 @@ class RowFactory(
             same.listing.folderTotals == listing.folderTotals &&
             isBest(listing, i) == isBest(same.listing, same.position) &&
             !listing.isExtra(i) && !same.listing.isExtra(same.position) &&
-            !listing.isInside(i) && !same.listing.isInside(same.position)
+            !listing.isInside(i) && !same.listing.isInside(same.position) &&
+            same.title == title
         val excerpt = line?.let { context.getString(R.string.inside_line, it.page + 1, "") }
+        // The second line's parts, where a title may stand in front of them.
+        var said = if (unchanged) same!!.said else ""
         val detail = if (unchanged) same!!.detail
             else if (line != null) excerpt + oneLine(line.text)
             else if (listing.isInside(i)) oneLine(parentOf(listing, i))
-            else if (listing.isResults) found(listing, i, name, icon, size, modified, textWidth)
-            else if (listing.category?.recent == true) recentDetail(listing, i, icon, size, modified)
             else if (isBest(listing, i) && sorted != null) context.getString(R.string.best_line,
                 android.text.format.Formatter.formatShortFileSize(context, sorted),
                 oneLine(parentOf(listing, i)))
-            else if (sorted != null) context.getString(R.string.size_in_folder,
-                android.text.format.Formatter.formatShortFileSize(context, sorted),
-                oneLine(parentOf(listing, i)))
-            else if (fullPath) oneLine(parentOf(listing, i))
-            // Sorted by size, a folder says what it holds.
-            else if (icon == ICON_FOLDER && listing.folderTotals && listing.order.by == SORT_SIZE)
-                sizeAndDate(ICON_FILE, size, modified)
-            else sizeAndDate(icon, size, modified)
+            else if (sorted != null && !listing.isResults && listing.category?.recent != true) {
+                context.getString(R.string.size_in_folder,
+                    android.text.format.Formatter.formatShortFileSize(context, sorted),
+                    oneLine(parentOf(listing, i)))
+            } else {
+                val copy = listing.alike?.isCopy(listing.path(i)) == true
+                val lead = if (copy) context.getString(R.string.copy_mark) else ""
+                val parts = if (listing.isResults) found(listing, i, name, size, modified, icon)
+                    else if (listing.category?.recent == true)
+                        recentParts(listing, i, icon, size, modified)
+                    else if (fullPath) listOf(Part(oneLine(parentOf(listing, i)), 0))
+                    // Sorted by size, a folder says what it holds.
+                    else if (icon == ICON_FOLDER && listing.folderTotals &&
+                        listing.order.by == SORT_SIZE) sizeAndDate(ICON_FILE, size, modified)
+                    else sizeAndDate(icon, size, modified)
+                said = joined(listOf(Part(lead, 0)) + parts)
+                if (title != null) titleLine(oneLine(title), parts, textWidth.toFloat(),
+                    metrics.detailSize * LEAST_TITLE, detailPaint::measureText, ::cut, lead)
+                else if (listing.isResults) fitFolder(parts, lead, textWidth)
+                else said
+            }
         val detailLayout = if (unchanged) same!!.detailLayout
             // A cell only says it to TalkBack.
             else if (grid || detail.isEmpty()) null
@@ -286,7 +318,7 @@ class RowFactory(
         markNs += Perf.now() - from
         return RowText(listing, i, width, name, icon, nameLayout, ranges, mark, size, modified,
             detail, detailLayout, thumbPath, tile, grid,
-            line, detailMark)
+            line, detailMark, title, said.ifEmpty { detail })
     }
 
     /**
@@ -320,12 +352,15 @@ class RowFactory(
     }
 
     /** Where it came from, and its size. */
-    private fun recentDetail(listing: Listing, i: Int, icon: Int, size: Long, modified: Long): String {
+    private fun recentParts(
+        listing: Listing, i: Int, icon: Int, size: Long, modified: Long,
+    ): List<Part> {
         val list = listing.list
         val path = String(list.bytes, list.start(i), list.end(i) - list.start(i), Charsets.UTF_8)
-        val from = context.originName(path, String(root, Charsets.UTF_8))
-        if (size < 0 || icon == ICON_FOLDER) return from
-        return "$from \u00b7 " + android.text.format.Formatter.formatShortFileSize(context, size)
+        val from = Part(context.originName(path, String(root, Charsets.UTF_8)), 1)
+        if (size < 0 || icon == ICON_FOLDER) return listOf(from)
+        return listOf(from,
+            Part(android.text.format.Formatter.formatShortFileSize(context, size), 0))
     }
 
     private fun name(listing: Listing, i: Int): String {
@@ -437,30 +472,40 @@ class RowFactory(
         else String(list.bytes, from, slash - from, Charsets.UTF_8)
     }
 
-    private fun sizeAndDate(icon: Int, size: Long, modified: Long): String {
+    private fun sizeAndDate(icon: Int, size: Long, modified: Long): List<Part> {
         // Both "not loaded" and "failed" are negative.
-        if (size < 0) return ""
-        val day = dates.day(modified)
-        return if (icon == ICON_FOLDER) day
-        else Formatter.formatShortFileSize(context, size) + " · " + day
+        if (size < 0) return emptyList()
+        val day = Part(dates.day(modified), 1)
+        return if (icon == ICON_FOLDER) listOf(day)
+        else listOf(Part(Formatter.formatShortFileSize(context, size), 0), day)
     }
 
-    /** A search result's folder, then size and date. Only the folder is shortened to fit. */
+    /** A search result's folder, then size and date. */
     private fun found(
-        listing: Listing, i: Int, name: String, icon: Int, size: Long, modified: Long, width: Int,
-    ): String {
+        listing: Listing, i: Int, name: String, size: Long, modified: Long, icon: Int,
+    ): List<Part> {
         // Where it was downloaded from takes the folder's place, if that is why it is here.
         val from = if (!listing.isExtra(i)) null else Origins.from(
             String(listing.path(i), Charsets.UTF_8), name, listing.words.joinToString(" "))
         val folder = from?.let { context.getString(R.string.from_origin, oneLine(it)) }
             ?: oneLine(parentOf(listing, i))
-        val known = sizeAndDate(icon, size, modified)
-        if (known.isEmpty()) return folder
-        val rest = " · $known"
-        val room = width - detailPaint.measureText(rest)
-        return TextUtils.ellipsize(folder, detailPaint, room, TextUtils.TruncateAt.MIDDLE)
-            .toString() + rest
+        return listOf(Part(folder, 2)) + sizeAndDate(icon, size, modified)
     }
+
+    /** A result's line without a title: only the folder is shortened to fit. */
+    private fun fitFolder(parts: List<Part>, lead: String, width: Int): String {
+        val before = if (lead.isEmpty()) "" else "$lead$DOT"
+        val rest = joined(parts.drop(1)).let { if (it.isEmpty()) "" else "$DOT$it" }
+        val folder = parts[0].text
+        if (rest.isEmpty()) return before + folder
+        val room = width - detailPaint.measureText(before) - detailPaint.measureText(rest)
+        return before + cut(folder, room, TextUtils.TruncateAt.MIDDLE) + rest
+    }
+
+    private fun cut(text: String, room: Float) = cut(text, room, TextUtils.TruncateAt.END)
+
+    private fun cut(text: String, room: Float, at: TextUtils.TruncateAt) =
+        TextUtils.ellipsize(text, detailPaint, room, at).toString()
 
 
 }

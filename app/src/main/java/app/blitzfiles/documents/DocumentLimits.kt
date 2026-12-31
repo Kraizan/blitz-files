@@ -10,10 +10,13 @@ internal object DocumentLimits {
     const val CALL_MS = 8_000L
     /** Documents asked for, and written, at once: being killed loses no more than these. */
     const val BATCH = 8
+    /** The same for titles alone, which are quick to read again. */
+    const val TITLE_BATCH = 32
+    /** The lines of a first page that are measured for its title, and the longest it may take. */
+    const val TITLE_LINES = 60
+    const val TITLE_MS = 500L
     /** How long the reader's process and a half-read file are kept after reading is left. */
     const val KEEP_MS = 30_000L
-    /** Groups are made again after this many files have been read, and at the end. */
-    const val REGROUP_EVERY = 40
 
     /** Quiet time after a touch or a key before reading starts. */
     const val QUIET_MS = 3_000L

@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="unused_apps">Unused apps</string>
+    <string name="period_3_months">3 months</string>
+    <string name="period_6_months">6 months</string>
+    <string name="period_1_year">1 year</string>
+    <string name="apps_looking">Looking at your apps\u2026</string>
+    <string name="apps_need_access">Android needs to allow this first</string>
+    <string name="apps_need_access_line">Allow Usage access for Blitz to see which apps you don\'t use.</string>
+    <string name="apps_none_for">None unused for %1$s</string>
+    <!-- A count of apps, and a period. -->
+    <string name="apps_unused_line">%1$s \u00b7 Not used in %2$s</string>
+    <!-- A count of apps, and what they take. -->
+    <string name="apps_total">%1$s \u00b7 %2$s</string>
+    <plurals name="app_count">
+        <item quantity="one">%1$d app</item>
+        <item quantity="other">%1$d apps</item>
+    </plurals>
+    <!-- An app's size, and when it was last used. -->
+    <string name="app_detail">%1$s \u00b7 %2$s</string>
+    <string name="unknown_size">Size unknown</string>
+    <string name="last_used">Last used %1$s</string>
+    <string name="no_record_of_use">No record of use</string>
+    <string name="no_record_line">Android keeps this for a limited time, and a restored phone may lack it. These may still be in use.</string>
+    <string name="no_unused_apps">No unused apps</string>
+    <string name="no_unused_apps_line">Apps you haven\'t used in the chosen time show up here.</string>
+    <string name="usage_title">Allow usage access</string>
+    <string name="usage_message">Blitz needs it to see when each app was last used and how much space it takes. Nothing leaves your phone.</string>
+    <string name="usage_settings">Open settings</string>
+    <string name="usage_allow">Allow</string>
+    <string name="usage_no_settings">This phone has no Usage access settings.</string>
+    <string name="uninstall">Uninstall</string>
+    <string name="uninstall_named">Uninstall %1$s</string>
+    <string name="uninstall_data_title">Uninstalling removes data</string>
+    <string name="uninstall_data_message">Anything kept only in the app goes with it, such as chats, saves and sign-in codes. Check that you don\'t need an app before you remove it. Android asks about each one.</string>
+    <string name="uninstall_go_on">Continue</string>
+    <string name="no_uninstaller">Android didn\'t open its uninstall dialog.</string>
+    <string name="open_app_info">Open app info</string>
+    <string name="no_app_info">Android has no page for this app.</string>
+    <string name="select_app">Select</string>
+    <string name="unselect_app">Unselect</string>
+</resources>

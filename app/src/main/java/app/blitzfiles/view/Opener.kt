@@ -8,6 +8,7 @@ import app.blitzfiles.archive.isArchiveName
 import app.blitzfiles.browse.Browser
 import app.blitzfiles.browse.BrowserViews
 import app.blitzfiles.browse.FileRow
+import app.blitzfiles.cleanup.Opened
 import app.blitzfiles.core.Listing
 import app.blitzfiles.core.PackedList
 import app.blitzfiles.core.Prefs
@@ -92,6 +93,7 @@ class Opener(
         if (isArchiveName(path) && isWithin(path, Volumes.of(path)?.root ?: root) && mayOpen(path)) {
             if (views.sheetShown) views.hideSheet()
             browser.openFolder(path)
+            Opened.note(activity, path)
             return true
         }
         val name = String(path, Charsets.UTF_8).substringAfterLast('/')
@@ -112,6 +114,7 @@ class Opener(
                 others().filter { kindOf(it)?.pages == true && mayOpen(it.toByteArray()) }
             }, source)
         }
+        Opened.note(activity, path)
         return true
     }
 

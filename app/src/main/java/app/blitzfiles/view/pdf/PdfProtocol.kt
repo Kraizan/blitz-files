@@ -20,6 +20,8 @@ internal object PdfProtocol {
     const val OPEN_TEXT = IBinder.FIRST_CALL_TRANSACTION + 3
     /** In: page, the most characters. Out: the page's text. */
     const val TEXT = IBinder.FIRST_CALL_TRANSACTION + 4
+    /** Of the file [OPEN_TEXT] opened. Out: the title on its first page, or "". */
+    const val TITLE = IBinder.FIRST_CALL_TRANSACTION + 5
 
     const val OK = 0
     const val NEEDS_PASSWORD = 1

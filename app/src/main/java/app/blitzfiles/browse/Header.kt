@@ -24,6 +24,7 @@ import app.blitzfiles.design.Style
 import app.blitzfiles.design.dp
 import app.blitzfiles.design.iconButton
 import app.blitzfiles.design.spPx
+import app.blitzfiles.design.title
 
 private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
 private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
@@ -254,6 +255,21 @@ class ScreenHeader(context: Context) : LinearLayout(context) {
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
     }
 
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        super.onLayout(changed, l, t, r, b)
+        // The row centres boxes, and a title's box has more room over its capitals than under.
+        val shift = if (title.lineCount > 1) 0f else {
+            title.paint.getTextBounds("H", 0, 1, ink)
+            title.top + title.baseline - ink.height() / 2f - row.height / 2f
+        }
+        for (i in 0 until row.childCount) {
+            val child = row.getChildAt(i)
+            if (child is ImageButton) child.translationY = shift
+        }
+    }
+
+    private val ink = Rect()
+
     /** Sets the line under the title by the two baselines, not by the boxes. */
     private fun place(widthMeasureSpec: Int) {
         val params = second.layoutParams as LayoutParams
@@ -308,4 +324,27 @@ class ScreenHeader(context: Context) : LinearLayout(context) {
         context.iconButton(icon, label, onClick).also {
             row.addView(it, LayoutParams(context.dp(Space.TOUCH), context.dp(Space.TOUCH)))
         }
+
+    private var clear: View? = null
+
+    /** The button before the title that ends a selection; [selected] shows it while there is one. */
+    fun clearTool(onClick: () -> Unit) {
+        clear = context.iconButton(R.drawable.ic_close, R.string.clear_selection, onClick).also {
+            row.addView(it, 0, LayoutParams(context.dp(Space.TOUCH), context.dp(Space.TOUCH))
+                .apply { marginStart = context.dp(Space.BUTTON_EDGE) })
+            it.visibility = View.GONE
+        }
+    }
+
+    /** While [count] things are selected the title says so; else it is [name]. */
+    fun selected(count: Int, @StringRes name: Int) {
+        val selecting = count > 0
+        clear?.visibility = if (selecting) View.VISIBLE else View.GONE
+        indented = selecting
+        title.setPaddingRelative(context.dp(if (selecting) Space.SMALL else Space.EDGE),
+            title.paddingTop, title.paddingEnd, 0)
+        title.title(if (selecting) {
+            context.resources.getQuantityString(R.plurals.selected, count, count)
+        } else context.getString(name))
+    }
 }

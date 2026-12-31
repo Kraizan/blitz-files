@@ -7,16 +7,18 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
 import app.blitzfiles.R
+import app.blitzfiles.design.CHIP_GAP
+import app.blitzfiles.design.CHIP_PAD
 import app.blitzfiles.design.Space
 import app.blitzfiles.design.dp
+import app.blitzfiles.design.filterChip
 import app.blitzfiles.design.icon
+import app.blitzfiles.design.paintChip
 
 /** At each side of the button's icon, which makes it as wide as a finger needs, dp. */
 private const val BUTTON_PAD = 14
 /** At each side of a chip's words, as much as fits them all first, dp. */
-private val CHIP_PADS = intArrayOf(14, 11, 9)
-/** Between chips, dp. */
-private const val GAP = 4
+private val CHIP_PADS = intArrayOf(CHIP_PAD, 11, 9)
 /** The most one chip is widened so that the row ends where it should, dp; more is a wide window. */
 private const val MOST_STRETCH = 32
 private const val ICON_GAP = 4
@@ -31,9 +33,7 @@ class FilterRow(
     private val onPanel: () -> Unit,
     private val onPick: (SearchFilters) -> Unit,
 ) : ViewGroup(context) {
-    private val button: TextView = filterChip(context, onPanel).apply {
-        accessibilityDelegate = null
-    }
+    private val button: TextView = filterChip(context, role = null, onClick = onPanel)
     private var chips: List<RowChip> = emptyList()
     private var count = -1
     private var shown = 0
@@ -90,7 +90,7 @@ class FilterRow(
         button.measure(free, free)
         // The same margin at both ends.
         val room = width - context.dp(Space.EDGE) * 2
-        val gap = context.dp(GAP)
+        val gap = context.dp(CHIP_GAP)
         var high = button.measuredHeight
         var widths = IntArray(0)
         for (pad in CHIP_PADS) {
@@ -128,7 +128,7 @@ class FilterRow(
             }
             val left = if (rtl) r - l - x - view.measuredWidth else x
             view.layout(left, 0, left + view.measuredWidth, b - t)
-            x += view.measuredWidth + context.dp(GAP)
+            x += view.measuredWidth + context.dp(CHIP_GAP)
         }
     }
 

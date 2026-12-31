@@ -89,12 +89,7 @@ class MessageView(private val activity: Activity) : FrameLayout(activity) {
         minWidth = activity.dp(BUTTON_WIDE)
         maxLines = 1
         isFocusable = true
-        accessibilityDelegate = object : View.AccessibilityDelegate() {
-            override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
-                super.onInitializeAccessibilityNodeInfo(host, info)
-                info.className = "android.widget.Button"
-            }
-        }
+        asButton()
     }
 
     private val button = makeButton()

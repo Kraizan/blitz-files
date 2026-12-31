@@ -8,10 +8,8 @@ import android.graphics.Rect
 import android.view.MotionEvent
 import android.view.View
 import app.blitzfiles.R
+import app.blitzfiles.design.Style
 import app.blitzfiles.design.dp
-
-private const val BAR_WIDE = 8
-private const val BAR_INSET = 4
 
 /**
  * The bar at the right that jumps through the pages, with the look of the lists' fast scroll.
@@ -27,8 +25,8 @@ internal class PageHandle(
     private val idle = context.getColor(R.color.pdf_handle)
     private val held = context.getColor(R.color.pdf_handle_held)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val wide = context.dp(BAR_WIDE).toFloat()
-    private val inset = context.dp(BAR_INSET).toFloat()
+    private val wide = context.dp(Style.THUMB_WIDE).toFloat()
+    private val inset = context.dp(Style.THUMB_INSET).toFloat()
     private val touchArea = Rect()
     private val exclusion = listOf(touchArea)
     private var downY = 0f

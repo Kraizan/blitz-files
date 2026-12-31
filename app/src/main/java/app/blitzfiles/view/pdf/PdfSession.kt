@@ -110,6 +110,12 @@ internal class PdfSession(context: Context, kind: String) : ServiceConnection {
             if (status == PdfProtocol.OK) reply.readString() else null
         }
 
+    /** The title of the file [openText] opened, or "" if it has none. */
+    fun title(limitMs: Long): String =
+        call(PdfProtocol.TITLE, limitMs, {}) { status, reply ->
+            if (status == PdfProtocol.OK) reply.readString().orEmpty() else ""
+        }
+
     /** Width and height in points of pages from [from], in turn; 0 for a page that has none. */
     fun sizes(from: Int, count: Int, limitMs: Long): IntArray? =
         call(PdfProtocol.SIZES, limitMs, {

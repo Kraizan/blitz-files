@@ -38,6 +38,8 @@ object Frame {
     const val END = 36
 
     const val PREVIEW = 140
+    /** The lean of a picked row's end. */
+    const val PICKED_CUT = 15
     const val PREVIEW_CUT = 35
     const val SPLIT = 28
 

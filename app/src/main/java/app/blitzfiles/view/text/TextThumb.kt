@@ -6,18 +6,16 @@ import android.graphics.Rect
 import android.view.View
 import app.blitzfiles.R
 import app.blitzfiles.design.Space
+import app.blitzfiles.design.Style
 import app.blitzfiles.design.dp
 
-// The look of browse/FastScroll's thumb, dp.
-private const val THUMB_WIDE = 8
-private const val THUMB_INSET = 4
 private const val LINGER_MS = 1500L
 
 /** The fast-scroll handle, drawn and touched as part of [host]. */
 class TextThumb(private val host: View) {
     private val size = host.context.dp(Space.TOUCH)
-    private val bar = host.context.dp(THUMB_WIDE).toFloat()
-    private val inset = host.context.dp(THUMB_INSET).toFloat()
+    private val bar = host.context.dp(Style.THUMB_WIDE).toFloat()
+    private val inset = host.context.dp(Style.THUMB_INSET).toFloat()
     private val idle = host.context.getColor(R.color.ink_soft)
     private val active = host.context.getColor(R.color.strong)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)

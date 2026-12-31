@@ -60,12 +60,12 @@ object Work {
     val index: ExecutorService by lazy { single("blitz-index") }
     /** The same for cards and drives. */
     val volumes: ExecutorService by lazy { single("blitz-volume-index", Process.THREAD_PRIORITY_BACKGROUND) }
-    /** Reads documents and groups them. */
+    /** Reads documents. */
     val documents: ScheduledExecutorService by lazy {
         Executors.newSingleThreadScheduledExecutor { thread("blitz-docs", Process.THREAD_PRIORITY_BACKGROUND, it) }
     }
-    /** What the user does to groups and saved searches, which waits behind no reading. */
-    val groups: ExecutorService by lazy { single("blitz-groups") }
+    /** What is done with collections, which waits behind no reading. */
+    val collections: ExecutorService by lazy { single("blitz-collections") }
 
     private fun thread(name: String, priority: Int, body: Runnable) = Thread({
         Process.setThreadPriority(priority)

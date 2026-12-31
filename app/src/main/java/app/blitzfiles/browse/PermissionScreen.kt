@@ -27,12 +27,11 @@ import app.blitzfiles.core.ICON_FILE
 import app.blitzfiles.core.ICON_IMAGE
 import app.blitzfiles.core.ICON_VIDEO
 import app.blitzfiles.core.testBanner
-import app.blitzfiles.design.Slant
 import app.blitzfiles.design.Space
 import app.blitzfiles.design.Style
 import app.blitzfiles.design.Tone
 import app.blitzfiles.design.dp
-import app.blitzfiles.design.pressSlant
+import app.blitzfiles.design.slantFill
 import app.blitzfiles.design.title
 import app.blitzfiles.ops.Look
 import app.blitzfiles.ops.textButton
@@ -98,9 +97,7 @@ fun permissionScreen(activity: Activity): View = LinearLayout(activity).apply {
         }
     }.apply {
         minHeight = activity.dp(BUTTON_HIGH)
-        val cut = activity.dp(Style.FIELD_CUT).toFloat()
-        background = Slant(activity.getColor(R.color.strong), cut, cut)
-        foreground = activity.pressSlant(cut, cut)
+        slantFill(R.color.strong, Style.FIELD_CUT)
     }, LinearLayout.LayoutParams(MATCH, WRAP))
 }
 

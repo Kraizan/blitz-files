@@ -21,6 +21,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.PlayerControlView
 import app.blitzfiles.R
 import app.blitzfiles.browse.BrowserViews
+import app.blitzfiles.core.DOT
 import app.blitzfiles.core.Work
 import app.blitzfiles.design.Frame
 import app.blitzfiles.design.Slant
@@ -133,7 +134,7 @@ class Audio(private val activity: Activity, private val views: BrowserViews) : P
             it.contentDescription = activity.getString(R.string.media_player) + ", " + title
         }
         val sheet = full ?: return
-        val by = listOfNotNull(artist, album).joinToString(" \u00b7 ")
+        val by = listOfNotNull(artist, album).joinToString(DOT)
         fill(sheet, title, failed ?: by.ifEmpty { player.folder }, player.name)
         sheet.findViewById<TextView>(R.id.player_of).apply {
             val count = player.player.mediaItemCount

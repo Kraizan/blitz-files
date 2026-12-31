@@ -44,6 +44,13 @@ fun Context.pressShape(outline: Path.(Float, Float) -> Unit): Drawable =
 fun Context.pressSlant(left: Float, right: Float, @Px insetY: Int = 0): Drawable =
     pressShape { w, h -> slanted(0f, insetY.toFloat(), w, h - insetY, left, right) }
 
+/** A button's slanted fill, both ends [cut] dp aside, and a press in the same shape. */
+fun View.slantFill(@ColorRes color: Int, cut: Int) {
+    val lean = context.dp(cut).toFloat()
+    background = Slant(context.getColor(color), lean, lean)
+    foreground = context.pressSlant(lean, lean)
+}
+
 /** How far under the baseline a line of words with descenders is seen. */
 fun Paint.descender() = Rect().also { getTextBounds("gpy", 0, 3, it) }.bottom
 

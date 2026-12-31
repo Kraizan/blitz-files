@@ -1,9 +1,9 @@
 package app.blitzfiles.browse
 
-import app.blitzfiles.core.Volumes
 import android.app.Activity
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.Insets
 import android.graphics.Paint
 import android.text.InputType
 import android.util.TypedValue
@@ -26,6 +26,7 @@ import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import app.blitzfiles.R
+import app.blitzfiles.core.Volumes
 import app.blitzfiles.core.testBanner
 import app.blitzfiles.design.About
 import app.blitzfiles.design.CountingFrame
@@ -94,6 +95,9 @@ class SoftLine(context: Context) : View(context) {
         canvas.drawText(text, paddingLeft.toFloat(), baseline.toFloat(), paint)
     }
 }
+
+/** The tag of what scrolls in a cover, which keeps its foot clear of what lies over it. */
+const val COVERED_TAG = "clear of the foot"
 
 /** The tag of a dock bar whose first thing is an icon button. */
 const val LEADS_WITH_ICON = "leads with icon"
@@ -510,6 +514,7 @@ class BrowserViews(
         if (view != null) {
             centred(view)
             body.addView(view, FrameLayout.LayoutParams(MATCH, MATCH))
+            cover()
         }
         hideBehind(front)
     }
@@ -592,6 +597,7 @@ class BrowserViews(
             }
         }
         if (listPart.isInitialized()) pad(list)
+        (front as? ViewGroup)?.findViewWithTag<View>(COVERED_TAG)?.setPadding(0, 0, 0, covered)
         (front as? ViewGroup)?.let { open ->
             for (i in 0 until open.childCount) (open.getChildAt(i) as? RecyclerView)?.let(::pad)
         }
@@ -638,7 +644,9 @@ class BrowserViews(
             // The viewer hides the phone's bars; what is under it stays as it is.
             val bars = insets.getInsetsIgnoringVisibility(
                 WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
-            val keyboard = insets.getInsets(WindowInsets.Type.ime())
+            // A sheet's keyboard is the sheet's: what is behind it keeps its size.
+            val keyboard = if (sheets.showing) Insets.NONE
+                else insets.getInsets(WindowInsets.Type.ime())
             view.setPadding(bars.left, bars.top, bars.right, 0)
             dockBottom = maxOf(bars.bottom, keyboard.bottom)
             dockPadding()
@@ -714,7 +722,7 @@ class BrowserViews(
         addView(column, FrameLayout.LayoutParams(MATCH, MATCH))
     }
 
-    val sheets = Sheets(activity, root, column)
+    val sheets: Sheets = Sheets(activity, root, column)
 
     init {
         capped(dock)
@@ -723,6 +731,13 @@ class BrowserViews(
     val sheetShown get() = sheets.showing
 
     fun hideSheet() = sheets.dismiss()
+
+    /** A sheet's entry: the sheet goes, and then it acts. */
+    fun sheetItem(label: Int, icon: Int, checked: Boolean? = null, action: () -> Unit) =
+        SheetItem(activity.getString(label), checked, single = false, icon = icon) {
+            hideSheet()
+            action()
+        }
 
     /** Lays the viewer's [layer] over all but sheets. The message goes with it. */
     fun cover(layer: View) {

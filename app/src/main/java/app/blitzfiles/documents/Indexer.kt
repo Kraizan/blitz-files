@@ -16,15 +16,13 @@ import app.blitzfiles.core.Work
 import app.blitzfiles.core.indexFile
 import app.blitzfiles.core.keyOf
 import app.blitzfiles.core.storageRootPath
-import app.blitzfiles.groups.Choices
-import app.blitzfiles.groups.Groups
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 
 private const val NO_NAME_INDEX = -2
 
 /**
- * Keeps the index of documents and the groups made from it up to date, a run at a time on one
+ * Keeps the index of documents up to date, a run at a time on one
  * background thread. A run stops between two pages when told to.
  */
 object Indexer {
@@ -50,8 +48,6 @@ object Indexer {
     /** The last run asked for. */
     private var last: Run? = null
 
-    /** Read since the groups were last made. */
-    private var ungrouped = 0
     /** Kept between runs, with its process and a half-read file; only the documents thread. */
     @SuppressLint("StaticFieldLeak") // It holds the application's context.
     private var reader: TextReader? = null
@@ -59,7 +55,7 @@ object Indexer {
 
     /**
      * Brings the list of documents up to date, reads those that are new or changed until
-     * [budgetMs] is up, and makes the groups again if anything changed. [rescan] first walks
+     * [budgetMs] is up. [rescan] first walks
      * storage, as when no screen has done so. [done] is told on the main thread what is left.
      * Main thread.
      */
@@ -78,7 +74,7 @@ object Indexer {
         return run
     }
 
-    /** Removes what was read, after any run, and groups by names alone or with text again. */
+    /** Removes what was read, after any run, if it is no longer wanted. */
     fun settingChanged(context: Context, then: () -> Unit) {
         val app = context.applicationContext
         last?.stop()
@@ -88,24 +84,14 @@ object Indexer {
                 Documents.clear(app)
             }
             outdated = true
-            Groups.forget(app)
             work(app, Run(), 0, rescan = false)
-            Work.main.post(then)
-        }
-    }
-
-    /** Keeps what the user chose about the groups, off the main thread. */
-    fun change(context: Context, edit: (Choices) -> Unit, then: () -> Unit) {
-        val app = context.applicationContext
-        Work.groups.execute {
-            Groups.change(app, edit)
             Work.main.post(then)
         }
     }
 
     /** Runs [work], which the user waits for, and gives its answer to [then]. */
     fun <T> background(work: () -> T, then: (T) -> Unit) {
-        Work.groups.execute {
+        Work.documents.execute {
             val made = work()
             Work.main.post { then(made) }
         }
@@ -146,6 +132,7 @@ object Indexer {
         }
         var left = Left.NOTHING
         var read = 0
+        var texts = 0
         val batch = Perf.now()
         // Read and not yet written, and failed in this run: both are still pending.
         val unwritten = HashSet<String>()
@@ -170,41 +157,40 @@ object Indexer {
             val path = list.entry(next)
             val size = stats[next * 2]
             val mtime = stats[next * 2 + 1]
+            // Read before there were titles: only the first page is looked at.
+            val titleOnly = list.type(next) == 1
             val start = Perf.now()
             closing?.cancel(false)
             val reader = reader ?: TextReader(context, "index").also { reader = it }
             val got = Turns.take(Priority.READING, run.cancel) {
-                reader.read(path, size, mtime, run.cancel)
+                if (!titleOnly) reader.read(path, size, mtime, run.cancel)
+                else reader.title(path, size, run.cancel)?.let {
+                    TextReader.Reading(NativeDocs.READ, emptyArray(), it)
+                }
             }
             if (got == null) {
                 left = Left.MORE
                 break
             }
-            val kept = NativeDocs.add(path, size, mtime, got.status, got.pages) >= 0
+            val kept = NativeDocs.add(path, size, mtime, got.status, got.pages, got.title) >= 0
             // A file that failed stays pending: it is tried once more in a later run.
             if (!kept || got.status == NativeDocs.FAILED) failed.add(keyOf(path))
             else unwritten.add(keyOf(path))
             Perf.log("docsRead ms=${Perf.ms(start)} status=${got.status} pages=${got.pages.size}")
             read++
-            if (unwritten.size + failed.size >= DocumentLimits.BATCH && !write()) break
+            // Titles change nothing that groups are made of.
+            if (!titleOnly) texts++
+            val full = if (titleOnly) DocumentLimits.TITLE_BATCH else DocumentLimits.BATCH
+            if (unwritten.size + failed.size >= full && !write()) break
         }
         if (read > 0) write()
         closing?.cancel(false)
         closing = Work.documents.schedule(::close, DocumentLimits.KEEP_MS, TimeUnit.MILLISECONDS)
         if (left == Left.NOTHING && (run.cancel.cancelled || failed.isNotEmpty())) left = Left.MORE
-        ungrouped += read
         if (read > 0) {
             val progress = Documents.progress(context)
             Perf.log("docsBatch ms=${Perf.ms(batch)} read=$read left=${progress.pending} " +
                 "indexBytes=${progress.bytes}")
-        }
-        // Grouping isn't stopped part way: it takes well under a second.
-        if (!run.cancel.cancelled && left != Left.STUCK && Groups.behind(context) &&
-            (left == Left.NOTHING || read == 0 || ungrouped >= DocumentLimits.REGROUP_EVERY)) {
-            Turns.take(Priority.GROUPING, run.cancel) {
-                ungrouped = 0
-                Groups.recompute(context)
-            }
         }
         return left
     }

@@ -20,6 +20,14 @@ const MOST_OPEN: usize = 64;
 const APK_ENDING: &[u8] = b".apk";
 /// Photos that are looked at for ones like them. Never GIFs.
 const PHOTO_ENDINGS: [&[u8]; 6] = [b".jpg", b".jpeg", b".png", b".webp", b".heic", b".heif"];
+/// Left out of the old files, as photos and videos are not offered for their age.
+const VIDEO_AND_PICTURE_ENDINGS: [&[u8]; 14] = [
+    b".jpg", b".jpeg", b".png", b".webp", b".heic", b".heif", b".gif", b".bmp", b".dng", b".mp4",
+    b".mkv", b".webm", b".mov", b".avi",
+];
+const MORE_VIDEO_ENDINGS: [&[u8]; 2] = [b".3gp", b".m4v"];
+/// The old files are kept to the biggest of them, so that no list or file of them grows without end.
+const MOST_UNUSED: usize = 5_000;
 /// A smaller file is too little of a photo to compare.
 const LEAST_PHOTO: u64 = 4 * 1024;
 
@@ -42,6 +50,8 @@ pub struct Limits {
     pub large: u64,
     /// A download that arrived before this, in seconds, is old.
     pub old_before: i64,
+    /// Any file not written or moved since this is an old one.
+    pub unused_before: i64,
     /// Smaller files aren't looked at for duplicates.
     pub least_duplicate: u64,
 }
@@ -52,6 +62,9 @@ pub struct Survey {
     pub large: Vec<Found>,
     pub old: Vec<Found>,
     pub apks: Vec<Found>,
+    /// Old files that none of the lists above has, biggest first; no photo or video, and nothing
+    /// under `Android`, which is other apps'.
+    pub unused: Vec<Found>,
     /// Newest first, so that shots of one burst are looked at together.
     pub photos: Vec<Found>,
     /// Files that may have a twin.
@@ -111,6 +124,7 @@ fn walk(
 pub fn survey(root: &[u8], downloads: &[u8], limits: &Limits, cancel: &AtomicBool) -> Option<Survey> {
     let android = join(root, b"Android");
     let downloads = [&join(root, downloads)[..], b"/"].concat();
+    let others = [&android[..], b"/"].concat();
     let skip = |folder: &[u8], name: &[u8]| {
         name.first() == Some(&b'.')
             // Storage ignores letter case.
@@ -121,18 +135,30 @@ pub fn survey(root: &[u8], downloads: &[u8], limits: &Limits, cancel: &AtomicBoo
     let mut survey = Survey::default();
     let done = walk(root, cancel, skip, |path, meta| {
         let found = Found { path, size: meta.len(), time: meta.mtime() };
-        if found.size >= limits.large {
+        let large = found.size >= limits.large;
+        if large {
             survey.large.push(found.clone());
         }
         // A file moved or copied there keeps its old time of writing; its change time is when it
         // arrived, or later.
-        if found.path.starts_with(&downloads)
-            && meta.mtime().max(meta.ctime()) < limits.old_before
-        {
+        let changed = meta.mtime().max(meta.ctime());
+        let old = found.path.starts_with(&downloads) && changed < limits.old_before;
+        if old {
             survey.old.push(found.clone());
         }
-        if ends_with(&found.path, APK_ENDING) {
+        let apk = ends_with(&found.path, APK_ENDING);
+        if apk {
             survey.apks.push(found.clone());
+        }
+        if !large
+            && !old
+            && !apk
+            && changed < limits.unused_before
+            && !found.path.get(..others.len()).is_some_and(|p| p.eq_ignore_ascii_case(&others))
+            && !VIDEO_AND_PICTURE_ENDINGS.iter().chain(&MORE_VIDEO_ENDINGS)
+                .any(|e| ends_with(&found.path, e))
+        {
+            survey.unused.push(found.clone());
         }
         if found.size >= LEAST_PHOTO && PHOTO_ENDINGS.iter().any(|e| ends_with(&found.path, e)) {
             survey.photos.push(found.clone());
@@ -144,9 +170,10 @@ pub fn survey(root: &[u8], downloads: &[u8], limits: &Limits, cancel: &AtomicBoo
     if !done {
         return None;
     }
-    for list in [&mut survey.large, &mut survey.old, &mut survey.apks] {
+    for list in [&mut survey.large, &mut survey.old, &mut survey.apks, &mut survey.unused] {
         list.sort_by(|a, b| b.size.cmp(&a.size).then_with(|| a.path.cmp(&b.path)));
     }
+    survey.unused.truncate(MOST_UNUSED);
     survey.photos.sort_by(|a, b| b.time.cmp(&a.time).then_with(|| a.path.cmp(&b.path)));
     Some(survey)
 }
@@ -234,6 +261,26 @@ fn identical<'a>(members: Vec<Member<'a>>, size: u64, cancel: &AtomicBool) -> Op
         at += length as u64;
     }
     Some(groups)
+}
+
+/// Stands for the files that could be duplicates, by path, size and time: the same number, the
+/// same duplicates, and no need to read them again. Never 0.
+pub fn candidates_key(candidates: &[Candidate]) -> u64 {
+    let mut sizes: HashMap<u64, u32> = HashMap::new();
+    for c in candidates {
+        *sizes.entry(c.found.size).or_default() += 1;
+    }
+    let mut twins: Vec<&Found> =
+        candidates.iter().map(|c| &c.found).filter(|f| sizes[&f.size] > 1).collect();
+    twins.sort_by(|a, b| a.path.cmp(&b.path));
+    let mut hasher = DefaultHasher::new();
+    for found in twins {
+        hasher.write_usize(found.path.len());
+        hasher.write(&found.path);
+        hasher.write_u64(found.size);
+        hasher.write_i64(found.time);
+    }
+    hasher.finish().max(1)
 }
 
 /// The files that are identical to another, set by set: the set that would free the most first,

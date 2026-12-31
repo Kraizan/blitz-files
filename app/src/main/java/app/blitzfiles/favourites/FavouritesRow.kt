@@ -4,22 +4,15 @@ import android.content.Context
 import android.graphics.Paint
 import android.graphics.Path
 import android.view.View
-import android.widget.HorizontalScrollView
-import android.widget.LinearLayout
 import app.blitzfiles.R
-import app.blitzfiles.core.ICON_AUDIO
 import app.blitzfiles.core.ICON_FOLDER
-import app.blitzfiles.core.ICON_IMAGE
-import app.blitzfiles.core.ICON_VIDEO
 import app.blitzfiles.core.iconFor
 import app.blitzfiles.core.nameIn
 import app.blitzfiles.design.CutChip
-import app.blitzfiles.design.Space
+import app.blitzfiles.design.SidewaysRow
 import app.blitzfiles.design.TapView
 import app.blitzfiles.design.Tone
-import app.blitzfiles.design.dp
-import app.blitzfiles.design.drawFolder
-import app.blitzfiles.design.icon
+import app.blitzfiles.design.drawKind
 
 /** The longest a name is before its middle is left out, dp. */
 private const val LONGEST_NAME = 180
@@ -34,20 +27,7 @@ private fun chip(context: Context, favourite: Favourite): TapView {
     val folder = Path()
     return CutChip(context, name, "", LONGEST_NAME,
         context.getString(R.string.remove_from_favourites)) { canvas, left, top, side ->
-        if (favourite.folder) {
-            drawFolder(canvas, folder, mark, left.toFloat(), top + side * 0.1f,
-                side.toFloat(), side * 0.8f)
-        } else {
-            val id = when (kind) {
-                ICON_IMAGE -> R.drawable.ic_image
-                ICON_VIDEO -> R.drawable.ic_video
-                ICON_AUDIO -> R.drawable.ic_audio
-                else -> R.drawable.ic_document
-            }
-            context.icon(id, Tone.of(kind).mark).apply {
-                setBounds(left, top, left + side, top + side)
-            }.draw(canvas)
-        }
+        drawKind(context, canvas, kind, Tone.of(kind).mark, mark, folder, left, top, side)
     }.also { it.contentDescription = name + ", " +
         context.resources.getStringArray(R.array.type_names)[kind] }
 }
@@ -60,15 +40,9 @@ class FavouritesRow(
     private val onPress: (Favourite) -> Unit,
     private val onPressAbort: () -> Unit,
 ) {
-    private val row = LinearLayout(context).apply {
-        setPadding(context.dp(Space.EDGE), 0, context.dp(Space.EDGE), 0)
-    }
-
-    val view = HorizontalScrollView(context).apply {
+    val view = SidewaysRow(context).apply {
         contentDescription = context.getString(R.string.favourites)
-        isHorizontalScrollBarEnabled = false
         visibility = View.GONE
-        addView(row)
     }
 
     private var all = emptyList<Favourite>()
@@ -81,7 +55,7 @@ class FavouritesRow(
                 next[it].folder == all[it].folder && next[it].path.contentEquals(all[it].path)
             }) return false
         all = next
-        row.removeAllViews()
+        view.row.removeAllViews()
         for (favourite in next) {
             val chip = chip(context, favourite)
             chip.setOnClickListener { onOpen(favourite) }
@@ -94,9 +68,7 @@ class FavouritesRow(
                 chip.onDown = { onPress(favourite) }
                 chip.onAbort = onPressAbort
             }
-            row.addView(chip, LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-                .apply { marginEnd = context.dp(Space.SMALL) })
+            view.addChip(chip)
         }
         return true
     }

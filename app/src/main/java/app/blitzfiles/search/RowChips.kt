@@ -18,13 +18,15 @@ data class RowChip(
  * the start as fit. [volumeName] is a card's or drive's name by its root.
  */
 fun rowChips(
-    filters: SearchFilters, groupName: (String) -> String = { it },
+    filters: SearchFilters, collectionName: (String) -> String = { it },
     volumeName: (String) -> String,
 ): List<RowChip> {
     val chips = ArrayList<RowChip>()
     fun on(label: Int, next: SearchFilters, icon: Int? = null, name: String? = null) =
         chips.add(RowChip(label, name, icon, true, next))
-    filters.group?.let { on(0, filters.copy(group = null), name = groupName(it)) }
+    filters.collection?.let {
+        on(0, filters.copy(collection = null), name = collectionName(it))
+    }
     for (kind in Kind.entries) {
         if (kind !in QUICK_KINDS && filters.has(kind)) on(kind.label, filters.toggle(kind), kind.icon)
     }

@@ -24,10 +24,6 @@ object Documents {
         NativeDocs.open(dir(context), !Modes.active)
     }
 
-    /** The list of documents has changed since [than] was written. */
-    fun changedSince(context: Context, than: File) =
-        File(context.noBackupFilesDir, "docs/docs.dir").lastModified() > than.lastModified()
-
     fun clear(context: Context) {
         NativeDocs.clear(dir(context))
     }

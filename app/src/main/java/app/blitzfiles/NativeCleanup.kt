@@ -13,8 +13,10 @@ object NativeCleanup {
     external fun cancel(scan: Long)
     external fun survey(
         scan: Long, root: ByteArray, downloads: ByteArray, large: Long, oldBefore: Long,
-        leastDuplicate: Long,
+        unusedBefore: Long, leastDuplicate: Long,
     ): ByteArray?
+    /** The same as last time if the duplicates would be; 0 if unknown. */
+    external fun duplicatesKey(scan: Long): Long
     external fun duplicates(scan: Long): ByteArray?
     /** The photos of what was surveyed, newest first; handed over once. */
     external fun photos(scan: Long): ByteArray?

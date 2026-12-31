@@ -17,6 +17,7 @@ import app.blitzfiles.design.Choice
 import app.blitzfiles.preview.Binned
 import app.blitzfiles.preview.Detailed
 import app.blitzfiles.preview.Details
+import app.blitzfiles.similar.Titles
 
 /** The recycle bin: its screen, what is done with what is chosen there, and undoing a move to it. */
 class BinActions(
@@ -183,6 +184,10 @@ class BinActions(
             val from = items.singleOrNull()?.originalPath?.let(::parentPath)
             val there = from != null &&
                 PackedList(NativeCore.listDir(from, NativeCore.FLAG_SHOW_HIDDEN)).error == 0
+            val one = items.singleOrNull()?.takeIf { it.kind != TrashKind.FOLDER }
+            val was = one?.originalPath
+            val title = if (one == null || was == null) null else Titles.find(
+                activity.applicationContext, root, listOf(was), listOf(one.storedAt))[0]?.text
             Work.main.post {
                 preparing = false
                 if (activity.isDestroyed || !inBin) return@post
@@ -190,7 +195,7 @@ class BinActions(
                     Detailed(it.storedAt, it.kind == TrashKind.FOLDER, -1, it.originalPath, there,
                         Binned(it.deletedAt) { restore(listOf(it)) })
                 }
-                val details = Details(activity, root, files, browser::openFolder, views::say, detailed, false, dialogs::dismiss)
+                val details = Details(activity, root, files, browser::openFolder, views::say, detailed, false, dialogs::dismiss, title = title)
                 dialogs.custom(activity.getString(R.string.details), details.view, details::stop)
             }
         }

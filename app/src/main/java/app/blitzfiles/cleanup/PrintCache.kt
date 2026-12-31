@@ -1,6 +1,10 @@
 package app.blitzfiles.cleanup
 
+import app.blitzfiles.cleanup.Frames.checksum
+import app.blitzfiles.cleanup.Frames.writeFrame
+import app.blitzfiles.cleanup.Frames.writePath
 import app.blitzfiles.core.keyOf
+import app.blitzfiles.core.writeWhole
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
@@ -9,21 +13,23 @@ import java.io.EOFException
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
-import java.util.zip.CRC32
+import java.nio.BufferUnderflowException
+import java.nio.ByteBuffer
 
 /** Changes with anything that changes what a [Print] holds. */
 private const val MAGIC = 0x424c5a01
 private const val HEADER = 4L
-/** A record's length and checksum, around what it holds. */
-private const val FRAME = 8
 private const val LARGEST_RECORD = 64 * 1024
+/** Read at a time while the file is indexed. */
+private const val READ_AHEAD = 64 * 1024
 /** How many fingerprints stay in memory. */
 private const val KEPT = 2_000
 /** The file is written anew once this many records, and more than are used, stand for nothing. */
 private const val STALE = 500
 
 /**
- * The fingerprints of photos, in one file, so that a second visit doesn't decode them again. In
+ * The fingerprints of photos, in one file, so that none is decoded twice. It stays among what
+ * Android may clear: it is large, and what a visit needs is kept by [PhotoMemo]. In
  * memory is only where each stands, and what finding candidates needs. A file that is damaged is
  * kept as far as it is sound, and the rest is made again. Safe on several threads. Needs no
  * Android.
@@ -63,21 +69,22 @@ class PrintCache(private val file: File) {
         data = opened
         if (opened.length() < HEADER || opened.readInt() != MAGIC) return clear(opened)
         val length = opened.length()
-        val stream = DataInputStream(java.io.FileInputStream(file).buffered())
-        stream.use {
+        DataInputStream(java.io.FileInputStream(file).buffered(READ_AHEAD)).use {
             it.readFully(ByteArray(HEADER.toInt()))
             var at = HEADER
+            // One room for every record: only what finds candidates is taken out of each.
+            var body = ByteArray(4096)
             while (at + FRAME <= length) {
                 val size = it.readInt()
                 if (size <= 0 || size > LARGEST_RECORD || at + FRAME + size > length) break
-                val body = ByteArray(size)
+                if (size > body.size) body = ByteArray(size)
                 val sum = try {
-                    it.readFully(body)
+                    it.readFully(body, 0, size)
                     it.readInt()
                 } catch (e: EOFException) {
                     break
                 }
-                if (sum != checksum(body) || !index(body, at)) break
+                if (sum != checksum(body, size) || !index(body, size, at)) break
                 at += FRAME + size
                 records++
             }
@@ -96,31 +103,35 @@ class PrintCache(private val file: File) {
         opened.writeInt(MAGIC)
     }
 
-    private fun checksum(body: ByteArray) = CRC32().apply { update(body) }.value.toInt()
-
-    private class Record(
-        val key: String, val size: Long, val time: Long, val print: Print?,
-    )
-
-    private fun parse(body: ByteArray): Record? = try {
-        val from = DataInputStream(ByteArrayInputStream(body))
-        val path = ByteArray(from.readInt()).also(from::readFully)
-        val size = from.readLong()
-        val time = from.readLong()
-        Record(keyOf(path), size, time, if (from.readBoolean()) Print.read(from) else null)
-    } catch (e: IOException) {
-        null
-    } catch (e: NegativeArraySizeException) {
-        null
+    /** Notes where the record in [body] stands, without making its print. */
+    private fun index(body: ByteArray, size: Int, at: Long): Boolean {
+        return try {
+            val from = ByteBuffer.wrap(body, 0, size)
+            val path = ByteArray(from.int.also { if (it < 0 || it > size) return false })
+            from.get(path)
+            val fileSize = from.long
+            val time = from.long
+            // As [Print.write] has it.
+            val summary = if (from.get().toInt() == 0) null else {
+                val width = from.int
+                val height = from.int
+                val hash = from.long
+                val hash2 = from.long
+                Summary(width, height, hash, hash2, from.get().toInt() and 1 != 0)
+            }
+            entries[keyOf(path)] = Entry(fileSize, time, at, summary)
+            true
+        } catch (e: BufferUnderflowException) {
+            false
+        }
     }
 
-    private fun index(body: ByteArray, at: Long): Boolean {
-        val record = parse(body) ?: return false
-        val print = record.print
-        entries[record.key] = Entry(record.size, record.time, at, print?.let {
-            Summary(it.width, it.height, it.hash, it.hash2, it.featureless)
-        })
-        return true
+    private fun parse(body: ByteArray): Print? = try {
+        val from = DataInputStream(ByteArrayInputStream(body))
+        from.skipBytes(from.readInt() + 16)
+        if (from.readBoolean()) Print.read(from) else null
+    } catch (e: IOException) {
+        null
     }
 
     /** What is known of the file at [path], unless it has changed since. */
@@ -134,11 +145,14 @@ class PrintCache(private val file: File) {
         val from = data ?: return null
         val print = try {
             from.seek(entry.at)
-            val size = from.readInt()
+            // In two reads: RandomAccessFile.readInt asks the system for one byte at a time.
+            val head = ByteArray(4).also(from::readFully)
+            val size = ByteBuffer.wrap(head).int
             if (size <= 0 || size > LARGEST_RECORD) return null
-            val body = ByteArray(size).also(from::readFully)
-            if (from.readInt() != checksum(body)) return null
-            parse(body)?.print
+            val rest = ByteArray(size + 4).also(from::readFully)
+            val body = rest.copyOf(size)
+            if (ByteBuffer.wrap(rest, size, 4).int != checksum(body)) return null
+            parse(body)
         } catch (e: IOException) {
             null
         }
@@ -151,8 +165,7 @@ class PrintCache(private val file: File) {
     fun put(path: ByteArray, size: Long, time: Long, print: Print?): Entry {
         val body = ByteArrayOutputStream()
         DataOutputStream(body).run {
-            writeInt(path.size)
-            write(path)
+            writePath(path)
             writeLong(size)
             writeLong(time)
             writeBoolean(print != null)
@@ -169,11 +182,7 @@ class PrintCache(private val file: File) {
         try {
             data?.run {
                 val frame = ByteArrayOutputStream(bytes.size + FRAME)
-                DataOutputStream(frame).run {
-                    writeInt(bytes.size)
-                    write(bytes)
-                    writeInt(checksum(bytes))
-                }
+                DataOutputStream(frame).writeFrame(bytes)
                 seek(at)
                 write(frame.toByteArray())
             }
@@ -196,30 +205,29 @@ class PrintCache(private val file: File) {
         val dead = records - live
         if (dead < STALE || dead < live) return
         val from = data ?: return
-        val next = File(file.path + ".new")
-        try {
-            next.outputStream().buffered().use { out ->
-                val to = DataOutputStream(out)
-                to.writeInt(MAGIC)
-                for ((key, entry) in entries) {
-                    if (key !in wanted) continue
-                    from.seek(entry.at)
-                    val size = from.readInt()
-                    val body = ByteArray(size).also(from::readFully)
-                    to.writeInt(size)
-                    to.write(body)
-                    to.writeInt(from.readInt())
-                }
+        val written = writeWhole(file) { out ->
+            val to = DataOutputStream(out)
+            to.writeInt(MAGIC)
+            for ((key, entry) in entries) {
+                if (key !in wanted) continue
+                from.seek(entry.at)
+                val size = from.readInt()
+                val body = ByteArray(size).also(from::readFully)
+                to.writeInt(size)
+                to.write(body)
+                to.writeInt(from.readInt())
             }
+        }
+        if (!written) return
+        try {
             close()
-            if (!next.renameTo(file)) next.delete()
             entries.clear()
             kept.clear()
             records = 0
             end = HEADER
             open()
         } catch (e: IOException) {
-            next.delete()
+            // Read again next time.
         }
     }
 

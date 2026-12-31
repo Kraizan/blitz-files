@@ -22,7 +22,7 @@ class Actions(
     private val subjects = SheetSubjects(activity, views, root)
     private val clashes = Clashes(activity, views, root)
     val selection = SelectionActions(activity, views, root, files, subjects)
-    val naming = NameActions(activity, views, clashes, subjects)
+    val naming = NameActions(activity, views, root, clashes, subjects)
     val picker = DestinationPicker(activity, views, root, clashes, subjects)
     val bin = BinActions(activity, views, root, files, clashes, subjects)
     val results = OperationMessages(activity, views)
@@ -90,7 +90,11 @@ class Actions(
 
     /** Brings the dock, the status and the recycle bin in line with the state. */
     fun render() {
-        views.showOverlay(if (bin.inBin) bin.view() else openCleanup?.overlay())
+        views.showOverlay(when {
+            bin.inBin -> bin.view()
+            browser.showingCollections -> browser.home.collectionsScreen.view
+            else -> openCleanup?.overlay()
+        })
         renderDock()
         results.renderStatus()
         topBar.updateLine()

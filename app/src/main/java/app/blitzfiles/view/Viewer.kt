@@ -1,11 +1,8 @@
 package app.blitzfiles.view
 
-import android.graphics.Insets
-import app.blitzfiles.core.nameIn
-import app.blitzfiles.view.media.VideoControls
-import app.blitzfiles.view.media.VideoPane
 import android.app.Activity
 import android.content.res.Configuration
+import android.graphics.Insets
 import android.os.Debug
 import android.text.format.Formatter
 import android.view.Gravity
@@ -22,21 +19,23 @@ import app.blitzfiles.archive.copyOrigin
 import app.blitzfiles.archive.isArchiveCopy
 import app.blitzfiles.browse.Browser
 import app.blitzfiles.browse.BrowserViews
+import app.blitzfiles.core.DOT
 import app.blitzfiles.core.Dates
 import app.blitzfiles.core.ICON_FILE
 import app.blitzfiles.core.ICON_VIDEO
-import app.blitzfiles.core.extensionOf
 import app.blitzfiles.core.Perf
 import app.blitzfiles.core.Work
+import app.blitzfiles.core.extensionOf
 import app.blitzfiles.core.iconFor
 import app.blitzfiles.core.keyOf
+import app.blitzfiles.core.nameIn
 import app.blitzfiles.core.parentPath
-import app.blitzfiles.design.Slant
-import app.blitzfiles.design.pressSlant
+import app.blitzfiles.design.About
 import app.blitzfiles.design.Space
 import app.blitzfiles.design.Style
 import app.blitzfiles.design.TypeArt
 import app.blitzfiles.design.dp
+import app.blitzfiles.design.slantFill
 import app.blitzfiles.external.Modes
 import app.blitzfiles.external.isIncomingCopy
 import app.blitzfiles.ops.Actions
@@ -45,6 +44,10 @@ import app.blitzfiles.ops.OpKind
 import app.blitzfiles.ops.Plan
 import app.blitzfiles.preview.Detailed
 import app.blitzfiles.preview.Details
+import app.blitzfiles.similar.AlikeList
+import app.blitzfiles.similar.Titles
+import app.blitzfiles.view.media.VideoControls
+import app.blitzfiles.view.media.VideoPane
 
 private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
 private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
@@ -131,9 +134,7 @@ class Viewer(
             minHeight = activity.dp(Space.TOUCH)
             setTextColor(activity.getColor(R.color.on_spark))
             // The slant of the player's play button.
-            val cut = activity.dp(Style.CORNER).toFloat()
-            background = Slant(activity.getColor(R.color.spark), cut, cut)
-            foreground = activity.pressSlant(cut, cut)
+            slantFill(R.color.spark, Style.CORNER)
             isFocusable = true
             setOnClickListener { openWith() }
         }, LinearLayout.LayoutParams(activity.dp(OPEN_WITH_WIDE), WRAP))
@@ -159,7 +160,7 @@ class Viewer(
     private var lightBars = 0
 
     private fun bars(themed: Boolean) = ViewerBars(activity, themed,
-        { content?.wrap = it }, { close() }, ::share, ::delete, ::details, ::openWith, ::extract,
+        { content?.wrap = it }, { close() }, ::share, ::delete, ::details, ::more, ::extract,
         ::keep)
 
     /** The dark bars, or those in the app's colours, with the phone's bar icons to match. */
@@ -390,7 +391,7 @@ class Viewer(
             parts.add(Formatter.formatShortFileSize(activity, page.size))
         }
         if (page != null && page.modified >= 0) parts.add(dates.day(page.modified))
-        bars.line(parts.joinToString(" \u00b7 "))
+        bars.line(parts.joinToString(DOT))
         stage.contentDescription = "$name, ${parts.joinToString(", ")}"
         val failed = unplayable == shown.current || page?.failed == true && page.picture == null
         cannot(failed)
@@ -537,6 +538,27 @@ class Viewer(
         file?.let { files.openWith(it) }
     }
 
+    /** What the bar has no room for. */
+    private fun more() {
+        val bytes = file ?: return
+        if (views.sheetShown) return
+        val name = String(nameIn(bytes), Charsets.UTF_8)
+        val entries = arrayListOf(views.sheetItem(R.string.open_with, R.drawable.ic_more, action = ::openWith))
+        // A copy is no file of the user's to keep the path of.
+        val copy = isArchiveCopy(activity, bytes) || isIncomingCopy(activity, bytes)
+        if (!copy && AlikeList.offered(activity, bytes)) {
+            entries += views.sheetItem(R.string.more_like_this, R.drawable.ic_search) {
+                browser.showAlike(bytes, ::close)
+            }
+        }
+        if (!copy && !Modes.active) {
+            entries += views.sheetItem(R.string.add_to_collection, R.drawable.ic_collection) {
+                browser.home.collections.offer(listOf(bytes))
+            }
+        }
+        views.sheets.menu(activity.getString(R.string.more), About(iconFor(name), name), entries)
+    }
+
     private fun markCopy(path: ByteArray) = bars.inArchive(
         isArchiveCopy(activity, path), copyOrigin(path) != null, isIncomingCopy(activity, path))
 
@@ -611,17 +633,29 @@ class Viewer(
         if (views.sheetShown) return
         val origin = copyOrigin(bytes)
         val size = album?.current?.let { pages.page(it)?.size } ?: -1
+        val handedOver = isIncomingCopy(activity, bytes)
         // A copy of another app's file is nowhere the user can go.
-        val place = if (isIncomingCopy(activity, bytes)) null else origin?.place ?: bytes
-        val details = Details(activity, root, files, { folder ->
-            close()
-            browser.openFolder(folder)
-        }, views::say, listOf(Detailed(bytes, false, size, place, parentPath(bytes).isNotEmpty())),
-            false, views::hideSheet, { path ->
+        val place = if (handedOver) null else origin?.place ?: bytes
+        // Looked up first, so that nothing in the sheet moves.
+        Titles.ask(activity, root, bytes.takeIf { !handedOver }) { title ->
+            if (!showing || file?.contentEquals(bytes) != true || views.sheetShown) return@ask
+            val offered = !isArchiveCopy(activity, bytes) && AlikeList.offered(activity, bytes)
+            val like: ((ByteArray) -> Unit)? = { path: ByteArray ->
+                browser.showAlike(path) {
+                    views.hideSheet()
+                    close()
+                }
+            }.takeIf { offered }
+            val details = Details(activity, root, files, { folder ->
                 close()
-                browser.showInFolder(path)
-            })
-        views.sheets.custom(activity.getString(R.string.details), details.view, details::stop)
+                browser.openFolder(folder)
+            }, views::say, listOf(Detailed(bytes, false, size, place, parentPath(bytes).isNotEmpty())),
+                false, views::hideSheet, { path ->
+                    close()
+                    browser.showInFolder(path)
+                }, title, like)
+            views.sheets.custom(activity.getString(R.string.details), details.view, details::stop)
+        }
     }
 
     /** The app's message stands just over the bottom bar, or at the foot without it. */

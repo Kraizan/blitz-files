@@ -1,32 +1,25 @@
 package app.blitzfiles.cleanup
 
+import android.annotation.SuppressLint
 import android.content.Context
-import android.os.Process
-import app.blitzfiles.NativeCore
 import app.blitzfiles.NativeCleanup
-import app.blitzfiles.core.StorageFolders
 import app.blitzfiles.core.Volumes
 import app.blitzfiles.core.Work
-import app.blitzfiles.core.keyOf
 import app.blitzfiles.core.packList
 import app.blitzfiles.core.storageRootPath
 import app.blitzfiles.home.Category
 import app.blitzfiles.home.CategoryFiles
-import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
-private const val LARGE_BYTES = 100_000_000L
-private const val OLD_DAYS = 90
-private const val SECONDS_A_DAY = 86_400L
-/** The photos' fingerprints, among what Android may clear away. */
-private const val PRINTS = "photo-prints"
-/** Smaller files aren't looked at for duplicates. */
-private const val LEAST_DUPLICATE = 64 * 1024L
-/** Large files, old downloads and APK files come from one pass. */
-private val SURVEYED = listOf(Section.LARGE, Section.OLD_DOWNLOADS, Section.APKS)
+/** The longest the first frame waits for what was found last, which takes a few ms to read. */
+private const val FIRST_FRAME_MILLIS = 50L
 
+// What it holds of a scan has only the application's context.
+@SuppressLint("StaticFieldLeak")
 /**
- * "Free up space" while it is open: its scan and what that found. It outlives the activity, so
- * that a change of theme doesn't start over. Main thread only, but for the scan's own thread.
+ * What "Free up space" knows while the app runs, and its scan, which goes on when the screen is
+ * left. It outlives the activity. Main thread only, but for what says otherwise.
  */
 object CleanupStore {
     var open = false
@@ -40,140 +33,152 @@ object CleanupStore {
     /** The bytes in the recycle bin, or -1 until known. */
     var binBytes = -1L
         private set
+    /** Storage is being looked through for the sections other than similar photos. */
     var scanning = false
         private set
-    /** Photos are being compared: [compared] of [toCompare] so far. */
+    /** Whether there is a result to show, from this visit or an earlier one. */
+    var known = false
+        private set
+    /** The photos haven't all been compared even once. */
     var comparing = false
         private set
-    var compared = 0
-        private set
-    var toCompare = 0
-        private set
-    /** Counts the changes to the similar photos, so that their list knows to be made again. */
-    var similarChanges = 0
-        private set
+    /** Counts the changes to each section, so that its list knows to be made again. */
+    private val changes = IntArray(Section.entries.size)
     var onChange: (() -> Unit)? = null
 
-    @Volatile
-    private var scan = 0L
+    private var scan: CleanupScan? = null
+    private var pastSurvey = false
     private val gate = Gate()
 
     /** While the app is off screen, photos wait. */
     fun pause(on: Boolean) = gate.shut(on)
 
+    /** Anything the user does goes first. */
+    fun touched() = gate.touched()
+
+    fun changes(section: Section) = changes[section.ordinal]
+
     fun open(from: ByteArray, context: Context) {
-        close()
         open = true
         origin = from
+        countBin()
+        // One that is still looking through storage goes on. One on the photos starts over, to
+        // see what is new: what it has compared is kept.
+        if (scan != null && !pastSurvey) return
+        stop()
+        findings = findings.copy()
+        start(context.applicationContext)
+    }
+
+    /** Back in front with the screen open: a scan that the job stopped is taken up again. */
+    fun resume(context: Context) {
+        if (open && comparing && scan == null) start(context.applicationContext)
+    }
+
+    private fun start(context: Context) {
+        CleanupJob.stopRunning()
+        val run = CleanupScan(context, gate)
+        scan = run
         scanning = true
-        val id = NativeCleanup.start()
-        scan = id
-        Thread({
-            // Behind everything else, and gentle with storage.
-            Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
-            fun post(change: () -> Unit) = Work.main.post {
-                if (scan != id) return@post
+        pastSurvey = false
+        fun post(change: () -> Unit) {
+            Work.main.post {
+                if (scan !== run) return@post
                 change()
                 onChange?.invoke()
             }
-            Volumes.await()
-            val roots = roots()
-            val bin = binOf(roots)
-            post { binBytes = bin }
-            val now = System.currentTimeMillis() / 1000
-            val downloads = StorageFolders.DOWNLOAD.toByteArray()
-            val sections = SURVEYED.map { ArrayList<Item>() }
-            // Internal storage first: its files show while a slow card is still being read.
-            for (root in roots) {
-                val found = NativeCleanup.survey(id, root, downloads, LARGE_BYTES,
-                    now - OLD_DAYS * SECONDS_A_DAY, LEAST_DUPLICATE) ?: continue
-                Findings.read(found, SURVEYED.size).forEachIndexed { i, items ->
-                    sections[i].addAll(items)
+        }
+        val read = CountDownLatch(1)
+        var early: Stored? = null
+        Thread({
+            run.run(object : CleanupScan.Listener {
+                override fun loaded(last: Stored) {
+                    early = last
+                    read.countDown()
+                    post { show(last) }
                 }
-                val soFar = sections.map(::biggestFirst)
-                post { soFar.forEachIndexed { i, items -> findings.put(SURVEYED[i], items) } }
-            }
-            val twins = NativeCleanup.duplicates(id)?.let { Findings.read(it, 1).single() }
+
+                override fun found(section: Section, items: List<Item>) =
+                    post { put(section, items) }
+
+                override fun surveyed() = post {
+                    scanning = false
+                    pastSurvey = true
+                    known = true
+                }
+
+                override fun compared() = post {
+                    comparing = false
+                    // So that an empty list says it has looked everywhere.
+                    changes[Section.SIMILAR.ordinal]++
+                }
+            })
+            read.countDown()
             post {
-                twins?.let { findings.put(Section.DUPLICATES, it) }
+                scan = null
                 scanning = false
-                comparing = true
             }
-            // Last, so that no other list waits for it.
-            compare(id, context, ::post)
         }, "blitz-cleanup").start()
-    }
-
-    private fun compare(id: Long, context: Context, post: (() -> Unit) -> Unit) {
-        val photos = NativeCleanup.photos(id)?.let { Findings.read(it, 1).single() }
-            .orEmpty().distinctBy { keyOf(it.path) }
-        if (scan != id) return
-        post { toCompare = photos.size }
-        // One scan at a time writes the file: one just stopped may still be finishing.
-        synchronized(gate.file) {
-            if (scan != id) return
-            val cache = PrintCache(File(context.cacheDir, PRINTS))
+        // In the first frame, if nothing is held from an earlier visit.
+        if (!known) {
             try {
-                PhotoScan(cache, photos, gate, { scan != id },
-                    { done -> post { compared = done } },
-                    { items ->
-                        post {
-                            findings.put(Section.SIMILAR, items)
-                            similarChanges++
-                        }
-                    },
-                ).run()
-            } finally {
-                cache.close()
+                if (read.await(FIRST_FRAME_MILLIS, TimeUnit.MILLISECONDS)) early?.let(::show)
+            } catch (e: InterruptedException) {
+                Thread.currentThread().interrupt()
             }
         }
-        post {
-            comparing = false
-            // So that an empty list says it has looked everywhere.
-            similarChanges++
-        }
     }
 
-    /** Stops the scan and forgets what it found. */
+    /** What was found last, unless something newer is held already. */
+    private fun show(stored: Stored) {
+        if (known) return
+        comparing = !stored.photosDone
+        if (stored.sections.isEmpty()) return
+        stored.sections.forEach(::put)
+        known = true
+    }
+
+    private fun put(section: Section, items: List<Item>) {
+        if (findings.has(section) && sameItems(findings.all(section), items)) return
+        findings.put(section, items)
+        changes[section.ordinal]++
+    }
+
+    /** The screen is left. A scan under way goes on. */
     fun close() {
-        if (scan != 0L) NativeCleanup.cancel(scan)
-        scan = 0
         open = false
+    }
+
+    /** Stops the scan, keeping what it has done. */
+    fun stop() {
+        scan?.stop()
+        scan = null
         scanning = false
-        findings = Findings()
-        binBytes = -1
-        comparing = false
-        compared = 0
-        toCompare = 0
-        gate.wake()
     }
 
     private fun roots() =
         listOf(storageRootPath().toByteArray()) + Volumes.list.map { it.root }
 
-    /** The bytes in the bins of all of [roots]. */
-    private fun binOf(roots: List<ByteArray>) =
-        roots.sumOf { maxOf(0L, NativeCleanup.binBytes(it)) }
-
-    /** The test build's pretend card lies inside internal storage, which lists its files too. */
-    private fun biggestFirst(items: List<Item>) =
-        items.distinctBy { keyOf(it.path) }.sortedByDescending { it.size }
-
     /**
-     * Drops the files that are no longer there, as after time away, then runs [done]. The scan
+     * Drops the files that are gone or changed, as after time away, then runs [done]. The scan
      * isn't made again for new ones.
      */
     fun prune(done: () -> Unit) {
-        val id = scan
         val found = findings
         Work.count.execute {
-            val paths = Section.entries.flatMap { found.items(it) }.map { it.path }
-                .distinctBy(::keyOf)
-            val gone = missing(paths)
+            val stale = Section.entries.associateWith { section ->
+                val items = found.items(section)
+                val there = unchanged(items).toHashSet()
+                items.filterNot { it in there }.toHashSet()
+            }
             Work.main.post {
-                if (scan != id) return@post
-                if (gone.isNotEmpty()) {
-                    found.drop(gone)
+                if (findings !== found) return@post
+                var any = false
+                for ((section, gone) in stale) if (gone.isNotEmpty()) {
+                    put(section, found.all(section).filterNot { it in gone })
+                    any = true
+                }
+                if (any) {
                     countBin()
                     onChange?.invoke()
                 }
@@ -182,23 +187,13 @@ object CleanupStore {
         }
     }
 
-    /** The keys of those of [paths] that storage no longer has. */
-    private fun missing(paths: List<ByteArray>): List<String> {
-        if (paths.isEmpty()) return emptyList()
-        val values = LongArray(paths.size * 2)
-        val root = storageRootPath().toByteArray()
-        val read = NativeCore.statEntries(root, packList(paths), 0, paths.size, values)
-        return (0 until maxOf(0, read)).filter { values[it * 2] < 0 && values[it * 2 + 1] < 0 }
-            .map { keyOf(paths[it]) }
-    }
-
     /** The bin has changed. */
     fun countBin() {
-        val id = scan
         Work.count.execute {
-            val bytes = binOf(roots())
+            Volumes.await()
+            val bytes = roots().sumOf { maxOf(0L, NativeCleanup.binBytes(it)) }
             Work.main.post {
-                if (scan != id) return@post
+                if (bytes == binBytes) return@post
                 binBytes = bytes
                 onChange?.invoke()
             }
@@ -210,13 +205,19 @@ object CleanupStore {
         Category.SIMILAR_PHOTOS -> Section.SIMILAR
         Category.LARGE_FILES -> Section.LARGE
         Category.OLD_DOWNLOADS -> Section.OLD_DOWNLOADS
+        Category.OLD_FILES -> Section.OLD_FILES
         else -> Section.APKS
     }
 
     /** A section as the list shows it. Called off the main thread. */
     fun files(category: Category): CategoryFiles {
         val section = sectionOf(category)
-        val items = findings.items(section)
+        // Checked again as they are listed, before anything can be ticked.
+        var items = unchanged(findings.items(section))
+        if (section.inSets) {
+            val counts = items.groupingBy { it.set }.eachCount()
+            items = items.filter { counts.getValue(it.set) > 1 }
+        }
         return CategoryFiles(
             packList(items.map { it.path }),
             LongArray(items.size) { items[it].time },

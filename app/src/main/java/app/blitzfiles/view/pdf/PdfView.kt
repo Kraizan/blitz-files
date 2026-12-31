@@ -24,7 +24,6 @@ import app.blitzfiles.design.Space
 import app.blitzfiles.design.Style
 import app.blitzfiles.design.dp
 
-private const val BUBBLE_CUT = 12
 /** Screens a document must be longer than before it gets a handle. */
 private const val HANDLE_SCREENS = 2
 private const val LINGER_MS = 1500L
@@ -68,7 +67,7 @@ class PdfView(context: Context) : FrameLayout(context), ComponentCallbacks2 {
         textSize = Style.BODY
         setTextColor(context.getColor(R.color.pdf_on_bubble))
         background = Slant(context.getColor(R.color.pdf_bubble), 0f,
-            context.dp(BUBBLE_CUT).toFloat())
+            context.dp(Style.BUBBLE_CUT).toFloat())
         gravity = Gravity.CENTER
         minWidth = context.dp(Space.TOUCH)
         minHeight = context.dp(Space.TOUCH)

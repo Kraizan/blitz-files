@@ -1,17 +1,13 @@
 package app.blitzfiles.ops
 
-import app.blitzfiles.core.Volumes
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.text.LineBreaker
 import android.os.Bundle
-import android.text.SpannableString
-import android.text.Spanned
+import android.text.TextUtils
 import android.text.format.Formatter
-import android.text.style.ForegroundColorSpan
-import android.text.style.RelativeSizeSpan
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -24,9 +20,11 @@ import androidx.recyclerview.widget.RecyclerView
 import app.blitzfiles.NativeCore
 import app.blitzfiles.R
 import app.blitzfiles.browse.Empties
+import app.blitzfiles.browse.EmptyState
 import app.blitzfiles.browse.ScreenHeader
 import app.blitzfiles.core.Dates
 import app.blitzfiles.core.ICON_FOLDER
+import app.blitzfiles.core.Volumes
 import app.blitzfiles.core.Work
 import app.blitzfiles.core.iconFor
 import app.blitzfiles.core.keyOf
@@ -34,25 +32,31 @@ import app.blitzfiles.core.nameIn
 import app.blitzfiles.core.packList
 import app.blitzfiles.core.parentPath
 import app.blitzfiles.core.walkFiles
-import app.blitzfiles.browse.EmptyState
+import app.blitzfiles.design.Frame
 import app.blitzfiles.design.Slant
 import app.blitzfiles.design.Space
 import app.blitzfiles.design.Style
 import app.blitzfiles.design.TypeArt
 import app.blitzfiles.design.dp
 import app.blitzfiles.design.icon
-import app.blitzfiles.design.iconButton
+import app.blitzfiles.design.listWidth
 import app.blitzfiles.design.pressShape
-import app.blitzfiles.design.pressSlant
+import app.blitzfiles.design.slantFill
 import app.blitzfiles.design.slanted
+import app.blitzfiles.design.spPx
 import app.blitzfiles.design.title
+import app.blitzfiles.design.twoLines
+import app.blitzfiles.similar.Part
+import app.blitzfiles.similar.Titles
+import app.blitzfiles.similar.titleLine
 
 /** The lean of a picked row's end, dp. */
-private const val PICKED_CUT = 15
 
 private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
 private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
 private const val LEFTOVERS_SHOWN = 5
+/** In text sizes, as a list's rows have it: the least a cut title is given. */
+private const val LEAST_TITLE = 8
 /** As the header of a folder has it. */
 private const val NO_SIZE = -1L
 
@@ -71,6 +75,14 @@ class BinScreen(
         private set
     private var leftovers = emptyList<ByteArray>()
     private var loads = 0
+    /** Documents' titles, by the item's id. */
+    private var titles = emptyMap<String, String>()
+    private val detailPaint by lazy {
+        android.text.TextPaint().apply {
+            textSize = activity.spPx(Style.DETAIL)
+            typeface = Style.MEDIUM
+        }
+    }
     private val dates = Dates()
     private val adapter = Adapter()
 
@@ -85,14 +97,11 @@ class BinScreen(
     private val empty = header.tool(R.drawable.ic_delete, R.string.empty_bin) { onEmpty(items) }.apply {
         setImageDrawable(activity.icon(R.drawable.ic_delete, R.color.danger))
     }
-    private val close = activity.iconButton(R.drawable.ic_close, R.string.clear_selection) {
-        selected.clear()
-        changed()
-    }.also {
-        header.row.addView(it, 0, LinearLayout.LayoutParams(
-            activity.dp(Space.TOUCH), activity.dp(Space.TOUCH))
-            .apply { marginStart = activity.dp(Space.BUTTON_EDGE) })
-        it.visibility = View.GONE
+    init {
+        header.clearTool {
+            selected.clear()
+            changed()
+        }
     }
     /** Sizes of the files that have been selected, by id. */
     private val sizes = HashMap<String, Long>()
@@ -124,9 +133,7 @@ class BinScreen(
         addView(activity.textButton(activity.getString(R.string.leftovers_move), Look.TONAL) {
             onLeftovers(leftovers)
         }.apply {
-            val cut = activity.dp(Style.FIELD_CUT).toFloat()
-            background = Slant(activity.getColor(R.color.tonal), cut, cut)
-            foreground = activity.pressSlant(cut, cut)
+            slantFill(R.color.tonal, Style.FIELD_CUT)
             setPadding(activity.dp(Space.EDGE * 2), 0, activity.dp(Space.EDGE * 2), 0)
         }, LinearLayout.LayoutParams(WRAP, WRAP).apply {
             marginStart = activity.dp(Space.EDGE)
@@ -166,8 +173,11 @@ class BinScreen(
         if (items.isEmpty() && nothing?.visibility != View.VISIBLE) show(R.string.loading)
         Work.stat.execute {
             val listed = Operations.files.listTrash()
+            // With the list, so that no row changes after it shows.
+            val found = titlesOf((listed as? Listed.Ok)?.items.orEmpty())
             Work.main.post {
                 if (load != loads) return@post
+                titles = found
                 items = when (listed) {
                     is Listed.Ok -> listed.items.sortedByDescending { it.deletedAt ?: 0 }
                     is Listed.Failed -> emptyList()
@@ -188,6 +198,17 @@ class BinScreen(
                 showLeftovers((left as? Listed.Ok)?.items ?: emptyList())
             }
         }
+    }
+
+    /** Looked up by where each was. Blocking. */
+    private fun titlesOf(listed: List<TrashItem>): Map<String, String> {
+        val known = listed.filter { it.kind != TrashKind.FOLDER && !it.incomplete &&
+            it.originalPath != null }
+        val found = Titles.find(activity.applicationContext, root,
+            known.map { it.originalPath!! }, known.map { it.storedAt })
+        return known.indices.mapNotNull { i ->
+            found[i]?.let { keyOf(known[i].id) to it.text }
+        }.toMap()
     }
 
     private fun showLeftovers(found: List<ByteArray>) {
@@ -272,15 +293,8 @@ class BinScreen(
     private fun showSelection() {
         val chosen = chosen()
         val selecting = chosen.isNotEmpty()
-        close.visibility = if (selecting) View.VISIBLE else View.GONE
         empty.visibility = if (selecting || items.isEmpty()) View.GONE else View.VISIBLE
-        val title = header.title
-        header.indented = selecting
-        title.setPaddingRelative(activity.dp(if (selecting) Space.SMALL else Space.EDGE),
-            title.paddingTop, title.paddingEnd, 0)
-        title.title(if (selecting) activity.resources.getQuantityString(
-            R.plurals.selected, chosen.size, chosen.size)
-        else activity.getString(R.string.recycle_bin))
+        header.selected(chosen.size, R.string.recycle_bin)
         if (!selecting) {
             header.line.text = if (items.isEmpty()) "" else
                 activity.resources.getQuantityString(R.plurals.items, items.size, items.size)
@@ -334,14 +348,24 @@ class BinScreen(
             activity.getString(R.string.bin_detail, from, day)
         }
         if (item.incomplete) detail = activity.getString(R.string.partly_deleted_detail, detail)
+        val title = titles[keyOf(item.id)]
+        if (title != null && from != null) detail = titled(title, from, item.deletedAt)
         val name = nameOf(item)
-        return SpannableString("$name\n$detail").apply {
-            val at = name.length + 1
-            setSpan(RelativeSizeSpan(13f / 16f), at, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            setSpan(ForegroundColorSpan(activity.getColor(
-                if (keyOf(item.id) in selected) R.color.on_selected else R.color.ink_soft)), at, length,
-                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        }
+        return twoLines(name, detail, activity.getColor(
+            if (keyOf(item.id) in selected) R.color.on_selected else R.color.ink_soft))
+    }
+
+    /** A row's second line with a title: the folder makes way for it first, then the day. */
+    private fun titled(title: String, from: String, deletedAt: Long?): String {
+        val parts = listOfNotNull(Part(activity.getString(R.string.bin_from, from), 0),
+            deletedAt?.let { Part(activity.getString(R.string.bin_deleted, dates.day(it)), 1) })
+        // Beside the edges, the picture and its gap.
+        val width = activity.listWidth() -
+            activity.dp(Space.EDGE * 2 + Space.PICTURE + Space.PICTURE_GAP)
+        return titleLine(title, parts, width.toFloat(), detailPaint.textSize * LEAST_TITLE,
+            detailPaint::measureText, { text, room ->
+                TextUtils.ellipsize(text, detailPaint, room, TextUtils.TruncateAt.END).toString()
+            })
     }
 
     // The touch listener only notes the item; the click is the view's own.
@@ -353,7 +377,7 @@ class BinScreen(
         private val mark = SelectionMark(context)
         private val picture = RowPicture()
 
-        private val shape = Slant(context.getColor(R.color.selected), 0f, context.dp(PICKED_CUT).toFloat(),
+        private val shape = Slant(context.getColor(R.color.selected), 0f, context.dp(Frame.PICKED_CUT).toFloat(),
             context.dp(Style.SELECTED_INSET))
 
         init {
@@ -366,7 +390,7 @@ class BinScreen(
             // A picked row is slanted, as its fill is.
             foreground = context.pressShape { w, h ->
                 val inset = if (picked) context.dp(Style.SELECTED_INSET).toFloat() else 0f
-                slanted(0f, inset, w, h - inset, 0f, if (picked) context.dp(PICKED_CUT).toFloat() else 0f)
+                slanted(0f, inset, w, h - inset, 0f, if (picked) context.dp(Frame.PICKED_CUT).toFloat() else 0f)
             }
             background = shape
             // After the background, whose own padding would replace it.
@@ -394,6 +418,8 @@ class BinScreen(
             item = next
             picked = keyOf(next.id) in selected
             text = describe(next)
+            // In full for TalkBack, which the line may not be.
+            contentDescription = titles[keyOf(next.id)]?.let { "${nameOf(next)}, $it, $text" }
             setTextColor(context.getColor(if (picked) R.color.on_selected else R.color.ink))
             shape.alpha = if (picked) 255 else 0
             // Under the mark, the empty space keeps the words where they are.

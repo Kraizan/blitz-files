@@ -12,6 +12,7 @@ import app.blitzfiles.core.PackedList
 import app.blitzfiles.core.Work
 import app.blitzfiles.core.iconFor
 import app.blitzfiles.design.onNextFrameCommitted
+import app.blitzfiles.similar.Titles
 
 /** Folders' files are added up by kind this many at a time. */
 private const val COUNT_CHUNK = 512
@@ -145,31 +146,59 @@ class RowLoading(
         }
     }
 
-    /** Stats the visible folder rows that haven't been, in one batch. */
+    /** Titles for rows whose details wait for nothing from storage, with a screen ahead. */
+    private fun loadTitles(listing: Listing, from: Int, last: Int) {
+        val to = last + (last - from)
+        if (!Titles.wanted(listing, from, to)) return
+        val app = activity.applicationContext
+        Work.stat.execute {
+            if (!Titles.load(app, root, listing, from, to)) return@execute
+            Work.main.post { retitled(listing, from, to) }
+        }
+    }
+
+    private fun retitled(listing: Listing, from: Int, to: Int) {
+        if (pane.adapter.listing !== listing || activity.isDestroyed) return
+        pane.adapter.detailsChanged(from, minOf(to, listing.list.count - 1) - from + 1)
+    }
+
+    /** Stats the visible folder rows that haven't been, in one batch, and asks for titles. */
     fun loadDetails() {
         if (activity.isDestroyed || !pane.made || pane.adapter.dragging ||
             views.list.scrollState != RecyclerView.SCROLL_STATE_IDLE) return
         val listing = pane.adapter.listing
-        // Search results are full paths, which the folder they are read from doesn't change.
-        val dir = listing.dir ?: if (listing.isResults) root else return
         val layout = views.layout
         var from = layout.findFirstVisibleItemPosition()
         var last = minOf(layout.findLastVisibleItemPosition(), listing.list.count - 1)
         if (from < 0) return
+        // Search results are full paths, which the folder they are read from doesn't change.
+        val dir = listing.dir ?: if (listing.isResults) root
+            else return loadTitles(listing, from, last)
         onSettled(listing, from, last)
+        val top = from
+        val bottom = last
         while (from <= last && listing.size(from) != Listing.NOT_LOADED) from++
         while (last >= from && listing.size(last) != Listing.NOT_LOADED) last--
-        if (from > last) return
+        if (from > last) return loadTitles(listing, top, bottom)
         val first = from
         val count = last - from + 1
+        val titled = Titles.wanted(listing, top, bottom)
+        val app = activity.applicationContext
         Work.stat.execute {
             val values = LongArray(count * 2)
             val written = NativeCore.statEntries(dir, listing.list.bytes, first, count, values)
-            if (written <= 0) return@execute
+            // With the sizes, so that a row's line changes once.
+            val changed = titled && Titles.load(app, root, listing, top, bottom)
+            if (written <= 0 && !changed) return@execute
             Work.main.post {
-                listing.setStats(first, values, written)
-                onRead(listing, first, values, written)
-                if (pane.adapter.listing === listing && !activity.isDestroyed) pane.adapter.detailsChanged(first, written)
+                if (written > 0) {
+                    listing.setStats(first, values, written)
+                    onRead(listing, first, values, written)
+                    if (pane.adapter.listing === listing && !activity.isDestroyed) {
+                        pane.adapter.detailsChanged(first, written)
+                    }
+                }
+                if (changed) retitled(listing, top, bottom)
             }
         }
     }

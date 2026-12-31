@@ -12,6 +12,8 @@ import app.blitzfiles.BuildConfig
 import app.blitzfiles.NativeCore
 import app.blitzfiles.R
 import app.blitzfiles.cleanup.CleanupStore
+import app.blitzfiles.collections.Collections
+import app.blitzfiles.collections.Member
 import app.blitzfiles.core.ICON_APK
 import app.blitzfiles.core.ICON_ARCHIVE
 import app.blitzfiles.core.ICON_AUDIO
@@ -30,8 +32,8 @@ import app.blitzfiles.core.iconFor
 import app.blitzfiles.core.outsideTestRoot
 import app.blitzfiles.core.packList
 import app.blitzfiles.core.storageRootPath
+import app.blitzfiles.core.writeWhole
 import app.blitzfiles.favourites.Favourites
-import app.blitzfiles.groups.Groups
 import app.blitzfiles.preview.MediaIds
 import app.blitzfiles.preview.Thumbnails
 import app.blitzfiles.volumes.HomeVolumes
@@ -112,8 +114,14 @@ enum class Category(
     SPARE_APKS(R.string.apk_files, { "" }, cleanup = true),
     SIMILAR_PHOTOS(R.string.similar_photos, { "" }, cleanup = true),
 
-    /** One of the groups of documents. Its place goes on to say which: see [groupPlace]. */
-    GROUP(R.string.group, { "" });
+    /**
+     * A collection the user made: its place goes on to say which, see [collectionPlace]. Its
+     * place alone is the screen that lists them all.
+     */
+    COLLECTION(R.string.collection, { "" }),
+
+    // Last: places, which are kept, hold the numbers of those before.
+    OLD_FILES(R.string.old_files, { "" }, cleanup = true);
 
     val selection get() = where()
 
@@ -127,15 +135,18 @@ enum class Category(
         fun at(place: ByteArray): Category? {
             if (place.size < 2 || place[0] != 0.toByte()) return null
             val category = entries[place[1].toInt()]
-            return category.takeIf { place.size == 2 || it == GROUP }
+            return category.takeIf { place.size == 2 || it == COLLECTION }
         }
     }
 }
 
-/** Where the group of [key] is, as a folder's path says where a folder is. */
-fun groupPlace(key: String): ByteArray = Category.GROUP.place + key.toByteArray()
+/** Where the collection of [id] is, as a folder's path says where a folder is. */
+fun collectionPlace(id: String): ByteArray = Category.COLLECTION.place + id.toByteArray()
 
-fun groupKey(place: ByteArray) = String(place, 2, place.size - 2, Charsets.UTF_8)
+fun collectionId(place: ByteArray) = String(place, 2, place.size - 2, Charsets.UTF_8)
+
+/** Whether [place] is the screen with all the collections. */
+fun isCollectionsScreen(place: ByteArray) = place.contentEquals(Category.COLLECTION.place)
 
 /**
  * The folders that ask to be left out of media, each ended by a slash. Recent lists nothing
@@ -194,19 +205,16 @@ class HomeData(
     /** False on a first start, when only [total] and [free] are known. */
     val counted get() = counts.isNotEmpty()
 
-    fun write(file: File) {
-        val temporary = File(file.path + ".tmp")
-        DataOutputStream(temporary.outputStream().buffered()).use { out ->
-            out.writeInt(CACHE_MAGIC)
-            out.writeLong(total)
-            out.writeLong(free)
-            sizes.forEach(out::writeLong)
-            counts.forEach(out::writeInt)
-            out.writeInt(recent.size)
-            recent.forEach(out::writeUTF)
-            added.forEach(out::writeLong)
-        }
-        temporary.renameTo(file)
+    fun write(file: File) = writeWhole(file) { stream ->
+        val out = DataOutputStream(stream)
+        out.writeInt(CACHE_MAGIC)
+        out.writeLong(total)
+        out.writeLong(free)
+        sizes.forEach(out::writeLong)
+        counts.forEach(out::writeInt)
+        out.writeInt(recent.size)
+        recent.forEach(out::writeUTF)
+        added.forEach(out::writeLong)
     }
 
     companion object {
@@ -240,9 +248,9 @@ object HomeStore {
 
     private var reading: FutureTask<HomeData?>? = null
 
-    /** There were groups when home was last made: room is kept for them. */
+    /** There was a row of collections when home was last made: room is kept for it. */
     @Volatile
-    var groupsExpected = false
+    var collectionsExpected = false
         private set
 
     /** A test build's made-up total, free and sizes, which win until the process ends. */
@@ -258,7 +266,7 @@ object HomeStore {
         // Read with home's numbers, so that they are there in the first frame.
         Favourites.load(context)
         HomeVolumes.load(context)
-        groupsExpected = Groups.onHome(context)
+        collectionsExpected = Collections.onHome(context)
         val file = file(context)
         // Where it was before, which Android may clear.
         if (!file.exists()) File(context.cacheDir, CACHE_NAME).renameTo(file)
@@ -274,11 +282,8 @@ object HomeStore {
     private fun file(context: Context) = File(context.noBackupFilesDir, CACHE_NAME)
 
     private fun save(context: Context, data: HomeData) {
-        try {
-            data.write(file(context))
-        } catch (e: IOException) {
-            // The next launch shows older numbers.
-        }
+        // If it can't be written, the next launch shows older numbers.
+        data.write(file(context))
     }
 
     /** Reads the last numbers off the main thread, so that the first frame needn't. */
@@ -582,13 +587,13 @@ private fun holds(category: Category, file: TestFile): Boolean {
         Category.APPS -> kind == ICON_APK
         Category.PDFS -> kind == ICON_PDF
         Category.ARCHIVE_FILES -> kind == ICON_ARCHIVE
-        Category.GROUP -> false
+        Category.COLLECTION -> false
         Category.RECENT -> true
         Category.OTHER -> kind !in MEDIA_KINDS
         Category.RECENT_DOWNLOADS -> file.path.startsWith(
             "${storageRootPath()}/${StorageFolders.DOWNLOAD}/")
         Category.DUPLICATES, Category.LARGE_FILES, Category.OLD_DOWNLOADS,
-        Category.SPARE_APKS, Category.SIMILAR_PHOTOS -> false
+        Category.SPARE_APKS, Category.SIMILAR_PHOTOS, Category.OLD_FILES -> false
     }
 }
 
@@ -630,10 +635,12 @@ fun queryCategory(
     context: Context, category: Category, signal: CancellationSignal,
     /** Whether each file's size is needed too, to sort by. */
     bySize: Boolean = false,
-    /** Where the list is, which says which group a group's list is. */
+    /** Where the list is, which says which collection a collection's list is. */
     place: ByteArray = category.place,
 ): CategoryFiles? {
-    if (category == Category.GROUP) return groupFiles(context, groupKey(place), bySize)
+    if (category == Category.COLLECTION) {
+        return memberFiles(Collections.check(context, collectionId(place)), bySize)
+    }
     if (category.cleanup) return CleanupStore.files(category)
     // The test build lists from the same source as its home.
     if (BuildConfig.TEST_ROOT.isNotEmpty()) {
@@ -667,24 +674,17 @@ fun queryCategory(
     }
 }
 
-/** The files of a group that are still there, newest first. */
-private fun groupFiles(context: Context, key: String, bySize: Boolean): CategoryFiles {
-    val values = LongArray(2)
-    class Present(val path: ByteArray, val size: Long, val time: Long)
-    val present = Groups.group(context, key)?.members.orEmpty().mapNotNull { member ->
-        val slash = member.path.lastIndexOf('/'.code.toByte())
-        if (slash < 0) return@mapNotNull null
-        val dir = member.path.copyOf(slash)
-        val one = packList(listOf(member.path.copyOfRange(slash + 1, member.path.size)),
-            ByteArray(1))
-        if (NativeCore.statEntries(dir, one, 0, 1, values) != 1 || values[1] < 0) null
-        else Present(member.path, values[0], values[1])
-    }.sortedByDescending { it.time }
-    return CategoryFiles(
-        packList(present.map { it.path }, ByteArray(present.size)),
-        LongArray(present.size) { present[it].time },
-        if (bySize) LongArray(present.size) { present[it].size } else null)
-}
+/** A collection's files as last seen, to show at once; storage is asked afterwards. */
+fun storedCollection(context: Context, place: ByteArray, bySize: Boolean): CategoryFiles =
+    memberFiles(Collections.stored(context, collectionId(place)), bySize)
+
+/** [members], the newest added first. The date of each is when it was added. */
+private fun memberFiles(members: List<Member>, bySize: Boolean) = CategoryFiles(
+    packList(members.map { it.path }, ByteArray(members.size) {
+        if (members[it].folder) PackedList.DIRECTORY.toByte() else 0
+    }),
+    LongArray(members.size) { members[it].added },
+    if (bySize) LongArray(members.size) { members[it].size } else null)
 
 private fun <T> query(
     context: Context, columns: Array<String>, selection: String?, order: String,

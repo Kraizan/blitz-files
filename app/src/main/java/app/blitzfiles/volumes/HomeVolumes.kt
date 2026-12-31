@@ -4,6 +4,7 @@ import android.content.Context
 import app.blitzfiles.core.Volumes
 import app.blitzfiles.core.Work
 import app.blitzfiles.core.outsideTestRoot
+import app.blitzfiles.core.writeWhole
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
@@ -53,19 +54,15 @@ object HomeVolumes {
     private fun save(context: Context) {
         val volumes = saved ?: return
         val file = file(context)
-        val temporary = File(file.path + ".tmp")
-        try {
-            DataOutputStream(temporary.outputStream().buffered()).use { out ->
-                out.writeInt(volumes.size)
-                for (volume in volumes) {
-                    out.writeUTF(volume.root)
-                    out.writeUTF(volume.label)
-                    out.writeLong(volume.free)
-                }
+        // If it can't be written, the next launch shows the older ones.
+        writeWhole(file) { stream ->
+            val out = DataOutputStream(stream)
+            out.writeInt(volumes.size)
+            for (volume in volumes) {
+                out.writeUTF(volume.root)
+                out.writeUTF(volume.label)
+                out.writeLong(volume.free)
             }
-            temporary.renameTo(file)
-        } catch (e: IOException) {
-            // The next launch shows the older ones.
         }
     }
 }

@@ -4,12 +4,14 @@
 //! The folder holds `docs.dir`, the list of documents, and the segments it names. Every change
 //! writes new files and then renames the list over the old one, so that being killed leaves the
 //! old list and, at worst, a file nothing names, which the next opening removes. Anything that
-//! doesn't check out empties the folder: it is all made again from the documents.
+//! doesn't check out empties the folder: it is all made again from the documents. A list without
+//! titles, as older versions wrote, is read as it is: its titles are looked for later.
 //!
 //! Only one [`Store`] at a time may change or clean a folder, in this process or another: the one
 //! that holds `docs.lock`. Any other only reads what it found when it was opened.
 
-pub mod groups;
+pub mod alike;
+pub mod names;
 pub mod search;
 mod segment;
 pub mod words;
@@ -22,9 +24,13 @@ use std::io::Write;
 use std::os::fd::AsRawFd;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
-const MAGIC: &[u8; 8] = b"BLZDDIR1";
+const MAGIC: &[u8; 8] = b"BLZDDIR2";
+/// The list before it had titles.
+const UNTITLED_MAGIC: &[u8; 8] = b"BLZDDIR1";
+/// The most characters of a title that are kept: the reader's rule gives no more than 60.
+const MOST_TITLE: usize = 80;
 const LIST: &str = "docs.dir";
 const LOCK: &str = "docs.lock";
 /// Not yet read.
@@ -60,6 +66,10 @@ pub struct Doc {
     /// Seconds.
     pub mtime: i64,
     pub path: Vec<u8>,
+    /// The first page has been looked at for a title.
+    pub titled: bool,
+    /// Empty where there is none. On one line.
+    pub title: String,
 }
 
 impl Doc {
@@ -77,7 +87,7 @@ pub fn is_pdf(path: &[u8]) -> bool {
     path.len() > 4 && path[path.len() - 4..].eq_ignore_ascii_case(b".pdf")
 }
 
-/// The endings of documents, which groups are made of. Only PDFs are read.
+/// The endings of documents, which have a list of their own. Only PDFs are read.
 pub const DOCUMENT_ENDINGS: &[&str] =
     &["pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "ods", "odp"];
 
@@ -89,13 +99,15 @@ pub struct Found {
 }
 
 /// What became of reading a document. `pages` holds each page's text, and is empty unless the
-/// status is [`READ`].
+/// status is [`READ`]. `title` is `None` if it wasn't looked for, and empty if there is none. Of a
+/// document that was read without one, a reading gives only its title.
 pub struct Reading {
     pub path: Vec<u8>,
     pub size: u64,
     pub mtime: i64,
     pub status: u8,
     pub pages: Vec<String>,
+    pub title: Option<String>,
 }
 
 #[derive(Default, Clone, Copy, Debug, PartialEq)]
@@ -118,6 +130,8 @@ pub struct View {
     next_segment: u32,
     /// Grows with every change to what a group or a search could see.
     pub generation: u64,
+    /// Made when titles are first asked for.
+    named: OnceLock<names::Named>,
 }
 
 impl View {
@@ -146,16 +160,25 @@ impl View {
             }
         }
         stats.bytes = self.segments.iter().map(|s| s.bytes()).sum::<usize>()
-            + self.docs.iter().map(|d| 30 + d.path.len()).sum::<usize>();
+            + self.docs.iter().map(|d| 35 + d.path.len() + d.title.len()).sum::<usize>();
         stats
     }
 
     /// The documents still to be read: those not yet tried before those that failed, so that a
-    /// bad file holds up none, and newest first.
+    /// bad file holds up none, and newest first. After them, those that were read with no look at
+    /// their title, which have status [`READ`] and need only that.
     pub fn pending(&self, most: usize) -> Vec<&Doc> {
-        let mut pending: Vec<&Doc> =
-            self.docs.iter().filter(|d| d.status == PENDING && !d.hidden).collect();
-        pending.sort_by_key(|d| (d.attempts, std::cmp::Reverse(d.mtime), d.id));
+        let waiting = |status| {
+            let mut found: Vec<&Doc> = self.docs.iter()
+                .filter(|d| d.status == status && !d.hidden && (status == PENDING || !d.titled))
+                .collect();
+            found.sort_by_key(|d| (d.attempts, std::cmp::Reverse(d.mtime), d.id));
+            found
+        };
+        let mut pending = waiting(PENDING);
+        if pending.len() < most {
+            pending.extend(waiting(READ));
+        }
         pending.truncate(most);
         pending
     }
@@ -267,6 +290,7 @@ impl Store {
                     Doc {
                         id, status: kind(&file.path), attempts: 0, hidden: false,
                         size: file.size, mtime: file.mtime, path: file.path,
+                        titled: false, title: String::new(),
                     }
                 }
             };
@@ -296,7 +320,16 @@ impl Store {
         for reading in readings {
             let Some(&at) = places.get(reading.path.as_slice()) else { continue };
             let doc = &mut docs[at];
-            if doc.size != reading.size || doc.mtime != reading.mtime || doc.status != PENDING {
+            if doc.size != reading.size || doc.mtime != reading.mtime {
+                continue;
+            }
+            if doc.status == READ && !doc.titled {
+                if let Some(title) = reading.title {
+                    (doc.titled, doc.title) = (true, one_line(&title));
+                }
+                continue;
+            }
+            if doc.status != PENDING {
                 continue;
             }
             if reading.status == FAILED {
@@ -321,6 +354,9 @@ impl Store {
             if first.is_empty() {
                 doc.status = EMPTY;
                 continue;
+            }
+            if let Some(title) = reading.title {
+                (doc.titled, doc.title) = (true, one_line(&title));
             }
             for (word, page) in first {
                 words.entry(word).or_default().push((doc.id, page));
@@ -377,6 +413,7 @@ impl Store {
         }
         let view = View {
             docs, segments, next_id, next_segment, generation: self.view.generation + 1,
+            named: OnceLock::new(),
         };
         save(&self.dir, &view)?;
         self.view = Arc::new(view);
@@ -398,9 +435,9 @@ impl Store {
     }
 }
 
-/// One segment of all the words of `segments` for the documents in `live`.
-fn merge(segments: &[Arc<Segment>], live: &HashSet<u32>) -> Writer {
-    let mut writer = Writer::default();
+/// Calls `found` with each word that any of `segments` has, in order, and every (document, page)
+/// of it, until it returns false. A document is in one segment only.
+fn each_word(segments: &[Arc<Segment>], mut found: impl FnMut(&[u8], &[(u32, u8)]) -> bool) {
     let mut at = vec![0; segments.len()];
     let mut documents: Vec<(u32, u8)> = Vec::new();
     loop {
@@ -408,18 +445,40 @@ fn merge(segments: &[Arc<Segment>], live: &HashSet<u32>) -> Writer {
             .filter(|(s, &i)| i < s.len())
             .map(|(s, &i)| s.word(i))
             .min();
-        let Some(word) = word else { return writer };
+        let Some(word) = word else { return };
         documents.clear();
         for (s, i) in segments.iter().zip(at.iter_mut()) {
             if *i < s.len() && s.word(*i) == word {
-                documents.extend(s.postings(*i).filter(|(doc, _)| live.contains(doc)));
+                documents.extend(s.postings(*i));
                 *i += 1;
             }
         }
-        // A later segment's documents are newer, but a document is in one segment only.
-        documents.sort_unstable();
-        writer.push(word, documents.iter().copied());
+        if !found(word, &documents) {
+            return;
+        }
     }
+}
+
+/// One segment of all the words of `segments` for the documents in `live`.
+fn merge(segments: &[Arc<Segment>], live: &HashSet<u32>) -> Writer {
+    let mut writer = Writer::default();
+    let mut kept: Vec<(u32, u8)> = Vec::new();
+    each_word(segments, |word, documents| {
+        kept.clear();
+        kept.extend(documents.iter().filter(|(doc, _)| live.contains(doc)));
+        // A later segment's documents are newer, so these are near to order already.
+        kept.sort_unstable();
+        writer.push(word, kept.iter().copied());
+        true
+    });
+    writer
+}
+
+/// A title as it is kept: on one line, as the list of titles is handed over, and not long.
+fn one_line(title: &str) -> String {
+    let words: Vec<&str> =
+        title.split(|c: char| c.is_whitespace() || c.is_control()).filter(|w| !w.is_empty()).collect();
+    words.join(" ").chars().take(MOST_TITLE).collect()
 }
 
 /// Empties the folder of all but the lock.
@@ -460,6 +519,9 @@ fn save(dir: &Path, view: &View) -> std::io::Result<()> {
         body.extend_from_slice(&doc.mtime.to_le_bytes());
         number(&mut body, doc.path.len() as u32);
         body.extend_from_slice(&doc.path);
+        body.push(u8::from(doc.titled));
+        number(&mut body, doc.title.len() as u32);
+        body.extend_from_slice(doc.title.as_bytes());
     }
     let temporary = dir.join(format!("{LIST}.tmp"));
     let mut file = std::fs::File::create(&temporary)?;
@@ -492,7 +554,10 @@ impl<'a> Take<'a> {
 fn load(dir: &Path) -> Option<View> {
     let data = std::fs::read(dir.join(LIST)).ok()?;
     let mut data = Take(&data);
-    if data.bytes(8)? != MAGIC || u64::from_le_bytes(data.array()?) != checksum(data.0) {
+    let magic = data.bytes(8)?;
+    let titles = magic == MAGIC;
+    if !(titles || magic == UNTITLED_MAGIC) ||
+        u64::from_le_bytes(data.array()?) != checksum(data.0) {
         return None;
     }
     let next_id = data.number()?;
@@ -514,7 +579,21 @@ fn load(dir: &Path) -> Option<View> {
         if id >= next_id || docs.last().is_some_and(|d| d.id >= id) {
             return None;
         }
-        docs.push(Doc { id, status, attempts, hidden: hidden != 0, size, mtime, path });
+        let (mut titled, mut title) = (false, String::new());
+        if titles {
+            let [looked] = data.array()?;
+            let length = data.number()? as usize;
+            titled = looked != 0;
+            title = String::from_utf8(data.bytes(length)?.to_vec()).ok()?;
+        }
+        docs.push(Doc {
+            id, status, attempts, hidden: hidden != 0, size, mtime, path, titled, title,
+        });
     }
-    data.0.is_empty().then_some(View { docs, segments, next_id, next_segment, generation: 1 })
+    let view =
+        View { docs, segments, next_id, next_segment, generation: 1, named: OnceLock::new() };
+    data.0.is_empty().then_some(view)
 }
+
+#[cfg(test)]
+mod tests;

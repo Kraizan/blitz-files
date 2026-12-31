@@ -362,7 +362,7 @@ pub fn found(d: &Made) -> Found {
 pub fn reading(d: &Made) -> Reading {
     Reading {
         path: format!("{ROOT}/{}", d.name).into_bytes(), size: d.size, mtime: d.mtime,
-        status: d.status, pages: d.pages.clone(),
+        status: d.status, pages: d.pages.clone(), title: Some(String::new()),
     }
 }
 

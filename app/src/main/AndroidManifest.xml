@@ -10,6 +10,12 @@
     <!-- Lets Android's installer open an APK the user taps, once they allow it in settings. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
+    <!-- "Unused apps": when each app was last used and its size, once the user allows it in
+         settings; and Android's own uninstall dialog. -->
+    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS"
+        tools:ignore="ProtectedPermissions" />
+    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
+
     <!-- Blitz plays files only: what a library asks for the network is taken out. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove" />
     <!-- Sound stops when Blitz is left, so the player keeps nothing awake. -->
@@ -44,6 +50,14 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- "Unused apps", opened from "Free up space". -->
+        <activity
+            android:name=".apps.AppsActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|navigation"
+            android:enableOnBackInvokedCallback="true"
+            tools:targetApi="33" />
 
         <!-- What other apps ask for: keeping files, choosing one, showing one. In a process of
              its own, so that it can't disturb Blitz as the user left it. Each request is a task of
@@ -105,6 +119,12 @@
         <!-- Reads documents' words while the phone charges and is idle. -->
         <service
             android:name=".documents.ReadJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <!-- Brings "Free up space" up to date while the phone charges and is idle. -->
+        <service
+            android:name=".cleanup.CleanupJob"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
 

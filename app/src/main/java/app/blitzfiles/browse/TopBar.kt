@@ -6,13 +6,18 @@ import app.blitzfiles.R
 import app.blitzfiles.core.PackedList
 import app.blitzfiles.core.Prefs
 import app.blitzfiles.core.SearchIndex
+import app.blitzfiles.design.chipOverDock
+import app.blitzfiles.design.filterChip
 import app.blitzfiles.design.title
-import app.blitzfiles.groups.Groups
+import app.blitzfiles.collections.Collections
 import app.blitzfiles.home.Category
-import app.blitzfiles.home.groupKey
+import app.blitzfiles.home.collectionId
+import app.blitzfiles.home.isCollectionsScreen
 import app.blitzfiles.ops.Actions
 import app.blitzfiles.search.matchCount
 import app.blitzfiles.search.Search
+import app.blitzfiles.similar.AlikeList
+import app.blitzfiles.similar.Titles
 
 /** The title and the line under it, the sort and view buttons, and the chips that go with them. */
 class TopBar(
@@ -28,10 +33,25 @@ class TopBar(
         RecentChips(activity) { browser.openFolder(it.place) }
     }
 
+    /** Over "More like this": puts all of the list in a collection. */
+    private val collect by lazy {
+        chipOverDock(filterChip(activity, role = null) {
+            val listing = browser.folder?.takeIf { it.alike != null } ?: return@filterChip
+            val paths = List(listing.list.count, listing::path)
+            browser.home.collections.offer(paths, suggested = Titles.nameFor(paths))
+        }.apply { setText(R.string.add_all_to_collection) })
+    }
+
     fun update() {
         if (search.searching) views.showChips(if (actions.selection.selectionShown) null else search.row)
         else showRecentChips()
         if (actions.selection.header()) {
+            actions.render()
+            return
+        }
+        // The screen of collections has a header of its own.
+        if (browser.showingCollections) {
+            views.showHeader(false)
             actions.render()
             return
         }
@@ -44,7 +64,7 @@ class TopBar(
             views.showHeader(away && !views.pageShown && !coveredByCleanup)
             if (views.headerShown) {
                 val listed = browser.folder?.takeIf { it.place.contentEquals(place) }?.list
-                views.showPath(root, place.takeIf { Category.at(it) == null },
+                views.showPath(root, place.takeIf { Category.at(it) == null && AlikeList.pathOf(it) == null },
                     listed != null && browser.folder?.archive == null && (0 until listed.count).any {
                         listed.type(it) != PackedList.DIRECTORY
                     })
@@ -72,7 +92,12 @@ class TopBar(
         val copies = inSets != null && !views.homeShown &&
             !views.pageShown && !actions.selection.selectionShown && !actions.selection.picking &&
             !coveredByCleanup
-        views.showChips(category?.let { recentChips.view }
+        // Not for a file with nothing like it.
+        val alike = browser.folder?.takeIf {
+            it.alike != null && it.list.count > 1 && !views.homeShown && !views.pageShown &&
+                !actions.selection.selectionShown && !actions.selection.picking
+        }
+        views.showChips(if (alike != null) collect else category?.let { recentChips.view }
             ?: if (copies) actions.cleanup.chips(inSets!!) else null)
     }
 
@@ -95,7 +120,7 @@ class TopBar(
     fun updateTools() {
         val shown = browser.folder?.takeIf { !search.searching }
         // A grid would lose where one set of copies ends, and there are no previews inside a ZIP.
-        views.showTools(shown?.dir != null || shown?.category?.sortable == true, shown?.takeIf { it.sets == null && it.archive == null }?.grid)
+        views.showTools(shown?.dir != null || shown?.category?.sortable == true, shown?.takeIf { it.sets == null && it.archive == null && it.alike == null }?.grid)
     }
 
     fun updateLine() {
@@ -120,10 +145,12 @@ class TopBar(
     }
 
     private fun nameOf(place: ByteArray): String {
-        if (Category.at(place) == Category.GROUP) {
-            return Groups.known(groupKey(place))?.name ?: activity.getString(R.string.group)
+        if (Category.at(place) == Category.COLLECTION && !isCollectionsScreen(place)) {
+            return Collections.brief(collectionId(place))?.name
+                ?: activity.getString(R.string.collection)
         }
         Category.at(place)?.let { return activity.getString(it.label) }
+        if (AlikeList.pathOf(place) != null) return activity.getString(R.string.more_like_this)
         Volumes.at(place)?.let { return it.label }
         return when {
             place.isEmpty() -> activity.getString(R.string.home)

@@ -75,7 +75,7 @@ pub extern "system" fn Java_app_blitzfiles_NativeCleanup_cancel<'a>(
     });
 }
 
-/// Three sections: large files, old downloads, app installers.
+/// Four sections: large files, old downloads, app installers, other old files.
 #[no_mangle]
 pub extern "system" fn Java_app_blitzfiles_NativeCleanup_survey<'a>(
     env: JNIEnv<'a>,
@@ -85,6 +85,7 @@ pub extern "system" fn Java_app_blitzfiles_NativeCleanup_survey<'a>(
     downloads: JByteArray<'a>,
     large: jlong,
     old_before: jlong,
+    unused_before: jlong,
     least_duplicate: jlong,
 ) -> JByteArray<'a> {
     answer(&env, || {
@@ -96,11 +97,12 @@ pub extern "system" fn Java_app_blitzfiles_NativeCleanup_survey<'a>(
         let limits = Limits {
             large: large.max(0) as u64,
             old_before,
+            unused_before,
             least_duplicate: least_duplicate.max(1) as u64,
         };
         let found = cleanup::survey(&root, &downloads, &limits, &scan.cancel)?;
         let mut out = Vec::new();
-        for list in [&found.large, &found.old, &found.apks] {
+        for list in [&found.large, &found.old, &found.apks, &found.unused] {
             section(&mut out, list.iter().map(|f| (f, 0)));
         }
         // Every volume surveyed adds to them.
@@ -108,6 +110,21 @@ pub extern "system" fn Java_app_blitzfiles_NativeCleanup_survey<'a>(
         lock(&scan.photos).extend(found.photos);
         Some(out)
     })
+}
+
+/// Stands for the files the duplicates would be looked for among, or 0.
+#[no_mangle]
+pub extern "system" fn Java_app_blitzfiles_NativeCleanup_duplicatesKey<'a>(
+    _env: JNIEnv<'a>,
+    _class: JClass<'a>,
+    handle: jlong,
+) -> jlong {
+    catch_unwind(|| {
+        scan(handle).map(|scan| cleanup::candidates_key(&lock(&scan.candidates)) as i64)
+    })
+    .ok()
+    .flatten()
+    .unwrap_or(0)
 }
 
 /// One section: the identical files, each with its set's number.

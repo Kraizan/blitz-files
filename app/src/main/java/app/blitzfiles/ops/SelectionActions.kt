@@ -9,8 +9,6 @@ import androidx.annotation.StringRes
 import androidx.recyclerview.widget.RecyclerView
 import app.blitzfiles.NativeCore
 import app.blitzfiles.R
-import app.blitzfiles.home.Category
-import app.blitzfiles.home.groupKey
 import app.blitzfiles.browse.Browser
 import app.blitzfiles.browse.BrowserViews
 import app.blitzfiles.browse.ListPane
@@ -31,12 +29,15 @@ import app.blitzfiles.design.onNextFrameTimed
 import app.blitzfiles.design.title
 import app.blitzfiles.external.Modes
 import app.blitzfiles.favourites.favouriteItem
+import app.blitzfiles.home.collectionId
 import app.blitzfiles.preview.Detailed
 import app.blitzfiles.preview.Details
 import app.blitzfiles.search.Search
+import app.blitzfiles.similar.AlikeList
+import app.blitzfiles.similar.Titles
 
 /** Share hands every file to the other app in one message, which has a size limit. */
-private const val SHARE_LIMIT = 500
+internal const val SHARE_LIMIT = 500
 
 /** Selecting files, what the header and dock then show, and the actions on the selection. */
 class SelectionActions(
@@ -397,8 +398,7 @@ class SelectionActions(
 
     private fun more() {
         fun item(@StringRes label: Int, @DrawableRes icon: Int, action: () -> Unit) =
-            SheetItem(activity.getString(label), icon = icon) {
-                views.hideSheet()
+            views.sheetItem(label, icon) {
                 if (label != R.string.clear_selection) selection.fromHome = false
                 action()
             }
@@ -412,17 +412,34 @@ class SelectionActions(
                 browser.showInFolder(path)
             }
         }
-        val group = pane.adapter.listing.takeIf { it.category == Category.GROUP }?.group
-        if (group != null) {
-            items += item(R.string.not_in_group, R.drawable.ic_clear_selection) {
+        val only = if (one) selection.all().single() else null
+        if (only != null && !only.folder && pane.adapter.listing.archive == null &&
+            AlikeList.offered(activity, only.path)) {
+            items += item(R.string.more_like_this, R.drawable.ic_search) {
+                browser.showAlike(only.path)
+            }
+        }
+        val within = pane.adapter.listing.collection
+        if (within != null) {
+            items += item(R.string.remove_from_collection, R.drawable.ic_close) {
                 val paths = selection.all().map { it.path }
                 clearSelection()
-                browser.home.groupActions.remove(groupKey(group), paths)
+                browser.home.collections.removeFrom(collectionId(within), paths)
             }
         }
         items += item(R.string.select_all, R.drawable.ic_select_all, ::selectEverything)
         items += favouriteItem(activity, selection.all(), ::item, ::clearSelection) { text, undo ->
             views.notes.say(text, action = undo)
+        }
+        // Inside a ZIP file there is no file to keep a path of.
+        if (pane.adapter.listing.archive == null && !Modes.active) {
+            items += item(R.string.add_to_collection, R.drawable.ic_collection) {
+                val picked = selection.all()
+                browser.home.collections.offer(picked.map { it.path },
+                    suggested = Titles.nameFor(picked.map { it.path }),
+                    folders = picked.filter { it.folder }.mapTo(HashSet()) { keyOf(it.path) },
+                    done = ::clearSelection)
+            }
         }
         if (!one) {
             items += item(R.string.clear_selection, R.drawable.ic_clear_selection, ::dismiss)
@@ -443,11 +460,20 @@ class SelectionActions(
 
     private fun details() {
         val items = selection.all().map { Detailed(it.path, it.folder, if (it.folder) -1 else it.size) }
-        val folder = pane.adapter.listing.dir
+        val shown = pane.adapter.listing
+        val folder = shown.dir
         val inFolder = folder != null && items.all { parentPath(it.path).contentEquals(folder) }
-        val details = Details(activity, root, files, browser::openFolder, { views.notes.say(it) },
-            items, inFolder, dialogs::dismiss, browser::showInFolder)
-        dialogs.custom(activity.getString(R.string.details), details.view, details::stop)
+        val one = items.singleOrNull()?.takeIf { !it.folder && shown.archive == null }
+        // Looked up first, so that nothing in the sheet moves.
+        Titles.ask(activity, root, one?.path) { title ->
+            if (activity.isDestroyed || !selecting || views.sheetShown) return@ask
+            val offered = one != null && AlikeList.offered(activity, one.path)
+            val like: ((ByteArray) -> Unit)? =
+                { path: ByteArray -> browser.showAlike(path, dialogs::dismiss) }.takeIf { offered }
+            val details = Details(activity, root, files, browser::openFolder, { views.notes.say(it) },
+                items, inFolder, dialogs::dismiss, browser::showInFolder, title, like)
+            dialogs.custom(activity.getString(R.string.details), details.view, details::stop)
+        }
     }
 
     private fun delete() {

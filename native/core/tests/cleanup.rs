@@ -39,7 +39,7 @@ impl Drop for Folder {
 }
 
 fn limits(large: u64, old_before: i64) -> Limits {
-    Limits { large, old_before, least_duplicate: LEAST }
+    Limits { large, old_before, unused_before: 0, least_duplicate: LEAST }
 }
 
 fn data(length: usize, seed: u8) -> Vec<u8> {
@@ -152,4 +152,43 @@ fn the_bin_is_added_up() {
     folder.write(".blitz-recycle-bin/records/x.rec", &data(7, 0));
     folder.write("kept", &data(1_000, 0));
     assert_eq!(bin_bytes(folder.root(), &AtomicBool::new(false)), Some(150));
+}
+
+#[test]
+fn old_files_are_what_no_other_list_has() {
+    let folder = Folder::new("unused");
+    for name in [
+        "notes.txt", "Music/song.mp3", "DCIM/a.JPG", "DCIM/b.mp4", "Android/media/x.txt",
+        ".hidden", "Download/old.txt", "setup.apk",
+    ] {
+        folder.write(name, &data(10, 0));
+    }
+    folder.write("huge.iso", &data(5_000, 0));
+    let cancel = AtomicBool::new(false);
+    let mut all = limits(5_000, i64::MAX);
+    all.unused_before = i64::MAX;
+    let got = survey(folder.root(), b"Download", &all, &cancel).unwrap();
+    let mut names: Vec<String> = got.unused.iter().map(|f| folder.name(&f.path)).collect();
+    names.sort();
+    assert_eq!(names, ["Music/song.mp3", "notes.txt"]);
+    // Just written, so none is old.
+    all.unused_before = 1;
+    assert!(survey(folder.root(), b"Download", &all, &cancel).unwrap().unused.is_empty());
+}
+
+#[test]
+fn the_candidates_key_changes_only_with_what_could_be_a_duplicate() {
+    let folder = Folder::new("key");
+    folder.write("a", &data(LEAST as usize, 0));
+    folder.write("b", &data(LEAST as usize, 1));
+    let cancel = AtomicBool::new(false);
+    let key = || {
+        let got = survey(folder.root(), b"Download", &limits(u64::MAX, 0), &cancel).unwrap();
+        blitz_core::cleanup::candidates_key(&got.candidates)
+    };
+    let first = key();
+    folder.write("alone", &data(LEAST as usize + 1, 0));
+    assert_eq!(key(), first);
+    folder.write("c", &data(LEAST as usize, 2));
+    assert_ne!(key(), first);
 }

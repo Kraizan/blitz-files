@@ -156,8 +156,8 @@ android {
         manifestPlaceholders["appLabel"] = "@string/app_name"
         minSdk = 30
         targetSdk = 36
-        versionCode = 6
-        versionName = "0.4.0"
+        versionCode = 7
+        versionName = "0.5.0"
 
         vectorDrawables.useSupportLibrary = true
 

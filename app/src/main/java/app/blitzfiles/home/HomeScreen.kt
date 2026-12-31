@@ -1,7 +1,5 @@
 package app.blitzfiles.home
 
-import app.blitzfiles.view.Opener
-import app.blitzfiles.view.Source
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Context
@@ -13,27 +11,30 @@ import app.blitzfiles.R
 import app.blitzfiles.browse.Browser
 import app.blitzfiles.browse.BrowserViews
 import app.blitzfiles.browse.HOME
-import app.blitzfiles.core.Work
-import app.blitzfiles.documents.Indexer
-import app.blitzfiles.groups.GroupActions
-import app.blitzfiles.groups.Groups
-import app.blitzfiles.groups.HomeGroup
 import app.blitzfiles.browse.Lister
 import app.blitzfiles.browse.Startup
 import app.blitzfiles.browse.TopBar
+import app.blitzfiles.collections.CollectionActions
+import app.blitzfiles.collections.Collections
+import app.blitzfiles.collections.CollectionsScreen
+import app.blitzfiles.collections.HomeCollection
+import app.blitzfiles.core.DOT
 import app.blitzfiles.core.ICON_FOLDER
+import app.blitzfiles.core.Work
 import app.blitzfiles.core.iconFor
 import app.blitzfiles.core.nameIn
 import app.blitzfiles.design.About
 import app.blitzfiles.design.Choice
+import app.blitzfiles.design.onNextFrameCommitted
 import app.blitzfiles.external.Modes
 import app.blitzfiles.favourites.Favourite
 import app.blitzfiles.favourites.Favourites
-import app.blitzfiles.design.onNextFrameCommitted
-import app.blitzfiles.ops.Session
 import app.blitzfiles.ops.Actions
 import app.blitzfiles.ops.FileActions
+import app.blitzfiles.ops.Session
 import app.blitzfiles.search.Search
+import app.blitzfiles.view.Opener
+import app.blitzfiles.view.Source
 import app.blitzfiles.volumes.HomeVolumes
 
 /** A test build takes made-up storage numbers from the intent that starts it. */
@@ -62,12 +63,19 @@ class HomeScreen(
 
     private var view: HomeView? = null
 
-    val groupActions by lazy {
-        GroupActions(activity, views).also { it.onChanged = ::groupChanged }
+    val collections by lazy {
+        CollectionActions(activity, views, files, browser).also { it.onChanged = ::changed }
     }
 
-    /** The row of groups as last read from its file, or null before that. */
-    private var groups: List<HomeGroup>? = null
+    val collectionsScreen by lazy {
+        CollectionsScreen(activity, collections) {
+            if (it.search != null) search.openSaved(it.id)
+            else browser.openFolder(collectionPlace(it.id))
+        }
+    }
+
+    /** The row of collections as last read from its file, or null before that. */
+    private var row: List<HomeCollection>? = null
 
     /** Puts home on screen. */
     fun appear() {
@@ -89,17 +97,17 @@ class HomeScreen(
             onFree = { if (!Modes.active) actions.cleanup.open() },
             shortcuts = places(),
             onOther = ::showOther,
-            onGroup = ::openGroup,
-            onGroupHeld = { groupActions.menu(it.key, it.name, it.saved) },
+            onCollection = ::openCollection,
+            onCollectionHeld = { collections.menu(it.id) },
         ).also {
             view = it
             it.show(saved)
         }
         shown.showPlaces(places())
         shown.showFavourites(Favourites.shown())
-        // Room for the groups is settled before home is on screen, from whether there were any.
-        shown.reserveGroups(groups?.isNotEmpty() ?: HomeStore.groupsExpected)
-        groups?.let(shown::showGroups)
+        // Room for the row is settled before home is on screen, from whether there was one.
+        shown.reserveCollections(row?.isNotEmpty() ?: HomeStore.collectionsExpected)
+        row?.let(shown::showCollections)
         views.showHome(shown.view)
         topBar.update()
         if (startup.started) {
@@ -108,47 +116,42 @@ class HomeScreen(
                 if (activity.isDestroyed || !views.homeShown) return@onNextFrameCommitted
                 shown.loadThumbnails()
                 refresh()
-                readGroups()
+                readCollections()
             }
         }
     }
 
     /** Reads the small file of the row, off the main thread. */
-    fun readGroups() {
+    fun readCollections() {
         val context = activity.applicationContext
-        Work.home.execute {
-            val read = Groups.home(context)
+        Work.collections.execute {
+            val read = Collections.home(context)
             Work.main.post {
                 if (activity.isDestroyed) return@post
-                groups = read
-                // Into the room that is there; a row that has none comes next time.
-                view?.showGroups(read)
+                row = read
+                view?.reserveCollections(read.isNotEmpty())
+                view?.showCollections(read)
             }
         }
     }
 
-    private fun openGroup(group: HomeGroup) {
-        if (group.saved) return search.openSaved(group.key)
-        browser.openFolder(groupPlace(group.key))
-        Indexer.change(activity, { it.record(group.key).opened = System.currentTimeMillis() / 1000 }) {}
+    private fun openCollection(collection: HomeCollection) {
+        if (!collection.saved) return browser.openFolder(collectionPlace(collection.id))
+        collections.opened(collection.id)
+        search.openSaved(collection.id)
     }
 
-    /** The user has changed a group: its list, if on screen, follows. */
-    private fun groupChanged(key: String, gone: Boolean, into: String?) {
-        readGroups()
-        val here = browser.folder?.place
-        if (here == null || !here.contentEquals(groupPlace(key)) || views.homeShown) {
-            if (views.homeShown) views.root.post { if (views.homeShown) appear() }
-            return
-        }
-        when {
-            into != null -> browser.openFolder(groupPlace(into))
-            gone -> browser.navigate(HOME, tapped = null, restore = true)
-            else -> {
-                browser.refresh()
-                topBar.update()
-            }
-        }
+    /** The user has changed a collection: what names it follows. */
+    private fun changed() {
+        if (browser.showingCollections) collectionsScreen.refresh()
+        readCollections()
+        if (!views.homeShown) topBar.update()
+    }
+
+    /** Files of [id] that had gone have been found. */
+    fun found(id: String) {
+        if (browser.showingCollections) collectionsScreen.refresh()
+        else if (browser.folder?.place?.contentEquals(collectionPlace(id)) == true) browser.reload()
     }
 
     /** Internal storage, each card and drive, and the recycle bin. */
@@ -194,7 +197,7 @@ class HomeScreen(
      */
     fun refresh() {
         if (!views.homeShown || search.searching) return
-        if (startup.started) readGroups()
+        if (startup.started) readCollections()
         HomeStore.refresh(activity)
         Favourites.check(activity) { view?.showFavourites(Favourites.shown()) }
     }
@@ -223,7 +226,7 @@ class HomeScreen(
     /** What the map's one area that lists nothing, apps and system, stands for. */
     private fun showOther(size: String) {
         views.sheets.ask(
-            listOf(activity.getString(R.string.apps_system), size).filter { it.isNotEmpty() }.joinToString(" \u00b7 "),
+            listOf(activity.getString(R.string.apps_system), size).filter { it.isNotEmpty() }.joinToString(DOT),
             null, activity.getString(R.string.apps_about),
             Choice(activity.getString(R.string.storage_settings)) {
                 try {

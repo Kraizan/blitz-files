@@ -88,7 +88,7 @@ object Sorting {
             listing.list.bytes, order.by, order.descending, ARRANGE_UNSORTED, stats)
         return Listing(null, PackedList(sorted), category = listing.category).also { made ->
             made.order = order
-            made.group = listing.group
+            made.collection = listing.collection
             made.dates = dates?.let { LongArray(count) { i -> stats[i * 2 + 1] } }
             // Said in the rows only when they are what the list is sorted by.
             if (order.by == SORT_SIZE) made.sizes = LongArray(count) { i -> stats[i * 2] }

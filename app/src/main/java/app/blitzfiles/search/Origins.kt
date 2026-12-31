@@ -9,6 +9,7 @@ import android.provider.MediaStore.Downloads
 import app.blitzfiles.core.Perf
 import app.blitzfiles.core.outsideTestRoot
 import app.blitzfiles.core.packList
+import app.blitzfiles.core.writeWhole
 import java.io.File
 import java.util.concurrent.Executors
 
@@ -55,9 +56,7 @@ object Origins {
             publish(found)
             Perf.log("origins ms=${Perf.ms(start)} count=${found.size}")
             runCatching {
-                val temp = File(app.cacheDir, "$CACHE_NAME.tmp")
-                temp.outputStream().buffered().use { Origin.write(found, it) }
-                temp.renameTo(cache)
+                writeWhole(cache) { Origin.write(found, it) }
             }
         }
     }

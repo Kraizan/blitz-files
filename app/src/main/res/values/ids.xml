@@ -18,4 +18,5 @@
     <item name="media_toggle" type="id" />
     <item name="media_back" type="id" />
     <item name="media_on" type="id" />
+    <item name="action_uninstall" type="id" />
 </resources>

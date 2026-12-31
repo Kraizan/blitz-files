@@ -21,6 +21,7 @@ import app.blitzfiles.core.PackedList
 import app.blitzfiles.core.Prefs
 import app.blitzfiles.core.Volumes
 import app.blitzfiles.core.Work
+import app.blitzfiles.design.CHIP_PAD
 import app.blitzfiles.design.Fill
 import app.blitzfiles.design.Flow
 import app.blitzfiles.design.Fonts
@@ -31,15 +32,15 @@ import app.blitzfiles.design.STICKY
 import app.blitzfiles.design.Space
 import app.blitzfiles.design.Style
 import app.blitzfiles.design.dp
+import app.blitzfiles.design.filterChip
 import app.blitzfiles.design.gapUnder
+import app.blitzfiles.design.paintChip
 import app.blitzfiles.design.pressTint
 import app.blitzfiles.design.sheetText
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.ZoneId
 
-/** At each side of a chip's words, dp. */
-private const val PAD = 14
 private const val TITLE_SIZE = 20f
 private const val TITLE_HIGH = 28f
 /** More folders than this in one are not offered one by one. */
@@ -118,9 +119,9 @@ class FilterPanel(
     private fun Flow.chip(
         label: String, icon: Int? = null, on: () -> Boolean, next: () -> Unit,
     ): TextView {
-        val chip = filterChip(activity, next)
+        val chip = filterChip(activity, onClick = next)
         chip.text = label
-        val paint = { paintChip(chip, icon, on(), activity.dp(PAD), R.color.well) }
+        val paint = { paintChip(chip, icon, on(), activity.dp(CHIP_PAD), R.color.well) }
         paint()
         paints.add(paint)
         addView(chip)

@@ -1,24 +1,18 @@
 package app.blitzfiles
 
-import app.blitzfiles.volumes.VolumeWatch
-import app.blitzfiles.cleanup.CleanupStore
-import app.blitzfiles.core.Volumes
-import app.blitzfiles.core.indexFile
-import app.blitzfiles.view.Opener
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
-import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.os.Parcelable
 import android.view.MotionEvent
 import android.view.View
-import app.blitzfiles.browse.FolderSizes
 import app.blitzfiles.browse.BackNavigation
 import app.blitzfiles.browse.Browser
 import app.blitzfiles.browse.BrowserViews
+import app.blitzfiles.browse.FolderSizes
 import app.blitzfiles.browse.HOME
 import app.blitzfiles.browse.ListPane
 import app.blitzfiles.browse.Lister
@@ -26,24 +20,28 @@ import app.blitzfiles.browse.Menus
 import app.blitzfiles.browse.Startup
 import app.blitzfiles.browse.TopBar
 import app.blitzfiles.browse.permissionScreen
+import app.blitzfiles.cleanup.CleanupJob
+import app.blitzfiles.cleanup.CleanupStore
+import app.blitzfiles.collections.Collections
 import app.blitzfiles.core.Perf
 import app.blitzfiles.core.Prefs
 import app.blitzfiles.core.RefreshRate
 import app.blitzfiles.core.SearchIndex
-import app.blitzfiles.core.storageRootPath
-import app.blitzfiles.core.keyOf
-import app.blitzfiles.external.Edited
-import app.blitzfiles.external.InstallGate
-import app.blitzfiles.external.Modes
-import app.blitzfiles.design.Fonts
-import app.blitzfiles.documents.IdleReading
-import app.blitzfiles.documents.ReadJob
-import app.blitzfiles.groups.Groups
+import app.blitzfiles.core.Volumes
 import app.blitzfiles.core.Work
+import app.blitzfiles.core.indexFile
+import app.blitzfiles.core.keyOf
+import app.blitzfiles.core.storageRootPath
 import app.blitzfiles.design.LayoutAudit
 import app.blitzfiles.design.Motion
 import app.blitzfiles.design.TestWindow
 import app.blitzfiles.design.onNextFrameCommitted
+import app.blitzfiles.design.prepare
+import app.blitzfiles.documents.IdleReading
+import app.blitzfiles.documents.ReadJob
+import app.blitzfiles.external.Edited
+import app.blitzfiles.external.InstallGate
+import app.blitzfiles.external.Modes
 import app.blitzfiles.home.HomeScreen
 import app.blitzfiles.home.HomeStore
 import app.blitzfiles.home.MapModel
@@ -56,6 +54,8 @@ import app.blitzfiles.ops.Session
 import app.blitzfiles.preview.PlayMark
 import app.blitzfiles.preview.Thumbnails
 import app.blitzfiles.search.Search
+import app.blitzfiles.view.Opener
+import app.blitzfiles.volumes.VolumeWatch
 
 /** After the first screen, before the reading job is asked for. */
 private const val JOB_DELAY_MS = 6_000L
@@ -105,9 +105,7 @@ open class MainActivity : Activity() {
 
     override fun attachBaseContext(base: Context) {
         super.attachBaseContext(base)
-        // As early as it can be: the first frame waits for whatever is left of reading it.
-        Fonts.load(base.applicationContext ?: base)
-        if (Build.VERSION.SDK_INT < 31) Prefs.themeOverride(base)?.let(::applyOverrideConfiguration)
+        prepare(base)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -199,6 +197,7 @@ open class MainActivity : Activity() {
             SearchIndex.resumed(indexFile(), root)
             // What has changed by name is found by the walk, which then tells [idle].
             if (startup.started) idle?.resume()
+            CleanupStore.resume(this)
             if (CleanupStore.open) CleanupStore.prune { if (!isDestroyed) browser.refresh() }
             else browser.refresh()
             actions.selection.resumed()
@@ -288,7 +287,8 @@ open class MainActivity : Activity() {
             SearchIndex.onChange = null
             volumes.stop()
             HomeStore.onChange = null
-            Groups.onChange = null
+            Collections.onChange = null
+            Collections.onFound = null
             idle?.pause()
             actions.destroy()
             opener.destroy()
@@ -301,6 +301,7 @@ open class MainActivity : Activity() {
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         refreshRate.touch(event)
         idle?.touched(event)
+        CleanupStore.touched()
         return super.dispatchTouchEvent(event)
     }
 
@@ -321,13 +322,15 @@ open class MainActivity : Activity() {
         search.watchField {
             refreshRate.typed()
             idle?.typed()
+            CleanupStore.touched()
         }
         SearchIndex.onChange = {
             search.forgetStats()
             search.rerun()
             idle?.outdated()
         }
-        Groups.onChange = { home.readGroups() }
+        Collections.onChange = { home.readCollections() }
+        Collections.onFound = home::found
         takeReadNow(intent)
         HomeStore.onChange = home::numbersChanged
         if (first.isEmpty()) {
@@ -377,7 +380,10 @@ open class MainActivity : Activity() {
             startup.onSettled = {
                 reading.resume()
                 Work.main.postDelayed({
-                    Work.home.execute { ReadJob.schedule(applicationContext) }
+                    Work.home.execute {
+                        ReadJob.schedule(applicationContext)
+                        CleanupJob.schedule(applicationContext)
+                    }
                 }, JOB_DELAY_MS)
             }
         }

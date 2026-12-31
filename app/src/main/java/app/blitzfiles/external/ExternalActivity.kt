@@ -13,6 +13,7 @@ import android.widget.Toast
 import app.blitzfiles.MainActivity
 import app.blitzfiles.R
 import app.blitzfiles.archive.isArchiveName
+import app.blitzfiles.core.DOT
 import app.blitzfiles.core.StorageFolders
 import app.blitzfiles.core.Volumes
 import app.blitzfiles.core.Work
@@ -212,7 +213,7 @@ class ExternalActivity : MainActivity() {
             val of = getString(R.string.view_position, job.index + 1, job.items.size)
             val bytes = if (job.total > 0) "${(job.done * 100 / job.total).coerceAtMost(100)}%"
                 else Formatter.formatShortFileSize(this, job.done)
-            line.text = if (job.items.size == 1) bytes else "$of \u00b7 $bytes"
+            line.text = if (job.items.size == 1) bytes else "$of$DOT$bytes"
         }
         job.onChange = ::update
         if (!job.ended) {

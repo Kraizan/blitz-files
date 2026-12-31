@@ -59,19 +59,25 @@ private fun comparePaths(a: ByteArray, b: ByteArray): Int {
 }
 
 /**
- * Keeps what it has compared, so that sets can be made again and again as more photos are
- * looked at. One thread.
+ * Keeps what it has compared, in [verdicts] and [twins], so that sets can be made again and again
+ * as more photos are looked at, or on a later visit. The sets depend only on the photos, never on
+ * what was remembered. One thread.
  */
 class Similar(
     private val print: (Photo) -> Print?,
     /** Read only for text and paper that look the same, which it then decides. */
     private val detail: (Photo) -> Detail?,
-    /** Whether two files of one size hold the same bytes. Those are duplicates, not similar. */
-    private val identical: (Photo, Photo) -> Boolean,
+    /**
+     * Whether two files of one size hold the same bytes. Those are duplicates, not similar.
+     * Null if that couldn't be told.
+     */
+    private val identical: (Photo, Photo) -> Boolean?,
     private val same: (Print, Print) -> Boolean = Likeness::same,
+    private val verdicts: MutableMap<Long, Boolean> = HashMap(),
+    private val twins: MutableMap<Long, Boolean> = HashMap(),
 ) {
-    private val verdicts = HashMap<Long, Boolean>()
-    private val twins = HashMap<Long, Boolean>()
+    /** Pairs that couldn't be judged: not alike for now, and not remembered. */
+    private val unsure = HashSet<Long>()
 
     /** Pairs that were looked at closely, for the tests. */
     var compared = 0
@@ -79,18 +85,30 @@ class Similar(
 
     private fun pair(a: Photo, b: Photo) = (a.id.toLong() shl 32) or b.id.toLong()
 
-    private fun matches(best: Photo, other: Photo): Boolean = verdicts.getOrPut(pair(best, other)) {
+    private fun matches(best: Photo, other: Photo): Boolean {
+        val key = pair(best, other)
+        verdicts[key]?.let { return it }
+        if (key in unsure) return false
         compared++
-        val first = print(best)
-        val second = print(other)
-        first != null && second != null && same(first, second) &&
-            (!first.strict && !second.strict || sameText(best, other))
+        val found = judge(best, other)
+        if (found == null) unsure.add(key) else verdicts[key] = found
+        return found == true
     }
 
-    private fun sameText(best: Photo, other: Photo): Boolean {
-        val first = detail(best) ?: return false
-        val second = detail(other) ?: return false
-        return Likeness.sameText(first, second)
+    private fun judge(best: Photo, other: Photo): Boolean? {
+        val first = print(best) ?: return null
+        val second = print(other) ?: return null
+        if (!same(first, second)) return false
+        if (!first.strict && !second.strict) return true
+        return Likeness.sameText(detail(best) ?: return null, detail(other) ?: return null)
+    }
+
+    private fun twin(a: Photo, b: Photo): Boolean {
+        val key = pair(a, b)
+        twins[key]?.let { return it }
+        val found = identical(a, b) ?: return false
+        twins[key] = found
+        return found
     }
 
     /**
@@ -150,9 +168,7 @@ class Similar(
     private fun withoutTwins(set: List<Photo>): List<Photo> {
         val kept = ArrayList<Photo>(set.size)
         for (photo in set) {
-            val at = kept.indexOfFirst {
-                it.size == photo.size && twins.getOrPut(pair(it, photo)) { identical(it, photo) }
-            }
+            val at = kept.indexOfFirst { it.size == photo.size && twin(it, photo) }
             if (at < 0) kept.add(photo) else if (photo.time > kept[at].time) kept[at] = photo
         }
         return kept

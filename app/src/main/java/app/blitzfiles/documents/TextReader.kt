@@ -13,7 +13,8 @@ import app.blitzfiles.view.pdf.PdfSession
  * [stop] may be called from any thread and ends that process at once.
  */
 internal class TextReader(private val context: Context, private val kind: String) {
-    class Reading(val status: Int, val pages: Array<String>)
+    /** [title] is null if it wasn't looked for, and empty if there is none. */
+    class Reading(val status: Int, val pages: Array<String>, val title: String? = null)
 
     @Volatile
     var stopped = false
@@ -51,9 +52,7 @@ internal class TextReader(private val context: Context, private val kind: String
      */
     fun read(path: ByteArray, size: Long, mtime: Long, left: () -> Boolean): Reading? {
         if (size > DocumentLimits.FILE_BYTES) return none(NativeDocs.FAILED)
-        val process = session?.takeUnless { it.lost } ?: PdfSession(context, kind).also {
-            session = it
-        }
+        val process = process()
         val begun = part?.takeIf {
             it.session === process && it.size == size && it.mtime == mtime &&
                 it.path.contentEquals(path)
@@ -91,17 +90,46 @@ internal class TextReader(private val context: Context, private val kind: String
             }
         } catch (e: PdfDied) {
             if (stopped) return null
-            // What was read before it died is kept.
+            // What was read before it died is kept, and its title is looked for another time.
             if (reading == null || reading.pages.isEmpty()) return none(NativeDocs.FAILED)
+            return Reading(NativeDocs.READ, reading.pages.toTypedArray())
         }
-        return Reading(NativeDocs.READ, reading.pages.toTypedArray())
+        // The file is still open. Asked for last, so that dying here loses no text.
+        val title = try {
+            process.title(DocumentLimits.CALL_MS)
+        } catch (e: PdfDied) {
+            if (stopped) return null
+            null
+        }
+        return Reading(NativeDocs.READ, reading.pages.toTypedArray(), title)
+    }
+
+    /**
+     * The title alone, of a file read before titles were: "" if there is none or it can't be
+     * had, and null if that says nothing about the file, as for [read].
+     */
+    fun title(path: ByteArray, size: Long, left: () -> Boolean): String? {
+        if (size > DocumentLimits.FILE_BYTES) return ""
+        val process = process()
+        if (stopped || left() || !process.connect()) return null
+        // Another file takes the place of one that was half read.
+        part = null
+        return try {
+            val file = PdfFiles.open(path) ?: return ""
+            val (status, count) = file.use { process.openText(it, DocumentLimits.CALL_MS) }
+            if (status != PdfProtocol.OK || count == 0) "" else process.title(DocumentLimits.CALL_MS)
+        } catch (e: PdfDied) {
+            if (stopped) null else ""
+        }
+    }
+
+    private fun process() = session?.takeUnless { it.lost } ?: PdfSession(context, kind).also {
+        session = it
     }
 
     /** The text of one page of [path], or null. */
     fun page(path: ByteArray, page: Int): String? {
-        val process = session?.takeUnless { it.lost } ?: PdfSession(context, kind).also {
-            session = it
-        }
+        val process = process()
         if (stopped || !process.connect()) return null
         val file = PdfFiles.open(path) ?: return null
         return try {

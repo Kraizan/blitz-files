@@ -309,7 +309,8 @@ class FileRow(
         val shown = text ?: return
         info.text = shown.name
         // A description is read in place of the text, so it has to say the name too.
-        info.contentDescription = shown.name + ", " + typeNames[shown.icon]
+        info.contentDescription = listOfNotNull(shown.name, shown.title, typeNames[shown.icon])
+            .joinToString(", ")
         // "Similar names" is only drawn over the row, so the row says it, as a heading.
         val heading = when (position) {
             listing?.inside?.from -> R.string.inside_pdfs
@@ -320,7 +321,7 @@ class FileRow(
             info.contentDescription = context.getString(heading) + ", " + info.contentDescription
         }
         info.isHeading = heading != 0
-        info.stateDescription = shown.detail
+        info.stateDescription = if (shown.title == null) shown.detail else shown.said
         val click = when {
             !selecting -> R.string.open
             picked -> R.string.deselect

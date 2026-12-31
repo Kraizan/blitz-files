@@ -29,8 +29,7 @@ class LayoutTest {
         override fun recentHead() = Heading(sp(11f), dp(18), dp(19))
         override fun cardText() = dp(4) + sp(16f) + sp(14f)
         override fun typesHead() = Heading(sp(14f))
-        override fun group() = maxOf(dp(48), sp(17f) + dp(8))
-        override fun groupInset() = (group() - maxOf(dp(36), sp(17f) + dp(8))) / 2
+        override fun collection() = maxOf(dp(48), sp(17f) + dp(8))
         override fun type(width: Int, least: Int) = maxOf(least, dp(32) + sp(16f) + sp(14f))
         override fun place(width: Int, least: Int) = maxOf(least, sp(20f) + dp(16))
     }
@@ -104,11 +103,11 @@ class LayoutTest {
             assertEquals("${width}x$height", 144, plan.map!!.height)
             assertEquals("${width}x$height", 88, plan.picture)
         }
-        // Nothing gives way to the groups.
-        val groups = homePlan(360, 636, 1f, false, true, Fake(1f, 1f), hasGroups = true)
-        assertEquals(144, groups.map!!.height)
-        assertEquals(88, groups.picture)
-        assertTrue(groups.places.last().bottom > 636)
+        // Nothing gives way to the collections.
+        val with = homePlan(360, 636, 1f, false, true, Fake(1f, 1f), hasCollections = true)
+        assertEquals(144, with.map!!.height)
+        assertEquals(88, with.picture)
+        assertTrue(with.places.last().bottom > 636)
     }
 
     @Test
@@ -271,30 +270,41 @@ class LayoutTest {
         override fun favourite() = row
     }
 
-    /** The row of groups takes its own room; favourites squeeze nothing. */
+    /** The row of collections takes its own room under its heading; favourites squeeze nothing. */
     @Test
-    fun theGroupsRowKeepsItsPlaceAndItsGaps() = each { width, height, scale, density, recent ->
+    fun theCollectionsRowKeepsItsPlaceAndItsGaps() = each { width, height, scale, density, recent ->
         val wide = (width * density).toInt()
         val viewport = maxOf(0, ((height - 144) * density).toInt())
         val measure = Favoured(density, scale)
         val large = scale >= 1.5f
         val bare = homePlan(wide, viewport, density, large, recent, measure, placeCount = 3,
-            hasGroups = true)
+            hasCollections = true)
         val plan = homePlan(wide, viewport, density, large, recent, measure, true, 3,
-            hasGroups = true)
+            hasCollections = true)
         val at = "${width}x$height at $scale, density $density"
-        val row = plan.groups!!
-        val inset = measure.groupInset()
+        fun dp(value: Int) = (value * density + 0.5f).toInt()
+        val row = plan.collections!!
+        val head = plan.collectionsHead!!
         assertTrue(at, row.left >= 0 && row.right <= wide && row.height >= 48 * density - 1)
         assertTrue(at, plan.boxes.filter { it !== row }.none { overlap(it, row) })
-        val over = plan.recent?.takeIf { it.left == row.left }
-        if (over != null) assertEquals(at, (12 * density + 0.5f).toInt(),
-            row.top + inset - over.bottom)
+        // Spaced as Recent is: the same gap under the heading, and a section over it.
+        assertEquals(at, dp(Space.HEAD), row.top - head.bottom)
+        val over = plan.recent?.takeIf { it.left == head.left }
+        if (over != null) assertEquals(at, dp(Space.SECTION), head.top - over.bottom)
+        val all = plan.seeCollections!!
+        assertTrue(at, all.top >= 0 && all.height >= (Space.TOUCH * density).toInt())
         // Favourites change nothing over them.
         assertEquals(at, bare.map, plan.map)
         assertEquals(at, bare.picture, plan.picture)
         assertEquals(at, bare.folded, plan.folded)
-        assertEquals(at, bare.groups, plan.groups)
+        assertEquals(at, bare.collections, plan.collections)
+    }
+
+    @Test
+    fun withoutCollectionsThereIsNothingOfThem() {
+        val plan = plan(360, 780, 1f, 1f, true)
+        assertEquals(listOf(null, null, null),
+            listOf(plan.collectionsHead, plan.seeCollections, plan.collections))
     }
 
     /** A phone's home keeps its gaps and its map's height, and scrolls where that doesn't fit. */

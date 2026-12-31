@@ -1,14 +1,14 @@
 package app.blitzfiles.favourites
 
 import android.content.Context
-import app.blitzfiles.NativeCore
 import app.blitzfiles.core.Work
+import app.blitzfiles.core.found
 import app.blitzfiles.core.outsideTestRoot
-import app.blitzfiles.core.packList
-import app.blitzfiles.core.storageRootPath
-import app.blitzfiles.ops.OpKind
+import app.blitzfiles.core.statPaths
+import app.blitzfiles.core.writeWhole
 import app.blitzfiles.ops.Outcome
 import app.blitzfiles.ops.Plan
+import app.blitzfiles.ops.followOperation
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
@@ -48,14 +48,8 @@ object Favourites {
 
     @Synchronized
     private fun save(context: Context) {
-        val file = file(context)
-        val temporary = File(file.path + ".tmp")
-        try {
-            DataOutputStream(temporary.outputStream().buffered()).use(list::write)
-            temporary.renameTo(file)
-        } catch (e: IOException) {
-            // Kept until the process ends.
-        }
+        // What couldn't be written is kept until the process ends.
+        writeWhole(file(context)) { list.write(DataOutputStream(it)) }
     }
 
     private fun saveSoon(context: Context) {
@@ -90,15 +84,8 @@ object Favourites {
         var changed = false
         synchronized(this) {
             if (list.all.isEmpty()) return
-            outcomes.forEachIndexed { i, outcome ->
-                if (outcome !is Outcome.Done) return@forEachIndexed
-                val did = when (plan.kind) {
-                    OpKind.MOVE, OpKind.RENAME, OpKind.PUT_BACK -> list.moved(plan.sources[i], outcome.path)
-                    OpKind.TRASH -> list.present(plan.sources[i], false)
-                    OpKind.RESTORE -> list.present(outcome.path, true)
-                    else -> false
-                }
-                changed = changed || did
+            changed = followOperation(plan, outcomes, list::moved) { path, inBin ->
+                list.present(path, !inBin)
             }
         }
         if (changed) save(context)
@@ -111,14 +98,9 @@ object Favourites {
             load(app)
             val all = synchronized(this) { list.all }
             if (all.isEmpty()) return@execute
-            val values = LongArray(all.size * 2) { -1 }
-            val root = storageRootPath().toByteArray()
-            if (NativeCore.statEntries(root, packList(all.map { it.path }), 0, all.size, values) <
-                all.size) return@execute
+            val values = statPaths(all.map { it.path }) ?: return@execute
             val there = HashSet<Favourite>()
-            all.forEachIndexed { i, favourite ->
-                if (values[i * 2] >= 0 || values[i * 2 + 1] >= 0) there.add(favourite)
-            }
+            all.forEachIndexed { i, favourite -> if (values.found(i)) there.add(favourite) }
             val looked = all.toHashSet()
             // What was added or moved meanwhile is left as it is.
             val changed = synchronized(this) {

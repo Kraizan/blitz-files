@@ -1,7 +1,5 @@
 package app.blitzfiles.ops
 
-import app.blitzfiles.volumes.choosePlace
-import app.blitzfiles.core.Volumes
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.view.MotionEvent
@@ -11,9 +9,10 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import app.blitzfiles.NativeCore
 import app.blitzfiles.R
-import app.blitzfiles.browse.LEADS_WITH_ICON
 import app.blitzfiles.browse.Browser
 import app.blitzfiles.browse.BrowserViews
+import app.blitzfiles.browse.LEADS_WITH_ICON
+import app.blitzfiles.core.Volumes
 import app.blitzfiles.core.Work
 import app.blitzfiles.core.childPath
 import app.blitzfiles.core.isWithin
@@ -26,8 +25,9 @@ import app.blitzfiles.design.Space
 import app.blitzfiles.design.Style
 import app.blitzfiles.design.dp
 import app.blitzfiles.design.iconButton
-import app.blitzfiles.design.pressSlant
+import app.blitzfiles.design.slantFill
 import app.blitzfiles.external.Modes
+import app.blitzfiles.volumes.choosePlace
 
 /** The longest name the line under the title gives whole. */
 private const val LINE_NAME = 18
@@ -175,10 +175,7 @@ class DestinationPicker(
         pickButton.isEnabled = usable
         pickButton.setTextColor(activity.getColor(
             if (usable) R.color.on_strong else R.color.ink_soft))
-        val cut = activity.dp(Style.FIELD_CUT).toFloat()
-        pickButton.background =
-            Slant(activity.getColor(if (usable) R.color.strong else R.color.off), cut, cut)
-        pickButton.foreground = activity.pressSlant(cut, cut)
+        pickButton.slantFill(if (usable) R.color.strong else R.color.off, Style.FIELD_CUT)
     }
 
     private fun makeBar(): LinearLayout = LinearLayout(activity).also { bar ->

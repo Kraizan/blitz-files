@@ -1,12 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Android 12 on: only settings, favourites and each folder's sorting. -->
+<!-- Android 12 on: only settings, favourites, collections and each folder's sorting. -->
 <data-extraction-rules>
     <cloud-backup>
         <include domain="sharedpref" path="settings.xml" />
         <include domain="file" path="favourites.bin" />
+        <include domain="file" path="collections.bin" />
     </cloud-backup>
     <device-transfer>
         <include domain="sharedpref" path="settings.xml" />
         <include domain="file" path="favourites.bin" />
+        <include domain="file" path="collections.bin" />
     </device-transfer>
 </data-extraction-rules>

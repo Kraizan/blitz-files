@@ -1,239 +1,169 @@
 package app.blitzfiles.cleanup
 
-import android.graphics.Bitmap
-import android.graphics.ColorSpace
-import android.graphics.ImageDecoder
-import android.os.Process
-import android.os.SystemClock
 import app.blitzfiles.core.Priority
 import app.blitzfiles.core.Turns
-import app.blitzfiles.core.textOf
 import java.io.File
-import java.io.IOException
-import java.io.InputStream
 import java.util.concurrent.atomic.AtomicInteger
 
 /** Photos decoded at once: more would take the phone from whoever is using it. */
 private const val WORKERS = 2
-/** Text and paper compared at once keep this many details, about a megabyte each. */
-private const val DETAILS_KEPT = 8
-/** Progress is told this often, and sets are made again no sooner than this. */
-private const val TELL_MILLIS = 500L
-private const val REGROUP_MILLIS = 3_000L
+/** The first look makes sets no sooner than this after the last, so that they show as they come. */
+private const val REGROUP_MILLIS = 5_000L
 /** Making sets may take no more than one part in this of the time. */
 private const val REGROUP_SHARE = 5
-private const val COMPARE_CHUNK = 64 * 1024
+/** What was learnt is written down this often, so that little is made again if stopped. */
+private const val SAVE_MILLIS = 20_000L
+private const val JOIN_MILLIS = 250L
 
-/** Holds the scan's threads while the app is not on screen. */
-class Gate {
-    /** Held by the scan that has the fingerprint file open. */
-    val file = Any()
-    private var shut = false
+/** What a photo's file says, which takes reading it. */
+interface Sight {
+    /** Null if [looked] failed in a way that may pass. */
+    class Looked(val print: Print?)
 
-    @Synchronized
-    fun shut(on: Boolean) {
-        shut = on
-        if (!on) wake()
-    }
-
-    /** Also for a scan that is to stop. */
-    @Synchronized
-    fun wake() = (this as Object).notifyAll()
-
-    @Synchronized
-    fun pass(stopped: () -> Boolean) {
-        while (shut && !stopped()) (this as Object).wait()
-    }
+    fun look(item: Item): Looked?
+    fun detail(photo: Photo): Detail?
+    /** Null if it couldn't be told. */
+    fun identical(a: Photo, b: Photo, stopped: () -> Boolean): Boolean?
 }
 
 /**
- * Looks at [photos] and puts those that are almost the same into sets, telling what it has as it
- * goes. Run on a thread of its own, which it holds until done or [stopped].
+ * Puts photos that are almost the same into sets, looking only at those that [memoFile] doesn't
+ * know and comparing only pairs it has no verdict on. Run on a thread of its own, which it holds
+ * until done or [stopped]. Needs no Android.
  */
 class PhotoScan(
-    private val cache: PrintCache,
-    private val photos: List<Item>,
+    private val memoFile: File,
+    private val printsFile: File,
+    private val sight: Sight,
     private val gate: Gate,
     private val stopped: () -> Boolean,
-    /** How many have been looked at. */
-    private val progress: (Int) -> Unit,
-    /** The sets so far, or null if they are as they were. */
-    private val found: (List<Item>) -> Unit,
+    /** Done on each thread that decodes, as it starts. */
+    private val onThread: () -> Unit = {},
 ) {
-    /** Each photo as it is compared, by its place in [photos]; null until looked at, or left out. */
-    private val looked = arrayOfNulls<Pair<Photo, PrintCache.Entry>>(photos.size)
-    private val details = object : LinkedHashMap<Int, Detail>(16, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, Detail>?) =
-            size > DETAILS_KEPT
-    }
-    private val similar = Similar(
-        { photo -> looked[photo.id]?.let { cache.print(it.second) } },
-        ::detail,
-        ::identical,
-    )
+    /** Photos looked at and pairs compared, for the tests. */
+    var looked = 0
+        private set
+    var compared = 0
+        private set
 
-    fun run() {
+    /** Opened only if something has to be looked at or compared. */
+    private val cache = lazy { PrintCache(printsFile) }
+
+    /**
+     * Sets of [photos], told to [found]: not at all if nothing has changed since they were last
+     * made, unless [again]; with [asTheyCome], also the sets so far now and then. [elsewhere] is
+     * [PhotoMemo.retain]'s. True once every photo has its place.
+     */
+    fun run(
+        photos: List<Item>, again: Boolean, asTheyCome: Boolean,
+        elsewhere: (ByteArray) -> Boolean = { false }, found: (List<Item>) -> Unit,
+    ): Boolean {
+        val memo = PhotoMemo.load(memoFile)
+        val gone = memo.retain(photos, elsewhere)
+        val fresh = photos.filter { memo[it] == null }
+        if (fresh.isEmpty() && !gone && memo.complete && !again) return true
+        memo.complete = false
+        try {
+            val similar = similar(memo, photos)
+            fun regroup(): Boolean {
+                val sets = similar.sets(memo.comparable(photos)) { gate.pass(stopped); stopped() }
+                    ?: return false
+                compared = similar.compared
+                if (!stopped()) found(sets.flatMapIndexed { set, members ->
+                    members.map { Item(it.path, it.size, it.time, set) }
+                })
+                return true
+            }
+            look(memo, fresh, if (asTheyCome) ::regroup else null)
+            if (stopped() || !regroup()) return false
+            memo.complete = true
+            if (cache.isInitialized()) cache.value.compact(photos.map { it.path })
+            return true
+        } finally {
+            memo.save(memoFile)
+            if (cache.isInitialized()) cache.value.close()
+        }
+    }
+
+    private fun look(memo: PhotoMemo, fresh: List<Item>, regroup: (() -> Boolean)?) {
+        if (fresh.isEmpty()) return
         val next = AtomicInteger()
-        val done = AtomicInteger()
-        val workers = List(WORKERS) {
+        val decoded = AtomicInteger()
+        val workers = List(minOf(WORKERS, fresh.size)) {
             Thread({
-                Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
+                onThread()
                 while (!stopped()) {
                     gate.pass(stopped)
                     val i = next.getAndIncrement()
-                    if (i >= photos.size || stopped()) break
-                    Turns.take(Priority.PHOTOS, hurry = stopped) { if (!stopped()) look(i) }
-                    done.incrementAndGet()
+                    if (i >= fresh.size || stopped()) break
+                    val item = fresh[i]
+                    // A print that is kept needs no decoding, and no turn.
+                    val entry = cache.value.entry(item.path, item.size, item.time)
+                        ?: Turns.take(Priority.PHOTOS, hurry = stopped) {
+                            if (stopped()) null else decode(item)?.also { decoded.incrementAndGet() }
+                        } ?: continue
+                    memo.add(item, entry.summary)
                 }
             }, "blitz-photos").apply { start() }
         }
-        var grouped = SystemClock.elapsedRealtime()
+        var grouped = System.nanoTime()
+        var saved = grouped
         var cost = 0L
-        var shown = emptyList<String>()
         var counted = 0
-        fun regroup() {
-            val start = SystemClock.elapsedRealtime()
-            val all = synchronized(looked) { looked.mapNotNull { it?.first } }
-            counted = all.size
-            val sets = similar.sets(all) { gate.pass(stopped); stopped() } ?: return
-            grouped = SystemClock.elapsedRealtime()
-            cost = grouped - start
-            val items = sets.flatMapIndexed { set, members ->
-                members.map { Item(it.path, it.size, it.time, set) }
-            }
-            val shape = items.map { "${it.set} ${String(it.path, Charsets.ISO_8859_1)}" }
-            if (shape == shown) return
-            shown = shape
-            if (!stopped()) found(items)
-        }
+        val start = memo.count
         for (worker in workers) {
             while (worker.isAlive) {
-                worker.join(TELL_MILLIS)
+                worker.join(JOIN_MILLIS)
                 if (stopped()) continue
-                progress(done.get())
-                val waited = SystemClock.elapsedRealtime() - grouped
-                if (waited >= maxOf(REGROUP_MILLIS, cost * REGROUP_SHARE) &&
-                    synchronized(looked) { looked.count { it != null } } > counted) regroup()
-            }
-        }
-        if (stopped()) return
-        progress(photos.size)
-        regroup()
-        if (!stopped()) cache.compact(photos.map { it.path })
-    }
-
-    private fun look(i: Int) {
-        val item = photos[i]
-        val entry = cache.entry(item.path, item.size, item.time) ?: read(item) ?: return
-        val summary = entry.summary ?: return
-        val photo = Photo(i, item.path, item.size, item.time, summary.width, summary.height,
-            summary.hash, summary.hash2, summary.featureless)
-        synchronized(looked) { looked[i] = photo to entry }
-    }
-
-    /** Decodes and notes [item]; null if that failed in a way that may pass. */
-    private fun read(item: Item): PrintCache.Entry? {
-        val file = fileOf(item.path) ?: return null
-        val print = try {
-            decode(file, DECODE_SIDE) { pixels, wide, high, width, height ->
-                val screenshot = file.path.contains("screenshot", ignoreCase = true)
-                Print.of(pixels, wide, high, width, height, screenshot)
-            }
-        } catch (e: ImageDecoder.DecodeException) {
-            null
-        } catch (e: IOException) {
-            return null
-        } catch (e: RuntimeException) {
-            return null
-        } catch (e: OutOfMemoryError) {
-            return null
-        }
-        // Written to meanwhile: what was read is of no file that the list has.
-        if (file.length() != item.size || file.lastModified() / 1000 != item.time) return null
-        return cache.put(item.path, item.size, item.time, print)
-    }
-
-    /** A name that isn't valid UTF-8 has no File. */
-    private fun fileOf(path: ByteArray): File? {
-        return textOf(path)?.let(::File)
-    }
-
-    /**
-     * Decodes [file] small, upright and in sRGB. The thumbnail in its EXIF data is not used:
-     * editors may leave an old one there. Null for one that is animated or tiny.
-     */
-    private fun <T> decode(
-        file: File, least: Int, use: (IntArray, Int, Int, Int, Int) -> T,
-    ): T? {
-        var width = 0
-        var height = 0
-        var skip = false
-        val bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { decoder, info, _ ->
-            width = info.size.width
-            height = info.size.height
-            skip = info.isAnimated || minOf(width, height) < LEAST_SIDE
-            decoder.setTargetSampleSize(
-                if (skip) maxOf(1, maxOf(width, height)) else sampleFor(width, height, least))
-            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-            decoder.setTargetColorSpace(ColorSpace.get(ColorSpace.Named.SRGB))
-        }
-        try {
-            if (skip) return null
-            // The size as it is seen, whichever way it was stored.
-            if ((bitmap.width > bitmap.height) != (width > height) && bitmap.width != bitmap.height) {
-                width = height.also { height = width }
-            }
-            val pixels = IntArray(bitmap.width * bitmap.height)
-            bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
-            return use(pixels, bitmap.width, bitmap.height, width, height)
-        } finally {
-            bitmap.recycle()
-        }
-    }
-
-    private fun detail(photo: Photo): Detail? = details[photo.id] ?: try {
-        fileOf(photo.path)?.let { file ->
-            decode(file, DETAIL) { pixels, wide, high, _, _ -> Detail.of(pixels, wide, high) }
-        }?.also { details[photo.id] = it }
-    } catch (e: IOException) {
-        null
-    } catch (e: RuntimeException) {
-        null
-    } catch (e: OutOfMemoryError) {
-        null
-    }
-
-    private fun identical(a: Photo, b: Photo): Boolean {
-        val first = fileOf(a.path) ?: return false
-        val second = fileOf(b.path) ?: return false
-        return try {
-            first.inputStream().use { one ->
-                second.inputStream().use { two ->
-                    val x = ByteArray(COMPARE_CHUNK)
-                    val y = ByteArray(COMPARE_CHUNK)
-                    while (true) {
-                        val n = fill(one, x)
-                        if (n != fill(two, y) || !java.util.Arrays.equals(x, 0, n, y, 0, n)) {
-                            return false
-                        }
-                        if (n < x.size) break
-                    }
-                    true
+                val now = System.nanoTime()
+                if (now - saved >= SAVE_MILLIS * 1_000_000) {
+                    memo.save(memoFile)
+                    saved = System.nanoTime()
+                }
+                if (regroup != null && memo.count - start > counted &&
+                    now - grouped >= maxOf(REGROUP_MILLIS * 1_000_000, cost * REGROUP_SHARE)) {
+                    counted = memo.count - start
+                    regroup()
+                    grouped = System.nanoTime()
+                    cost = grouped - now
                 }
             }
-        } catch (e: IOException) {
-            false
         }
+        looked = decoded.get()
     }
 
-    /** Reads until [into] is full or [from] has ended; how much it took. */
-    private fun fill(from: InputStream, into: ByteArray): Int {
-        var n = 0
-        while (n < into.size) {
-            val read = from.read(into, n, into.size - n)
-            if (read < 0) break
-            n += read
+    private fun decode(item: Item): PrintCache.Entry? =
+        sight.look(item)?.let { cache.value.put(item.path, item.size, item.time, it.print) }
+
+    private fun similar(memo: PhotoMemo, photos: List<Item>): Similar {
+        val items by lazy { photos.associateBy { String(it.path, Charsets.ISO_8859_1) } }
+        // Without a way to call it off, the work always runs, and its null is an answer.
+        @Suppress("UNCHECKED_CAST")
+        fun <T> turn(work: () -> T): T {
+            gate.pass(stopped)
+            return Turns.take(Priority.PHOTOS, hurry = stopped, work = work) as T
         }
-        return n
+        // A first comparison takes long: what it has made of pairs is written down on the way.
+        var saved = System.nanoTime()
+        return Similar(
+            { photo ->
+                val item = items[String(photo.path, Charsets.ISO_8859_1)]
+                // Cleared by Android since it was made: made again, for this one only.
+                val entry = cache.value.entry(photo.path, photo.size, photo.time)
+                    ?: item?.let { turn { decode(it) } }
+                entry?.let(cache.value::print)
+            },
+            { turn { sight.detail(it) } },
+            { a, b -> turn { sight.identical(a, b, stopped) } },
+            { a, b ->
+                if (System.nanoTime() - saved >= SAVE_MILLIS * 1_000_000) {
+                    memo.save(memoFile)
+                    saved = System.nanoTime()
+                }
+                turn { Likeness.same(a, b) }
+            },
+            memo.verdicts,
+            memo.twins,
+        )
     }
 }

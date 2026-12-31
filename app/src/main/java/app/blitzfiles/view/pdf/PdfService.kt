@@ -33,7 +33,7 @@ class PdfService : Service() {
 
     private val binder = object : Binder() {
         override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
-            if (code !in PdfProtocol.OPEN..PdfProtocol.TEXT || reply == null) {
+            if (code !in PdfProtocol.OPEN..PdfProtocol.TITLE || reply == null) {
                 return super.onTransact(code, data, reply, flags)
             }
             data.enforceInterface(PdfProtocol.NAME)
@@ -46,6 +46,7 @@ class PdfService : Service() {
                         PdfProtocol.SIZES -> sizes(data, reply)
                         PdfProtocol.OPEN_TEXT -> reader.open(data, reply)
                         PdfProtocol.TEXT -> reader.text(data, reply)
+                        PdfProtocol.TITLE -> reader.title(reply)
                         else -> reply.writeInt(render(data))
                     }
                 } finally {

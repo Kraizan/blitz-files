@@ -31,11 +31,6 @@ import app.blitzfiles.design.Space
 import app.blitzfiles.design.Style
 import app.blitzfiles.design.dp
 
-/** The bubble's cut, and the thumb's bar and what keeps it from the edge, dp. */
-private const val BUBBLE_CUT = 12
-private const val THUMB_WIDE = 8
-private const val THUMB_INSET = 4
-
 /** Screens a list must be longer than before it gets a thumb. */
 private const val SCREENS = 4
 private const val LINGER_MS = 1500L
@@ -62,7 +57,8 @@ class FastScroll(
     private val bubble = TextView(activity).apply {
         textSize = Style.BODY
         setTextColor(activity.getColor(R.color.on_strong))
-        background = Slant(activity.getColor(R.color.strong), 0f, activity.dp(BUBBLE_CUT).toFloat())
+        background = Slant(activity.getColor(R.color.strong), 0f,
+            activity.dp(Style.BUBBLE_CUT).toFloat())
         gravity = Gravity.CENTER
         minWidth = size
         minHeight = size
@@ -193,9 +189,10 @@ class FastScroll(
         }
 
         override fun onDraw(canvas: Canvas) {
-            val bar = context.dp(THUMB_WIDE).toFloat()
-            val left = if (layoutDirection == LAYOUT_DIRECTION_RTL) context.dp(THUMB_INSET).toFloat()
-                else width - bar - context.dp(THUMB_INSET)
+            val bar = context.dp(Style.THUMB_WIDE).toFloat()
+            val inset = context.dp(Style.THUMB_INSET)
+            val left = if (layoutDirection == LAYOUT_DIRECTION_RTL) inset.toFloat()
+                else width - bar - inset
             paint.color = if (adapter.dragging) held else idle
             canvas.drawRect(left, 0f, left + bar, height.toFloat(), paint)
         }

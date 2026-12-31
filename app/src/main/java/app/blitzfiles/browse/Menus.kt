@@ -2,24 +2,25 @@ package app.blitzfiles.browse
 
 import android.app.Activity
 import app.blitzfiles.R
+import app.blitzfiles.core.DOT
 import app.blitzfiles.core.Order
 import app.blitzfiles.core.Perf
 import app.blitzfiles.core.Prefs
 import app.blitzfiles.core.SORT_DATE
 import app.blitzfiles.core.SORT_SIZE
 import app.blitzfiles.design.Group
+import app.blitzfiles.design.SheetItem
 import app.blitzfiles.documents.Documents
 import app.blitzfiles.documents.Indexer
-import app.blitzfiles.groups.Groups
-import app.blitzfiles.home.Category
-import app.blitzfiles.home.groupKey
-import app.blitzfiles.design.SheetItem
 import app.blitzfiles.external.Modes
+import app.blitzfiles.home.Category
 import app.blitzfiles.home.HomeScreen
 import app.blitzfiles.home.HomeStore
+import app.blitzfiles.home.collectionId
 import app.blitzfiles.ops.Actions
 import app.blitzfiles.ops.Session
 import app.blitzfiles.search.Search
+import app.blitzfiles.similar.Titles
 
 /** The lines of the font's licence that head a section. */
 private val LICENCE_HEADINGS = setOf(
@@ -40,49 +41,47 @@ class Menus(
 ) {
     fun showMenu() {
         views.hideKeyboard()
-        fun item(label: Int, icon: Int, checked: Boolean? = null, action: () -> Unit) =
-            SheetItem(activity.getString(label), checked, single = false, icon = icon) {
-                views.hideSheet()
-                action()
-            }
         val items = ArrayList<SheetItem>()
         // Only where a folder can be made, and not where the screen already offers it.
         if (!views.pageShown && !Session.binOpen && Session.pick == null && Modes.choose == null &&
             browser.destination() != null) {
-            items += item(R.string.new_folder, R.drawable.ic_new_folder) { actions.naming.newFolder() }
+            items += views.sheetItem(R.string.new_folder, R.drawable.ic_new_folder) { actions.naming.newFolder() }
         }
         if (!views.pageShown && !search.searching && Session.pick == null && Modes.choose == null &&
             browser.folder?.archive != null &&
             !views.homeShown) items += actions.archive.menuItems()
-        val group = browser.folder?.takeIf {
-            it.category == Category.GROUP && !views.homeShown && !views.pageShown &&
+        val within = browser.folder?.takeIf {
+            it.category == Category.COLLECTION && !views.homeShown && !views.pageShown &&
                 !search.searching && !Session.binOpen
-        }?.group
-        if (group != null) {
-            val key = groupKey(group)
-            Groups.known(key)?.let { items += home.groupActions.items(key, it.name, saved = false) }
-        }
+        }?.collection
+        if (within != null) items += home.collections.menuItems(collectionId(within))
         if (search.searching && !views.pageShown && !Modes.active) {
-            search.asGroup()?.let { (query, filters) ->
-                items += item(R.string.save_as_group, R.drawable.ic_search) {
-                    home.groupActions.save(query, filters)
+            search.toKeep()?.let { (query, filters) ->
+                items += views.sheetItem(R.string.save_as_collection, R.drawable.ic_search) {
+                    home.collections.save(query, filters)
                 }
             }
         }
-        items += item(R.string.show_hidden, R.drawable.ic_eye, Prefs.hidden(activity)) {
+        if (!views.pageShown && !Session.binOpen && Session.pick == null && !Modes.active &&
+            !browser.showingCollections) {
+            items += views.sheetItem(R.string.collections, R.drawable.ic_collection) {
+                browser.openFolder(Category.COLLECTION.place)
+            }
+        }
+        items += views.sheetItem(R.string.show_hidden, R.drawable.ic_eye, Prefs.hidden(activity)) {
             toggleHidden()
             if (views.pageShown) showSettings()
         }
         // Home has it among its places.
         if (!views.pageShown && !Session.binOpen && Session.pick == null && !Modes.active &&
             !(views.homeShown && !search.searching)) {
-            items += item(R.string.free_up_space, R.drawable.ic_free_up) {
+            items += views.sheetItem(R.string.free_up_space, R.drawable.ic_free_up) {
                 if (search.searching) search.close(restoreFolder = true)
                 actions.cleanup.open()
             }
         }
         if (!views.pageShown && !Modes.active) {
-            items += item(R.string.settings, R.drawable.ic_settings) { openSettings() }
+            items += views.sheetItem(R.string.settings, R.drawable.ic_settings) { openSettings() }
         }
         views.showMenu(R.string.menu, null, items)
     }
@@ -136,10 +135,8 @@ class Menus(
                 Prefs.searchInPdfs(activity), pdfLine()) {
                 Prefs.setSearchInPdfs(activity, !Prefs.searchInPdfs(activity))
                 progress = null
-                Indexer.settingChanged(activity) { countPdfs(again = true) }
-            },
-            if (!anyHidden) null else SheetItem(activity.getString(R.string.hidden_groups)) {
-                home.groupActions.showHidden { countPdfs(again = true) }
+                Titles.clear()
+                Indexer.settingChanged(activity) { countPdfs() }
             },
             SheetItem(activity.getString(R.string.licences)) { showLicences() })
         views.showPage(R.string.settings, items, listOf(
@@ -150,7 +147,6 @@ class Menus(
 
     /** What the settings page says of the PDFs, once counted. */
     private var progress: Documents.Progress? = null
-    private var anyHidden = false
 
     private fun pdfLine(): String {
         val private = activity.getString(R.string.pdfs_private)
@@ -167,15 +163,11 @@ class Menus(
     }
 
     /** Counts what the page shows, off the main thread, and draws it again. */
-    private fun countPdfs(again: Boolean = false) {
+    private fun countPdfs() {
         val app = activity.applicationContext
-        if (again) anyHidden = false
-        Indexer.background({
-            Documents.progress(app) to Groups.all(app).any { it.hidden }
-        }) { (read, hidden) ->
+        Indexer.background({ Documents.progress(app) }) { read ->
             if (activity.isDestroyed || !views.pageShown) return@background
             progress = read
-            anyHidden = hidden
             showSettings()
         }
     }
@@ -240,7 +232,7 @@ class Menus(
         val count = shown.list.count
         views.sheets.choices(activity.getString(R.string.sort_and_view),
             listOf(views.titleText(), activity.resources.getQuantityString(R.plurals.items, count, count))
-                .joinToString(" \u00b7 "),
+                .joinToString(DOT),
             listOf(Group(activity.getString(R.string.sort_by), sorts), Group(activity.getString(R.string.order), ways),
                 Group(activity.getString(R.string.view),
                     listOf(view(R.string.view_list, false), view(R.string.view_grid, true)))),

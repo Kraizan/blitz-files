@@ -13,25 +13,4 @@
         <item quantity="other">%1$,d have no text or are locked.</item>
     </plurals>
     <string name="pdfs_private">Everything stays on this phone.</string>
-
-    <string name="groups">Groups</string>
-    <string name="group">Group</string>
-    <plurals name="group_of_files">
-        <item quantity="one">%1$s, %2$,d file</item>
-        <item quantity="other">%1$s, %2$,d files</item>
-    </plurals>
-    <string name="saved_group">%1$s, saved search</string>
-    <string name="no_group_files">Nothing in this group</string>
-    <string name="rename_group">Rename group</string>
-    <string name="merge_group">Merge with\u2026</string>
-    <string name="hide_group">Hide group</string>
-    <string name="delete_group">Delete group</string>
-    <string name="not_in_group">Doesn\'t belong here</string>
-    <string name="removed_from_group">Removed from the group</string>
-    <string name="group_hidden">Group hidden. Show it again in Settings.</string>
-    <string name="save_as_group">Save search as group</string>
-    <string name="saved_as_group">Saved to Home</string>
-    <string name="group_name">Name</string>
-    <string name="hidden_groups">Hidden groups</string>
-    <string name="show_group_again">Show %1$s again</string>
 </resources>

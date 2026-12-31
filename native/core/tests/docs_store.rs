@@ -19,7 +19,7 @@ fn found(path: &str, size: u64, mtime: i64) -> Found {
 fn reading(path: &str, size: u64, mtime: i64, text: &[&str]) -> Reading {
     let status = if text.is_empty() { EMPTY } else { READ };
     Reading {
-        path: path.into(), size, mtime, status,
+        path: path.into(), size, mtime, status, title: Some(String::new()),
         pages: text.iter().map(|t| t.to_string()).collect(),
     }
 }
@@ -90,6 +90,7 @@ fn finds_words_inside_and_keeps_up() {
     // A reader that dies twice is left alone; locked stays locked.
     let failed = || Reading {
         path: b"/s/water.pdf".to_vec(), size: 31, mtime: 301, status: FAILED, pages: Vec::new(),
+        title: None,
     };
     store.add(vec![failed()]).unwrap();
     assert_eq!(store.view().docs[0].status, PENDING);

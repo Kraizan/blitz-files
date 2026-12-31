@@ -56,8 +56,10 @@ Our first version needed 424 ms for the 10,000-file folder. It now takes 39 ms.
 - **ZIP, RAR and 7z files that open like folders.** Extract all or some of the files, with passwords.
   Making archives is for ZIP only.
 - **Search inside PDFs,** by the words in them, on Android 15 or a recent update of Android 12 to 14.
-- **Groups of your documents,** found by themselves and shown on the home screen.
-- **Free up space:** duplicates, similar photos, large files, old downloads and APK files in one place.
+- **Names that make sense:** a PDF called "26038388.pdf" also shows the title inside it, and can take it as its name.
+- **More like this:** pick a document and see the others like it.
+- **Collections:** put files from any folder together, or save a search as one. The files stay where they are.
+- **Free up space:** duplicates, similar photos, large and old files, APK files and unused apps in one place.
 - **Works with other apps:** share files to Blitz to save them, pick files from it, open files with it.
 - **SD cards and USB drives,** each with its own recycle bin, and **favourites** on the home screen.
 - **Built-in viewers** for photos, PDFs, videos, music and text. A 200 MB text file shows its first lines in 55 ms.

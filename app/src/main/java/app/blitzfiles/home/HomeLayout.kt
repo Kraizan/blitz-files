@@ -30,15 +30,15 @@ interface HomeMeasure {
     fun favourite(): Int = 0
     /** What large text adds to the map's height. */
     fun mapGrowth(): Int = 0
-    /** The height of the row of groups, known before the groups are. */
-    fun group(): Int = 0
-    /** How far what is pressed in that row reaches over and under what is seen of it. */
-    fun groupInset(): Int = 0
+    fun collectionsHead(): Heading = recentHead()
+    /** The height of the row of collections, known before the collections are. */
+    fun collection(): Int = 0
 }
 
 /**
  * Where everything on home goes. A part that is null is left out. A heading's box is its word's
- * ink, and [seeAll] is what is pressed beside the first, which may reach into the gaps.
+ * ink, and [seeAll] and [seeCollections] are what is pressed beside theirs, which may reach into
+ * the gaps.
  */
 class HomePlan(
     val title: Box, val free: Box, val map: Box?, val recentHead: Box?, val recent: Box?, val typesHead: Box?,
@@ -49,11 +49,12 @@ class HomePlan(
     val cardWidth: Int, val picture: Int, val folded: Boolean, val bottom: Int,
     val seeAll: Box?,
     val favouritesHead: Box? = null, val favourites: Box? = null,
-    val groups: Box? = null,
+    val collectionsHead: Box? = null, val seeCollections: Box? = null,
+    val collections: Box? = null,
 ) {
     /** Every part on screen. None overlaps another. */
-    val boxes get() = listOfNotNull(title, free, map, recentHead, recent, groups,
-        favouritesHead, favourites, typesHead) + places + types
+    val boxes get() = listOfNotNull(title, free, map, recentHead, recent, collectionsHead,
+        collections, favouritesHead, favourites, typesHead) + places + types
 }
 
 private const val TYPES = 8
@@ -109,15 +110,15 @@ private const val WORDS_HALF = 10
 fun homePlan(
     width: Int, viewport: Int, density: Float, large: Boolean, hasRecent: Boolean,
     measure: HomeMeasure, hasFavourites: Boolean = false, placeCount: Int = 3,
-    hasGroups: Boolean = false, paired: Boolean = true,
+    hasCollections: Boolean = false, paired: Boolean = true,
 ): HomePlan = HomePlanner(width, viewport, density, large, hasRecent, measure, hasFavourites,
-    placeCount, hasGroups, paired).plan()
+    placeCount, hasCollections, paired).plan()
 
 private class HomePlanner(
     private val width: Int, private val viewport: Int, private val density: Float,
     private val large: Boolean, private val hasRecent: Boolean, private val measure: HomeMeasure,
     private val hasFavourites: Boolean, private val placeCount: Int,
-    private val hasGroups: Boolean,
+    private val hasCollections: Boolean,
     /** The last two places share a row. */
     private val paired: Boolean,
 ) {
@@ -141,17 +142,19 @@ private class HomePlanner(
     private var favouritesHead: Box? = null
     private var favourites: Box? = null
 
-    private var groups: Box? = null
+    private var collectionsHead: Box? = null
+    private var allCollections: Box? = null
+    private var collections: Box? = null
 
-    /**
-     * The row of groups, what is seen of it starting at [top]; returns where that ends. It has no
-     * heading, to stay low.
-     */
-    private fun groupsAt(top: Int): Int {
-        val inset = measure.groupInset()
-        val box = Box(0, top - inset, width, top - inset + measure.group())
-        groups = box
-        return box.bottom - inset
+    /** The collections and their heading, as [recentAt]; returns where they end. */
+    private fun collectionsAt(top: Int): Int {
+        val beside = measure.collectionsHead()
+        val ink = Box(0, top, width, top + beside.ink)
+        collectionsHead = ink
+        allCollections = Box(0, ink.top - beside.over, width, ink.bottom + beside.under)
+        val end = ink.bottom + heading + measure.collection()
+        collections = Box(0, ink.bottom + heading, width, end)
+        return end
     }
 
     /** The favourites and their heading, whose ink starts at [top]; returns where they end. */
@@ -225,13 +228,14 @@ private class HomePlanner(
         val picture = dp(PICTURE)
         var end = if (!hasRecent) bar.bottom
             else recentAt(0, bar.bottom + section, width, picture, heading)
-        if (hasGroups) end = groupsAt(end + mid)
+        if (hasCollections) end = collectionsAt(end + section)
         if (hasFavourites) end = favouritesAt(end + section, heading)
         val named = typesAt(end + section)
         val (kinds, under) = types(named.bottom + heading, if (wide) 4 else 2, dp(LARGE_TILE))
         val (spots, bottom) = places(under + mid, dp(LARGE_PLACE), true)
         return HomePlan(title, bar, null, head, recent, named, kinds, spots, dp(LARGE_CARD), picture,
-            true, bottom + dp(Space.SMALL), all, favouritesHead, favourites, groups)
+            true, bottom + dp(Space.SMALL), all, favouritesHead, favourites,
+            collectionsHead, allCollections, collections)
     }
 
     /** With the map [lower] than it is by itself, to make the title's room. */
@@ -253,7 +257,7 @@ private class HomePlanner(
         y = if (beside) maxOf(y, recentAt(left, top, width - left, picture, heading))
             else if (hasRecent) recentAt(0, y + section, width, picture, heading)
             else y
-        if (hasGroups) y = groupsAt(y + mid)
+        if (hasCollections) y = collectionsAt(y + section)
         if (hasFavourites) y = favouritesAt(y + section, heading)
         var named: Box? = null
         if (viewport >= dp(SHORT)) {
@@ -264,9 +268,11 @@ private class HomePlanner(
         }
         val (kinds, under) = types(y, if (eight) TYPES else 4, dp(if (beside) SHORT_TILE else TILE))
         val (spots, bottom) = places(under + mid, dp(Space.TOUCH), true)
-        // The rows of groups and favourites are scrolled to; the map doesn't give way to them.
+        // The rows of collections and favourites are scrolled to; the map doesn't give way to them.
         var rows = 0
-        if (hasGroups) rows += mid + measure.group() - measure.groupInset() * 2
+        if (hasCollections) {
+            rows += section + measure.collectionsHead().ink + heading + measure.collection()
+        }
         if (hasFavourites) {
             rows += section + measure.favouritesHead().ink + heading + measure.favourite()
         }
@@ -274,7 +280,8 @@ private class HomePlanner(
             chart - dp(WIDE_LEAST_CHART) - measure.mapGrowth())
         if (lower == 0 && !beside && over > 0 && over <= start) return wideWindow(over)
         return HomePlan(title, bar, map, head, recent, named, kinds, spots, dp(WIDE_CARD), picture,
-            false, bottom + dp(Space.SMALL), all, favouritesHead, favourites, groups)
+            false, bottom + dp(Space.SMALL), all, favouritesHead, favourites,
+            collectionsHead, allCollections, collections)
     }
 
     private fun phone(): HomePlan {
@@ -291,7 +298,7 @@ private class HomePlanner(
             else Box(0, bar.bottom + between, width, bar.bottom + between + chart)
         var y = map?.bottom ?: bar.bottom
         if (hasRecent) y = recentAt(0, y + section, width, picture, heading)
-        if (hasGroups) y = groupsAt(y + mid)
+        if (hasCollections) y = collectionsAt(y + section)
         if (hasFavourites) y = favouritesAt(y + section, heading)
         var named = if (small) null else typesAt(y + section)
         y = if (named == null) y + mid else named.bottom + heading
@@ -310,7 +317,8 @@ private class HomePlanner(
             bottom += push
         }
         return HomePlan(title, bar, map, head, recent, named, kinds, spots, dp(NARROW_CARD), picture,
-            folded, bottom + dp(OVER_FIELD - Space.SMALL), all, favouritesHead, favourites, groups)
+            folded, bottom + dp(OVER_FIELD - Space.SMALL), all, favouritesHead, favourites,
+            collectionsHead, allCollections, collections)
     }
 
     /**

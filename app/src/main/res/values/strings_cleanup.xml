@@ -6,11 +6,15 @@
     <string name="large_files_line">100 MB and more</string>
     <string name="old_downloads">Old downloads</string>
     <string name="old_downloads_line">Over 90 days old</string>
+    <string name="old_files">Old files</string>
+    <string name="old_files_line">Not changed in over a year</string>
+    <string name="changed_since">Files changed since they were found were left alone.</string>
     <string name="cleanup_total">%1$s could be freed</string>
     <string name="cleanup_looking">Looking through your files\u2026</string>
     <string name="cleanup_looking_duplicates">Looking for duplicates\u2026</string>
     <string name="cleanup_note">Deleting moves files to the recycle bin. Space is freed when they are deleted from there.</string>
     <string name="cleanup_row">%1$s, %2$s, %3$s</string>
+    <string name="cleanup_row_waiting">%1$s, %2$s</string>
     <string name="nothing_to_free">Nothing to free up</string>
     <string name="nothing_to_free_line">No duplicates, large files or old downloads found.</string>
     <string name="no_cleanup_files">Nothing left here</string>
@@ -30,7 +34,7 @@
     </plurals>
     <string name="similar_photos">Similar photos</string>
     <string name="similar_photos_line">Look almost the same</string>
-    <string name="comparing_photos">Comparing photos\u2026 %1$,d of %2$,d</string>
+    <string name="similar_still_looking">Still looking for similar photos</string>
     <string name="still_comparing">Still comparing</string>
     <string name="still_comparing_line">Photos that look alike show up here as they are found.</string>
     <string name="select_but_best">Select all but the best</string>

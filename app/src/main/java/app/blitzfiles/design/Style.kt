@@ -12,6 +12,10 @@ object Style {
     /** The corner cut from type buttons and recent cards, dp aside and down. */
     const val CORNER = 9
     const val CORNER_HIGH = 36
+    /** A scroll thumb's bar and what keeps it from the edge, and its bubble's cut, dp. */
+    const val THUMB_WIDE = 8
+    const val THUMB_INSET = 4
+    const val BUBBLE_CUT = 12
     /** The end of the search field and of chips, dp aside. */
     const val FIELD_CUT = 13
     const val CHIP_CUT = 9

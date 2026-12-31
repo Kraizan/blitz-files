@@ -8,15 +8,19 @@ import app.blitzfiles.NativeCore
 import app.blitzfiles.archive.archiveListing
 import app.blitzfiles.core.Bin
 import app.blitzfiles.core.Listing
+import app.blitzfiles.core.Order
 import app.blitzfiles.core.PackedList
 import app.blitzfiles.core.Perf
 import app.blitzfiles.core.Prefs
 import app.blitzfiles.core.SORT_SIZE
 import app.blitzfiles.core.Work
 import app.blitzfiles.home.Category
+import app.blitzfiles.home.CategoryFiles
 import app.blitzfiles.home.homeRecent
 import app.blitzfiles.home.queryCategory
+import app.blitzfiles.home.storedCollection
 import app.blitzfiles.ops.Operations
+import app.blitzfiles.similar.AlikeList
 
 /** Rows laid out before a list is shown: a little more than a screenful. */
 internal const val FIRST_ROWS = 20
@@ -80,6 +84,7 @@ class Lister(
         dir: ByteArray, id: Int, prepareFrom: Int, signal: CancellationSignal,
         ready: Prefetch? = null, disk: Boolean = false, done: (Found) -> Unit,
     ) {
+        if (AlikeList.pathOf(dir) != null) return listAlike(dir, id, disk, done)
         if (ready != null) {
             val use = use@{
                 if (id != navigation || activity.isDestroyed) return@use
@@ -105,6 +110,12 @@ class Lister(
                 val listing = Listing(null, PackedList(known.list), category = category)
                 listing.dates = known.dates
                 Found(listing, Source.MEDIA, "0.0").also { it.partial = true }
+            } else if (category == Category.COLLECTION && !disk) {
+                // At once from what is kept, then checked against storage.
+                val order = Prefs.order(activity, dir)
+                categoryFound(category, dir, order,
+                    storedCollection(activity, dir, order.by == SORT_SIZE), Perf.now())
+                    .also { it.partial = true }
             } else if (category != null) {
                 // An error if the query failed; after a cancellation, nothing reads it.
                 fromMedia(category, dir, signal) ?: Found(
@@ -130,6 +141,16 @@ class Lister(
                 if (arranged.unchecked) Work.check.execute { check(arranged.listing, id) }
             }
         }
+    }
+
+    /** The file at once, then, asked to read again, what is like it. */
+    private fun listAlike(place: ByteArray, id: Int, again: Boolean, done: (Found) -> Unit) {
+        fun deliver(listing: Listing, partial: Boolean) {
+            if (id != navigation || activity.isDestroyed) return
+            done(Found(listing, Source.MEDIA, "").also { it.partial = partial })
+        }
+        if (again) AlikeList.find(activity, place) { deliver(it, partial = false) }
+        else Work.main.post { deliver(AlikeList.alone(place), partial = true) }
     }
 
     /**
@@ -208,12 +229,18 @@ class Lister(
         } catch (e: OperationCanceledException) {
             null
         } ?: return null
+        return categoryFound(category, place, order, files, start)
+    }
+
+    private fun categoryFound(
+        category: Category, place: ByteArray, order: Order, files: CategoryFiles, start: Long,
+    ): Found {
         val listing = Listing(null, PackedList(files.list), category = category)
         listing.order = order
         listing.dates = files.dates
         listing.sizes = files.sizes
         listing.sets = files.sets
-        if (category == Category.GROUP) listing.group = place
+        if (category == Category.COLLECTION) listing.collection = place
         return Found(listing, Source.MEDIA, Perf.ms(start))
     }
 

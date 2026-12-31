@@ -6,85 +6,53 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.text.TextPaint
 import android.util.TypedValue
-import android.view.Gravity
 import android.view.View
-import android.view.accessibility.AccessibilityNodeInfo
-import android.widget.HorizontalScrollView
-import android.widget.LinearLayout
-import android.widget.TextView
-import androidx.annotation.ColorRes
 import androidx.recyclerview.widget.RecyclerView
 import app.blitzfiles.R
 import app.blitzfiles.cleanup.copiesHeading
 import app.blitzfiles.core.Dates
 import app.blitzfiles.core.Listing
-import app.blitzfiles.design.Slant
+import app.blitzfiles.design.CHIP_GAP
+import app.blitzfiles.design.CHIP_PAD
+import app.blitzfiles.design.RADIO_ROLE
+import app.blitzfiles.design.SidewaysRow
 import app.blitzfiles.design.Space
 import app.blitzfiles.design.Style
 import app.blitzfiles.design.dp
-import app.blitzfiles.design.pressSlant
+import app.blitzfiles.design.filterChip
+import app.blitzfiles.design.paintChip
 import app.blitzfiles.home.Category
+import app.blitzfiles.search.Kind
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 
-private val CHIPS = listOf(
-    Category.RECENT to R.string.all,
-    Category.RECENT_DOWNLOADS to R.string.downloads,
-    Category.RECENT_IMAGES to R.string.images,
-    Category.RECENT_DOCUMENTS to R.string.documents,
-    Category.RECENT_VIDEOS to R.string.videos,
+/** The chips of the full list, in order. Those of one kind of file have its colour. */
+internal val RECENT_CHIPS = listOf(
+    Triple(Category.RECENT, R.string.all, null),
+    Triple(Category.RECENT_DOWNLOADS, R.string.downloads, null),
+    Triple(Category.RECENT_IMAGES, R.string.images, Kind.IMAGES),
+    Triple(Category.RECENT_DOCUMENTS, R.string.documents, Kind.DOCUMENTS),
+    Triple(Category.RECENT_VIDEOS, R.string.videos, Kind.VIDEOS),
 )
 
 /** The chips of the full list of recent files: one is on. */
 class RecentChips(private val context: Context, private val onPick: (Category) -> Unit) {
-    private val row = LinearLayout(context).apply {
-        setPadding(context.dp(Space.EDGE), 0, context.dp(Space.SMALL), 0)
-    }
-
-    val view = HorizontalScrollView(context).apply {
-        isHorizontalScrollBarEnabled = false
-        addView(row)
-    }
+    val view = SidewaysRow(context, end = Space.SMALL)
 
     private var on = Category.RECENT
 
-    private val chips = CHIPS.map { (category, label) ->
-        category to TextView(context).apply {
-            setText(label)
-            textSize = Style.SECONDARY
-            typeface = Style.BOLD
-            gravity = Gravity.CENTER
-            minHeight = context.dp(Space.TOUCH)
-            minWidth = context.dp(Space.TOUCH)
-            setOnClickListener { if (category != on) onPick(category) }
-            val lean = context.dp(Style.CHIP_CUT).toFloat()
-            foreground = context.pressSlant(lean, lean, context.dp(Style.CHIP_INSET))
-            accessibilityDelegate = object : View.AccessibilityDelegate() {
-                override fun onInitializeAccessibilityNodeInfo(
-                    host: View, info: AccessibilityNodeInfo,
-                ) {
-                    super.onInitializeAccessibilityNodeInfo(host, info)
-                    info.className = "android.widget.RadioButton"
-                    info.isSelected = category == on
-                }
-            }
-            row.addView(this, LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, context.dp(Space.TOUCH),
-            ).apply { marginEnd = context.dp(Space.SMALL) })
-        }
+    private val chips = RECENT_CHIPS.map { (category, label, kind) ->
+        val chip = filterChip(context, RADIO_ROLE) { if (category != on) onPick(category) }
+        chip.setText(label)
+        view.addChip(chip, CHIP_GAP)
+        Triple(category, chip, kind?.icon)
     }
 
     fun show(category: Category) {
         on = category
-        for ((of, chip) in chips) {
-            val checked = of == category
-            @ColorRes val ink = if (checked) R.color.on_strong else R.color.ink
-            chip.setTextColor(context.getColor(ink))
-            val cut = context.dp(Style.CHIP_CUT).toFloat()
-            chip.background = Slant(context.getColor(
-                if (checked) R.color.strong else R.color.panel), cut, cut, context.dp(Style.CHIP_INSET))
-            chip.setPadding(context.dp(Space.EDGE), 0, context.dp(Space.EDGE), 0)
+        for ((of, chip, icon) in chips) {
+            paintChip(chip, icon, of == category, context.dp(CHIP_PAD))
         }
     }
 }

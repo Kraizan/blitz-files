@@ -16,7 +16,6 @@ import android.util.TypedValue
 import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
-import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -39,6 +38,7 @@ import app.blitzfiles.core.markText
 import app.blitzfiles.core.originName
 import app.blitzfiles.design.Fonts
 import app.blitzfiles.design.Frame
+import app.blitzfiles.design.SidewaysRow
 import app.blitzfiles.design.Space
 import app.blitzfiles.design.Style
 import app.blitzfiles.design.TapView
@@ -54,9 +54,8 @@ import app.blitzfiles.design.windowWidth
 import app.blitzfiles.favourites.Favourite
 import app.blitzfiles.favourites.FavouritesRow
 import app.blitzfiles.design.cutChipHeight
-import app.blitzfiles.design.cutChipInset
-import app.blitzfiles.groups.GroupsRow
-import app.blitzfiles.groups.HomeGroup
+import app.blitzfiles.collections.CollectionsRow
+import app.blitzfiles.collections.HomeCollection
 import app.blitzfiles.ops.textButton
 import app.blitzfiles.preview.PlayMark
 import app.blitzfiles.preview.Thumbnails
@@ -494,9 +493,9 @@ class HomeView(
     shortcuts: List<HomePlace>,
     /** The area that isn't a list of files was pressed, with what it shows of itself. */
     private val onOther: (size: String) -> Unit,
-    /** A group was pressed, or held. */
-    private val onGroup: (HomeGroup) -> Unit,
-    private val onGroupHeld: (HomeGroup) -> Unit,
+    /** A collection was pressed, or held. */
+    private val onCollection: (HomeCollection) -> Unit,
+    private val onCollectionHeld: (HomeCollection) -> Unit,
 ) {
     private val rootPath = String(root, Charsets.UTF_8)
     private val typeNames = activity.resources.getStringArray(R.array.type_names)
@@ -556,25 +555,26 @@ class HomeView(
     private val recentHead = heading(R.string.recent)
 
     /** Its target reaches over the gaps above and below the heading it shares a line with. */
-    private val seeAll = activity.textButton(activity.getString(R.string.see_all)) {
-        onOpenPlace(Category.RECENT.place)
-    }.apply {
-        setTextColor(activity.getColor(R.color.strong))
-        minWidth = activity.dp(SEE_ALL_WIDE)
-        // Ahead of the cards where it reaches over them.
-        translationZ = 1f
+    private fun seeAllOf(place: ByteArray) =
+        activity.textButton(activity.getString(R.string.see_all)) { onOpenPlace(place) }.apply {
+            setTextColor(activity.getColor(R.color.strong))
+            minWidth = activity.dp(SEE_ALL_WIDE)
+            // Ahead of what it reaches over.
+            translationZ = 1f
+        }
+
+    private val seeAll = seeAllOf(Category.RECENT.place)
+
+    private val collectionsHead = heading(R.string.collections)
+    private val seeCollections = seeAllOf(Category.COLLECTION.place).apply {
+        contentDescription = activity.getString(R.string.see_all_collections)
     }
 
-    private val strip = LinearLayout(activity).apply {
-        setPadding(activity.dp(Space.EDGE), 0, activity.dp(Space.EDGE), 0)
-    }
-
-    private val recent = HorizontalScrollView(activity).apply {
+    private val recent = SidewaysRow(activity).apply {
         id = R.id.home_recent
         contentDescription = activity.getString(R.string.recent)
-        isHorizontalScrollBarEnabled = false
-        addView(strip)
     }
+    private val strip = recent.row
 
     private val typesHead = heading(R.string.file_types)
 
@@ -599,9 +599,9 @@ class HomeView(
     private var shownPlaces = ""
     private var shownShortcuts = emptyList<HomePlace>()
 
-    private val groups = GroupsRow(activity, onGroup, onGroupHeld)
-    /** Room is kept for the row of groups. */
-    private var grouped = false
+    private val collections = CollectionsRow(activity, onCollection, onCollectionHeld)
+    /** Room is kept for the row of collections. */
+    private var collected = false
     private val favouritesHead = heading(R.string.favourites)
     private val favourites = FavouritesRow(activity, onFavourite, onForget,
         { onPress(it.path) }, onPressAbort)
@@ -659,14 +659,20 @@ class HomeView(
                 return tall(free, width)
             }
 
-            override fun recentHead(): Heading {
-                val ink = ink(recentHead)
-                tall(seeAll)
+            private fun beside(head: TextView, button: View): Heading {
+                val ink = ink(head)
+                tall(button)
                 // From the baseline both share.
-                val over = seeAll.baseline + ink.top
+                val over = button.baseline + ink.top
                 return Heading(ink.height(), maxOf(0, over),
-                    maxOf(0, seeAll.measuredHeight - seeAll.baseline - ink.bottom))
+                    maxOf(0, button.measuredHeight - button.baseline - ink.bottom))
             }
+
+            override fun recentHead() = beside(recentHead, seeAll)
+
+            override fun collectionsHead() = beside(collectionsHead, seeCollections)
+
+            override fun collection() = activity.cutChipHeight()
 
             override fun cardText(): Int {
                 val card = strip.getChildAt(0) as RecentThumb? ?: return dp(CARD_TEXT)
@@ -690,10 +696,6 @@ class HomeView(
             override fun favouritesHead() = Heading(ink(favouritesHead).height())
 
             override fun favourite() = tall(favourites.view)
-
-            override fun group() = activity.cutChipHeight(low = true)
-
-            override fun groupInset() = activity.cutChipInset()
         }
 
         /** The bounds of a heading's word, about its baseline. */
@@ -719,6 +721,19 @@ class HomeView(
             return baseline
         }
 
+        /** A heading and what is pressed at its right, on one baseline. */
+        private fun putBeside(view: TextView, button: View, head: Box?) {
+            button.visibility = if (head == null) GONE else VISIBLE
+            if (head == null) {
+                putHeading(view, null)
+                return
+            }
+            tall(button)
+            val wide = button.measuredWidth
+            val top = putHeading(view, head, wide) - button.baseline
+            put(button, Box(head.right - wide, top, head.right, top + button.measuredHeight))
+        }
+
         /** Gives [view] its place, or hides it. */
         private fun put(view: View, box: Box?) {
             view.visibility = if (box == null) GONE else VISIBLE
@@ -739,25 +754,16 @@ class HomeView(
             val hasRecent = hasRecent
             val plan = homePlan(width, viewport, resources.displayMetrics.density,
                 resources.configuration.fontScale >= 1.5f, hasRecent, measures,
-                !favourites.empty, places.size, grouped, paired(shownShortcuts))
+                !favourites.empty, places.size, collected, paired(shownShortcuts))
             cards(plan.cardWidth, plan.picture)
             free.folded = plan.folded
             put(name, plan.title)
             put(free, plan.free)
             put(map, plan.map)
-            val head = plan.recentHead
-            seeAll.visibility = if (head == null) GONE else VISIBLE
-            if (head != null) {
-                tall(seeAll)
-                val wide = seeAll.measuredWidth
-                val baseline = putHeading(recentHead, head, wide)
-                val top = baseline - seeAll.baseline
-                put(seeAll, Box(head.right - wide, top, head.right, top + seeAll.measuredHeight))
-            } else {
-                putHeading(recentHead, null)
-            }
+            putBeside(recentHead, seeAll, plan.recentHead)
             put(recent, plan.recent)
-            put(groups.view, plan.groups)
+            putBeside(collectionsHead, seeCollections, plan.collectionsHead)
+            put(collections.view, plan.collections)
             putHeading(favouritesHead, plan.favouritesHead)
             put(favourites.view, plan.favourites)
             putHeading(typesHead, plan.typesHead)
@@ -785,7 +791,9 @@ class HomeView(
         addView(recentHead)
         addView(seeAll)
         addView(recent)
-        addView(groups.view)
+        addView(collectionsHead)
+        addView(seeCollections)
+        addView(collections.view)
         addView(favouritesHead)
         addView(favourites.view)
         addView(typesHead)
@@ -839,15 +847,15 @@ class HomeView(
         body.requestLayout()
     }
 
-    /** Keeps room for the groups, or gives it up. Not while home is being looked at. */
-    fun reserveGroups(on: Boolean) {
-        if (on == grouped) return
-        grouped = on
+    /** Keeps room for the collections, or gives it up. */
+    fun reserveCollections(on: Boolean) {
+        if (on == collected) return
+        collected = on
         body.requestLayout()
     }
 
-    /** Fills the room kept for the groups, which moves nothing else. */
-    fun showGroups(shown: List<HomeGroup>) = groups.show(shown)
+    /** Fills the room kept for the row, which moves nothing else. */
+    fun showCollections(shown: List<HomeCollection>) = collections.show(shown)
 
     fun showFavourites(shown: List<Favourite>) {
         if (favourites.show(shown)) body.requestLayout()

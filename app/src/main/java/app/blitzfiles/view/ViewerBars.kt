@@ -32,7 +32,7 @@ class ViewerBars(
     val themed: Boolean,
     onWrap: (Boolean) -> Unit,
     onClose: () -> Unit, onShare: () -> Unit, onDelete: () -> Unit, onDetails: () -> Unit,
-    onOpenWith: () -> Unit, onExtract: () -> Unit, onSave: () -> Unit,
+    onMore: () -> Unit, onExtract: () -> Unit, onSave: () -> Unit,
 ) {
     private val ink = if (themed) R.color.ink else R.color.viewer_ink
     private val ground = if (themed) R.color.background else R.color.viewer_bar
@@ -92,7 +92,7 @@ class ViewerBars(
             deleteButton = getChildAt(childCount - 1)
             actionRow = this
             add(R.drawable.ic_info, R.string.details, onDetails)
-            add(R.drawable.ic_more, R.string.open_with, onOpenWith)
+            add(R.drawable.ic_more, R.string.more, onMore)
         })
     }
 

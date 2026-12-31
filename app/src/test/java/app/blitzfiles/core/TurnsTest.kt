@@ -93,6 +93,6 @@ class TurnsTest {
         assertFalse(ran.count == 0L)
         copy.end()
         // It holds up nothing lower.
-        assertEquals(1, Turns.take(Priority.GROUPING) { 1 })
+        assertEquals(1, Turns.take(Priority.READING) { 1 })
     }
 }
