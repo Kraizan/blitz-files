@@ -22,6 +22,10 @@ output-metadata.json
 /notes/
 /native/.cargo/
 
+# Made by .github/*.sh
+/notes.md
+/dist/
+
 # Benchmark runs: only the ones the README quotes are kept
 /compare/results/*
 !/compare/results/*-20261230-045809.*

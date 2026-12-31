@@ -10,6 +10,12 @@ tracking, no internet access, and only about 2.5 MB.
   <img src="docs/images/pdf.png" width="24%" alt="The built-in PDF viewer">
 </p>
 
+## Get it
+
+Download the APK from the [latest release](https://github.com/Kraizan/blitz-files/releases/latest) and
+open it on your phone. Nearly every phone takes `arm64-v8a`; `armeabi-v7a` is for old 32-bit ones.
+Needs Android 11 or newer. What is new: [CHANGELOG.md](CHANGELOG.md)
+
 ## How it compares
 
 <picture>
@@ -79,3 +85,19 @@ echo "sdk.dir=$ANDROID_HOME" > local.properties
 ```
 
 How it works inside: [docs/DESIGN.md](docs/DESIGN.md)
+
+## Release it
+
+Write what changed under "Unreleased" in [CHANGELOG.md](CHANGELOG.md), commit, then:
+
+```sh
+./release.sh minor   # or patch, or major
+```
+
+It raises the version and pushes a tag. GitHub tests, builds, signs and publishes the APKs.
+
+## License
+
+[MIT](LICENSE). The Dela Gothic One font is under the
+[SIL Open Font License](app/src/main/res/raw/ofl_dela.txt), and some archive test files are
+[libarchive's](native/ops/src/archive/testdata/COPYING.libarchive).

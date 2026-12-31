@@ -1,0 +1,73 @@
+# A version tag, which release.sh makes, becomes a release: tested, built, signed and published.
+name: Release
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+
+permissions:
+  contents: read
+
+env:
+  NDK: 29.0.14206865
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: The tag, the app and the changelog name one version
+        run: .github/version.sh "$GITHUB_REF_NAME"
+      - name: Install the NDK and Rust's Android targets
+        run: .github/tools.sh "$NDK"
+      - name: Test the Rust core
+        run: cargo test --locked --workspace
+        working-directory: native
+      - name: Test and lint the app
+        run: ./gradlew testDebugUnitTest lintDebug
+
+  release:
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    # Holds the signing key, and only version tags may use it.
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Install the NDK and Rust's Android targets
+        run: .github/tools.sh "$NDK"
+      - name: Build
+        env:
+          KEYSTORE: ${{ secrets.SIGNING_KEYSTORE }}
+          PROPERTIES: ${{ secrets.SIGNING_PROPERTIES }}
+        run: |
+          signing="$RUNNER_TEMP/signing"
+          mkdir -m 700 "$signing"
+          trap 'rm -rf "$signing"' EXIT
+          printf %s "$KEYSTORE" | base64 -d > "$signing/release.keystore"
+          { printf '%s\n' "$PROPERTIES"; echo "storeFile=$signing/release.keystore"; } > "$signing/keystore.properties"
+          # Nothing about the key may be left in a cache.
+          ./gradlew assembleRelease -Pblitz.signingDir="$signing" --no-configuration-cache --no-daemon
+      - name: Name the files, and check who signed them
+        run: .github/package.sh "$GITHUB_REF_NAME" dist
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "Blitz Files ${GITHUB_REF_NAME#v}" --notes-file notes.md
