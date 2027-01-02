@@ -26,8 +26,6 @@ output-metadata.json
 /notes.md
 /dist/
 
-# Benchmark runs: only the ones the README quotes are kept
-
 # This computer only
 local.properties
 
