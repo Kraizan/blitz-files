@@ -285,7 +285,7 @@ class OperationMessages(
             action = free
         }
         return Message(done, icon, text, error = wrong, action = action, other = other,
-            timed = !wrong && !partly && free == null) {
+            timed = !wrong && !partly) {
             if (Operations.finished === done) {
                 Operations.finished = null
                 actions.render()
@@ -293,14 +293,14 @@ class OperationMessages(
         }
     }
 
-    /** How something ended that Android closed the app after. It stays until swiped away. */
+    /** How something ended that Android closed the app after. A failure stays until sent away. */
     private fun keptMessage(report: Report): Message {
         val wrong = report.problems.isNotEmpty()
         val details = if (!wrong) null else MessageAction(activity.getString(R.string.details)) {
             dialogs.list(report.headline, report.problems)
         }
         return Message(report, if (wrong) R.drawable.ic_warn else R.drawable.ic_check,
-            report.headline, error = wrong, action = details, timed = false) {
+            report.headline, error = wrong, action = details, timed = !wrong) {
             kept = null
             actions.render()
         }

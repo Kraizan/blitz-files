@@ -33,8 +33,8 @@ private const val BADGE_TICK = 18
  * One row, drawn whole. It has one size whatever it shows, so showing something else never asks
  * for a layout.
  *
- * In a folder's list a thread runs down through the marks, which is where a finger slides to pick
- * a range; a picked row's fill and thread are the accent.
+ * A finger slides down the marks to pick a range. In a folder's list, marks of rows picked next to
+ * each other are joined by a thread; nothing leads to a row that isn't picked, or off the list.
  */
 @SuppressLint("ViewConstructor")
 class FileRow(
@@ -75,6 +75,9 @@ class FileRow(
 
     private var picked = false
     private var selecting = false
+    /** Whether the rows above and below are picked too, and this one is. */
+    private var above = false
+    private var below = false
     /** What the mark was last set for, and when it started to slide in, or 0. */
     private var markedFor: RowText? = null
     private var markSince = 0L
@@ -92,12 +95,25 @@ class FileRow(
         if (layoutDirection == LAYOUT_DIRECTION_RTL) x > width - metrics.textLeft
         else x < metrics.textLeft
 
-    /** Selection state, set after [show]. Long press does nothing while [picking]. */
-    fun mark(next: Boolean, inSelection: Boolean, picking: Boolean) {
+    /**
+     * Selection state, set after [show]; [joinAbove] and [joinBelow] say that the neighbour is
+     * picked. Long press does nothing while [picking].
+     */
+    fun mark(
+        next: Boolean, inSelection: Boolean, picking: Boolean,
+        joinAbove: Boolean, joinBelow: Boolean,
+    ) {
         val shown = text ?: return
         val before = markedFor
         markedFor = shown
         isLongClickable = !picking
+        val up = next && joinAbove
+        val down = next && joinBelow
+        if (up != above || down != below) {
+            above = up
+            below = down
+            invalidate()
+        }
         if (next == picked && inSelection == selecting) return
         val same = before != null && shown.samePath(before.listing, before.position)
         markSince = if (next && !picked && same) Perf.now() else 0L
@@ -225,9 +241,12 @@ class FileRow(
         val cellTop = ((height - metrics.cell) / 2).toFloat()
         val left = metrics.side.toFloat()
         if (picked) canvas.drawRect(0f, 0f, w, h, selectedPaint)
-        if (listing?.dir != null && listing?.isResults == false) {
+        if ((above || below) && listing?.dir != null && listing?.isResults == false) {
             val x = left + (metrics.cell - metrics.wire) / 2f
-            canvas.drawRect(x, 0f, x + metrics.wire, h, if (picked) matchPaint else linePaint)
+            if (above) canvas.drawRect(x, 0f, x + metrics.wire, cellTop, matchPaint)
+            if (below) {
+                canvas.drawRect(x, cellTop + metrics.cell, x + metrics.wire, h, matchPaint)
+            }
         }
         if (position > 0 && !picked) {
             canvas.drawRect(metrics.textLeft.toFloat(), 0f, w, metrics.line.toFloat(), linePaint)

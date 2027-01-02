@@ -94,7 +94,7 @@ Packed list format, little-endian, returned by listDir and indexSearch:
   main thread. `out` holds size, mtime-seconds pairs, with -1 for failures.
 - Rows decode their name at bind time. No per-file object is allocated for a listing.
 
-Later additions, all in the Kotlin `Native*` files: indexList (a folder from the index), sortListing,
+Later additions, all in the Kotlin `Native*` files: indexList and indexCountIn (a folder from the index, and how much it holds), sortListing,
 indexSearchFiltered, indexCount, indexCancel, folderSizes and folderSizesCancel; and the file operations: jobStart, jobProgress,
 jobCancel and jobEnd around copy, moveTo, trash, restore, restoreTo and deleteForever, plus rename,
 createDir, listTrash and listLeftovers. Operations return a report with a result per item.
@@ -301,10 +301,14 @@ One look, decided in `design/` and the two `colors.xml`. A later change of look 
 - Headers, one style a level: a screen's title (`SCREEN_TITLE`), a sheet's (`SHEET_TITLE`), a
   section's on a page (`SECTION`), in a list or sheet (`GROUP`), the name a sheet is about
   (`SUBJECT`, or `SUBJECT_LARGE` with a large picture).
-- The folder list alone has a line through the middle of its marks, and a picked row is filled
-  from edge to edge. Sliding down the marks picks a range; anywhere else the list scrolls.
+- In the folder list, marks of rows picked next to each other are joined by a thread, which
+  nothing else draws; a picked row is filled from edge to edge. Sliding down the marks picks a range; anywhere else the list scrolls.
 - Nothing moves on its own. Home is complete in its first frame and nothing on it shifts.
 - A chip is as large selected as not, and nothing beside it moves.
+- A message leaves after 2.5 s, one with something to press after 5 s, longer where
+  accessibility settings ask; a tap or a swipe sends it away. A failure stays until it is.
+- The lightning is the storage bar's break and the head of a running operation's wire
+  (`design/Arc.kt`); it moves only as the numbers do.
 - `DesignRulesTest` fails on a colour, typeface, text size, radius or `dp()` number written in
   code outside `design/`, and on a colour written in a layout. `ColorResourcesTest` checks that
   both themes have every colour and that words stand out from their grounds.

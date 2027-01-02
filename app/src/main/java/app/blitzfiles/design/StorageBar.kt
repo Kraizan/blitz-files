@@ -24,7 +24,9 @@ private const val FREE_TOP = 8f
 private const val FREE_HIGH = 12f
 private const val FREE_ROUND = 6f
 /** The room between what is used and what is free, which the arc crosses. */
-private const val GAP = 24f
+private const val GAP = ARC_LONG + 1
+/** The height of the arc's middle, dp. */
+private const val ARC_AT = 14f
 /** The bar's corners, outer and inner, what parts two segments, and the least of one. */
 private const val OUTER = 7f
 private const val INNER = 3f
@@ -33,8 +35,6 @@ private const val LEAST = 8f
 private const val DOT_RADIUS = 2.5f
 private const val SPARK_STROKE = 1.5f
 private const val GLOW_STROKE = 5f
-/** The arc across [GAP]: how far along, and how far down. */
-private val ARC = floatArrayOf(0f, 14f, 6f, 9f, 9f, 16f, 14f, 11f, 17f, 19f, GAP - 1f, 14f)
 
 /** The colour of a kind of file, as in the storage bar and its legend. */
 @ColorRes
@@ -140,8 +140,7 @@ class StorageBar(context: Context) : View(context) {
         free.set(to, FREE_TOP * density - density / 4, wide - edge.strokeWidth / 2,
             (FREE_TOP + FREE_HIGH) * density)
         if (end <= 0) return
-        arc.moveTo(from, ARC[1] * density)
-        for (i in 2 until ARC.size step 2) arc.lineTo(from + ARC[i] * density, ARC[i + 1] * density)
+        arc.crackle(from, ARC_AT * density, density)
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -155,8 +154,7 @@ class StorageBar(context: Context) : View(context) {
         canvas.restore()
         canvas.drawPath(arc, glow)
         canvas.drawPath(arc, spark)
-        canvas.drawCircle(from, ARC[1] * density, DOT_RADIUS * density, dot)
-        canvas.drawCircle(from + ARC[ARC.size - 2] * density, ARC[1] * density,
-            DOT_RADIUS * density, dot)
+        canvas.drawCircle(from, ARC_AT * density, DOT_RADIUS * density, dot)
+        canvas.drawCircle(from + ARC_LONG * density, ARC_AT * density, DOT_RADIUS * density, dot)
     }
 }

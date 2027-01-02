@@ -188,7 +188,7 @@ class HomeScreen(
         else if (browser.folder?.place?.contentEquals(collectionPlace(id)) == true) browser.reload()
     }
 
-    /** Internal storage, each card and drive, and the recycle bin. */
+    /** Internal storage, each card and drive, Free up space and the recycle bin. */
     private fun places(): List<HomePlace> = buildList {
         add(HomePlace(R.drawable.ic_storage, activity.getString(R.string.internal_storage),
             root, R.id.home_storage))
@@ -197,12 +197,12 @@ class HomeScreen(
                 detail = activity.getString(R.string.volume_free,
                     Formatter.formatShortFileSize(activity, volume.free))))
         }
-        // Nothing in the bin is for another app, and nothing there is deleted on its behalf.
-        if (!Modes.active) add(HomePlace(R.drawable.ic_delete,
-            activity.getString(R.string.recycle_bin), open = actions.bin::openBin))
         if (!Modes.active && Session.pick == null) add(HomePlace(R.drawable.ic_free_up,
             activity.getString(R.string.free_up_space), id = R.id.home_free_up,
             open = actions.cleanup::open))
+        // Nothing in the bin is for another app, and nothing there is deleted on its behalf.
+        if (!Modes.active) add(HomePlace(R.drawable.ic_delete,
+            activity.getString(R.string.recycle_bin), open = actions.bin::openBin))
     }
 
     /** A card or drive has come, gone or changed, and with it which favourites are there. */

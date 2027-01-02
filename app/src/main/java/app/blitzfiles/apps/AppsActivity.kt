@@ -288,7 +288,7 @@ class AppsActivity : Activity(), AppActions {
 
     private fun back(): Boolean {
         when {
-            sheets.showing -> sheets.dismiss()
+            sheets.showing -> sheets.cancel()
             selecting -> {
                 chosen.clear()
                 show()

@@ -26,18 +26,23 @@ import app.blitzfiles.design.surface
 
 /** A legend's square, and an entry's least height, dp. */
 private const val SQUARE = 8
-private const val ENTRY_HIGH = 40
+private const val ENTRY_HIGH = 48
 /** Below this share of the storage free, it is almost full. */
 private const val ALMOST_FULL = 0.05
 
 /** A part of the bar and its legend: [size] is its place in [HomeData.sizes], or -1 for apps. */
-enum class StoragePart(val label: Int, val color: Int, val size: Int, val category: Category?) {
-    VIDEOS(R.string.videos, R.color.storage_video, 1, Category.VIDEOS),
+enum class StoragePart(
+    val label: Int, val color: Int, val size: Int, val category: Category?,
+    /** Its name in the legend, where there is room for three in a line. */
+    val legend: Int = label,
+) {
     APPS(R.string.apps, R.color.storage_apps, -1, null),
+    VIDEOS(R.string.videos, R.color.storage_video, 1, Category.VIDEOS),
     IMAGES(R.string.images, R.color.storage_image, 0, Category.IMAGES),
     AUDIO(R.string.audio, R.color.storage_audio, 2, Category.AUDIO),
     OTHER(R.string.other, R.color.storage_other, 4, Category.OTHER),
-    DOCUMENTS(R.string.documents, R.color.storage_document, 3, Category.DOCUMENTS);
+    DOCUMENTS(R.string.documents, R.color.storage_document, 3, Category.DOCUMENTS,
+        R.string.documents_short);
 
     companion object {
         /** The bytes of each part: apps and system are what the files leave of the used space. */
@@ -80,7 +85,7 @@ class StorageCard(
                 .apply { setBounds(0, 0, context.dp(SQUARE), context.dp(SQUARE)) }, null, null, null)
             compoundDrawablePadding = context.dp(Space.SMALL) * 3 / 4
             foreground = context.pressRounded(Radius.MARK)
-            text = context.getString(part.label)
+            text = context.getString(part.legend)
             isFocusable = true
             val category = part.category
             setOnClickListener {
@@ -96,7 +101,7 @@ class StorageCard(
         orientation = VERTICAL
         surface()
         setPadding(context.dp(Space.EDGE), context.dp(Space.SMALL), context.dp(Space.EDGE),
-            context.dp(Space.SMALL))
+            context.dp(Space.TIGHT))
         isFocusable = true
         setOnClickListener { onFree() }
 
@@ -108,16 +113,9 @@ class StorageCard(
         })
         top.addView(total)
         addView(top, MATCH, WRAP)
-        addView(bar, LayoutParams(MATCH, WRAP).apply { bottomMargin = context.dp(Space.TIGHT) })
+        addView(bar, MATCH, WRAP)
 
-        val scale = resources.configuration.fontScale
-        val columns = if (scale >= 1.8f) 1 else if (scale >= 1.3f) 2 else 3
-        for (row in entries.chunked(columns)) {
-            val line = LinearLayout(context)
-            for (entry in row) line.addView(entry, LayoutParams(0, WRAP, 1f))
-            repeat(columns - row.size) { line.addView(android.view.View(context), LayoutParams(0, 0, 1f)) }
-            addView(line, MATCH, WRAP)
-        }
+        addView(LegendGrid(context, entries), MATCH, WRAP)
     }
 
     /** Null, or a storage not yet counted, leaves the unknown numbers blank. */
@@ -145,7 +143,9 @@ class StorageCard(
         bar.show(bytes, IntArray(bytes.size) { StoragePart.entries[it].color }, data.total)
         StoragePart.entries.forEachIndexed { i, part ->
             val value = Formatter.formatShortFileSize(context, bytes[i])
-            entries[i].text = SpannableStringBuilder(context.getString(part.label)).apply {
+            // A screen reader gets the whole name.
+            entries[i].contentDescription = context.getString(part.label) + " " + value
+            entries[i].text = SpannableStringBuilder(context.getString(part.legend)).apply {
                 append(' ')
                 val from = length
                 append(value)

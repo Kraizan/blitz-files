@@ -12,7 +12,7 @@ import app.blitzfiles.R
 import kotlin.math.ceil
 
 /** The least height of one action, dp. */
-private const val ACTION_HIGH = 58
+private const val ACTION_HIGH = 60
 
 /** One of a bar's actions: an icon over its name. The name is left out where it can't fit. */
 @SuppressLint("ViewConstructor")

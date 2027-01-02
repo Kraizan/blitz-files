@@ -721,6 +721,9 @@ class BrowserViews(
 
     fun hideSheet() = sheets.dismiss()
 
+    /** As [hideSheet], on the user's own say: the sheet slides away. */
+    fun cancelSheet() = sheets.cancel()
+
     /** A sheet's entry: the sheet goes, and then it acts. */
     fun sheetItem(label: Int, icon: Int, checked: Boolean? = null, action: () -> Unit) =
         SheetItem(activity.getString(label), checked, single = false, icon = icon) {

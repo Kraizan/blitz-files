@@ -26,6 +26,7 @@ import app.blitzfiles.design.WRAP
 import app.blitzfiles.design.dp
 import app.blitzfiles.design.iconButton
 import app.blitzfiles.design.spPx
+import app.blitzfiles.design.style
 
 /** The smallest a title gets, sp, before it is shortened. */
 private const val SMALLEST_TITLE = 20f
@@ -50,8 +51,8 @@ class TitleView(context: Context) : TextView(context) {
     private val metrics = Paint.FontMetricsInt()
 
     init {
+        style(TextStyle.SCREEN_TITLE)
         setTextSize(TypedValue.COMPLEX_UNIT_PX, full)
-        setTextColor(context.getColor(R.color.ink))
         isSingleLine = true
         ellipsize = TextUtils.TruncateAt.END
         gravity = Gravity.BOTTOM

@@ -77,4 +77,7 @@ object NativeCore {
 
     /** Packed list from the index for [path], or a packed error if not in index. */
     external fun indexList(path: ByteArray, flags: Int): ByteArray
+
+    /** How many entries [indexList] would give for [path], or less than 0 if not in index. */
+    external fun indexCountIn(path: ByteArray, flags: Int): Int
 }

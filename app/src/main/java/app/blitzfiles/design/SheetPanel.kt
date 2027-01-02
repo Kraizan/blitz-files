@@ -82,7 +82,7 @@ internal class SheetPanel(
 
     private fun back() = Motion.settle(this, false, Motion.SHEET)
 
-    private fun leave() {
+    fun leave() {
         leaving = true
         onLeaving()
         Motion.forget(this)

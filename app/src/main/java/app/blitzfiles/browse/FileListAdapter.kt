@@ -220,8 +220,12 @@ class FileListAdapter(
         row.listing = listing
         row.position = position
         row.show(text)
-        row.mark(selection.isSelected(listing, position), selection.selecting, selection.picking)
+        row.mark(selection.isSelected(listing, position), selection.selecting, selection.picking,
+            picked(position - 1), picked(position + 1))
     }
+
+    private fun picked(i: Int) =
+        i >= 0 && i < listing.list.count && selection.isSelected(listing, i)
 
     class Holder(val row: FileRow) : RecyclerView.ViewHolder(row)
 

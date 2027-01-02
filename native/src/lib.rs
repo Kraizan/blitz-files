@@ -511,6 +511,24 @@ pub extern "system" fn Java_app_blitzfiles_NativeCore_indexCancel<'a>(
     });
 }
 
+/// How many entries the index has in the folder at `path`, or -1 where it can't say.
+#[no_mangle]
+pub extern "system" fn Java_app_blitzfiles_NativeCore_indexCountIn(
+    env: JNIEnv,
+    _class: JClass,
+    path: JByteArray,
+    flags: jint,
+) -> jint {
+    int_call(|| {
+        let path = bytes(&env, &path)?;
+        confine::check(&path)?;
+        current_index()
+            .and_then(|index| index.count_in(&path, flags & FLAG_SHOW_HIDDEN != 0))
+            .map(|count| count.min(jint::MAX as usize) as jint)
+            .ok_or(libc::ENOENT)
+    })
+}
+
 #[no_mangle]
 pub extern "system" fn Java_app_blitzfiles_NativeCore_indexList<'a>(
     env: JNIEnv<'a>,

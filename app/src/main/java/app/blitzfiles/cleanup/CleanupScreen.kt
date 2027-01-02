@@ -1,7 +1,6 @@
 package app.blitzfiles.cleanup
 
 import android.app.Activity
-import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.text.format.Formatter
 import android.view.Gravity
@@ -16,14 +15,13 @@ import app.blitzfiles.browse.EmptyState
 import app.blitzfiles.browse.ScreenHeader
 import app.blitzfiles.browse.Shape
 import app.blitzfiles.core.DOT
-import app.blitzfiles.core.ICON_APK
 import app.blitzfiles.design.Frame
 import app.blitzfiles.design.GroupCard
+import app.blitzfiles.design.Lettering
 import app.blitzfiles.design.MATCH
 import app.blitzfiles.design.Space
 import app.blitzfiles.design.Style
 import app.blitzfiles.design.TextStyle
-import app.blitzfiles.design.TypeArt
 import app.blitzfiles.design.WRAP
 import app.blitzfiles.design.asButton
 import app.blitzfiles.design.dp
@@ -62,7 +60,6 @@ class CleanupScreen(
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
     }
 
-    private val art by lazy { TypeArt(activity) }
 
     /** Shows the screen again with what it was last shown, when the apps' numbers arrive. */
     private var again = {}
@@ -130,9 +127,7 @@ class CleanupScreen(
                 icon = icon(R.drawable.ic_download)),
             section(Section.OLD_FILES, Category.OLD_FILES,
                 activity.getString(R.string.old_files_line), icon = icon(R.drawable.ic_recent)),
-            section(Section.APKS, Category.SPARE_APKS, null) {
-                BitmapDrawable(activity.resources, art.of(ICON_APK, "a.apk", false))
-            },
+            section(Section.APKS, Category.SPARE_APKS, null) { Lettering(activity, "APK") },
             if (bin > 0) Entry(R.string.recycle_bin, bin, "", icon(R.drawable.ic_delete), onOpenBin)
             else null,
             Entry(R.string.unused_apps, apps.bytes, apps.line, icon(R.drawable.ic_apps), apps::open),
@@ -227,7 +222,7 @@ class CleanupScreen(
             val side = activity.dp(Space.PICTURE)
             val icon = entry.icon()
             // A line icon sits inside the room a picture has, so that the words line up.
-            val inset = if (icon is BitmapDrawable) 0 else (side - activity.dp(Style.ICON)) / 2
+            val inset = (side - activity.dp(Style.ICON)) / 2
             val framed = android.graphics.drawable.InsetDrawable(icon, inset)
             framed.setBounds(0, 0, side, side)
             setCompoundDrawablesRelative(framed, null, null, null)

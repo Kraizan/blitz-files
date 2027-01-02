@@ -492,6 +492,21 @@ impl Index {
         from..from + len
     }
 
+    /// How many entries [`Index::list`] would give for the folder, without making them.
+    pub fn count_in(&self, path: &[u8], show_hidden: bool) -> Option<usize> {
+        let rest = path.strip_prefix(self.root.as_slice())?;
+        // As in list.
+        if rest == b"/Android" {
+            return None;
+        }
+        let folder = if rest.is_empty() { ROOT } else { self.folder(path)? };
+        let children = self.children(folder);
+        if show_hidden {
+            return Some(children.len());
+        }
+        Some(children.filter(|&i| self.name(i).first() != Some(&b'.')).count())
+    }
+
     /// The same bytes list_dir would give for the folder, or None if the index can't say.
     pub fn list(&self, path: &[u8], show_hidden: bool) -> Option<Vec<u8>> {
         let rest = path.strip_prefix(self.root.as_slice())?;
@@ -867,6 +882,22 @@ mod tests {
             .map(|m| (index.path(m.4 as u32), index.kind[m.4]))
             .collect();
         packed::pack(found.iter().map(|(path, kind)| (path.as_slice(), *kind)))
+    }
+
+    #[test]
+    fn counts_what_it_would_list() {
+        let mut index = synthetic(0);
+        let folder = index.len() as u32;
+        index.push(b"counted", EntryType::Directory as u8, ROOT);
+        index.push(b".hidden", EntryType::File as u8, folder);
+        index.push(b"seen", EntryType::File as u8, folder);
+        let path = index.path(folder);
+        for hidden in [false, true] {
+            let listed = index.list(&path, hidden).unwrap();
+            assert_eq!(index.count_in(&path, hidden), Some(Reader::new(&listed).unwrap().count()));
+        }
+        assert_eq!(index.count_in(&path, false), Some(1));
+        assert_eq!(index.count_in(b"/elsewhere", false), None);
     }
 
     #[test]

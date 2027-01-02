@@ -134,7 +134,7 @@ private class Tile(context: Context, private val about: About) : View(context) {
         }
         val text = if (counted) about.count.toString() else markText(about.name).orEmpty()
         // Room at both sides, whatever the letters.
-        val room = w - Space.SMALL * resources.displayMetrics.density
+        val room = w - Space.MID * resources.displayMetrics.density
         val wide = ink.measureText(text)
         if (wide > room) ink.textSize *= room / wide
         canvas.drawText(text, w / 2, h / 2 - (ink.ascent() + ink.descent()) / 2, ink)
@@ -161,6 +161,13 @@ class Sheets(
 
     val showing get() = shown != null
 
+    /** The user's own way out, by the scrim or Back: it leaves as it came, downwards. */
+    fun cancel() {
+        val panel = (shown as? ViewGroup)?.getChildAt(0) as? SheetPanel ?: return dismiss()
+        panel.leave()
+    }
+
+    /** Gone at once: something else takes its place, or its button is about to act. */
     fun dismiss() {
         val open = release() ?: return
         host.removeView(open)
@@ -218,6 +225,8 @@ class Sheets(
             maxLines = 2
             ellipsize = TextUtils.TruncateAt.END
         }
+        // Nothing will ever stand under the name: it stands beside the mark's middle.
+        if (meta == null && about.later == null) under.visibility = View.GONE
         words.put(under)
         row.addView(words, LinearLayout.LayoutParams(0, WRAP, 1f).apply {
             marginStart = activity.dp(Frame.TILE_GAP)
@@ -491,7 +500,7 @@ class Sheets(
             clipChildren = false
             addView(content)
         }
-        scrim.setOnClickListener { if (shown === scrim) dismiss() }
+        scrim.setOnClickListener { if (shown === scrim) cancel() }
         scrim.addView(panel, FrameLayout.LayoutParams(MATCH, WRAP,
             Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
         place(panel, host.rootWindowInsets)

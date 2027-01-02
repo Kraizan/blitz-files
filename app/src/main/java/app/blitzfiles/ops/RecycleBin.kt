@@ -81,6 +81,7 @@ class BinScreen(
         activity.textPaint(TextStyle.DETAIL_STRONG)
     }
     private val dates = Dates()
+    private val namePaint by lazy { activity.textPaint(TextStyle.ITEM) }
     private val adapter = Adapter()
 
     private val header = ScreenHeader(activity).apply {
@@ -341,7 +342,9 @@ class BinScreen(
         if (item.incomplete) detail = activity.getString(R.string.partly_deleted_detail, detail)
         val title = titles[keyOf(item.id)]
         if (title != null && from != null) detail = titled(title, from, item.deletedAt)
-        val name = nameOf(item)
+        // On one line, as in a folder's list, with its start and its ending kept.
+        val name = TextUtils.ellipsize(nameOf(item), namePaint, wordsWidth(),
+            TextUtils.TruncateAt.MIDDLE).toString()
         return twoLines(name, detail, activity.getColor(
             if (keyOf(item.id) in selected) R.color.ink else R.color.ink_soft))
     }
@@ -350,14 +353,15 @@ class BinScreen(
     private fun titled(title: String, from: String, deletedAt: Long?): String {
         val parts = listOfNotNull(Part(activity.getString(R.string.bin_from, from), 0),
             deletedAt?.let { Part(activity.getString(R.string.bin_deleted, dates.day(it)), 1) })
-        // Beside the edges, the picture and its gap.
-        val width = activity.listWidth() -
-            activity.dp(Space.EDGE * 2 + Space.PICTURE + Space.PICTURE_GAP)
-        return titleLine(title, parts, width.toFloat(), detailPaint.textSize * LEAST_TITLE,
+        return titleLine(title, parts, wordsWidth(), detailPaint.textSize * LEAST_TITLE,
             detailPaint::measureText, { text, room ->
                 TextUtils.ellipsize(text, detailPaint, room, TextUtils.TruncateAt.END).toString()
             })
     }
+
+    /** What a row has for words: beside the edges, the picture and its gap. */
+    private fun wordsWidth() = (activity.listWidth() -
+        activity.dp(Space.EDGE * 2 + Space.PICTURE + Space.PICTURE_GAP)).toFloat()
 
     // The touch listener only notes the item; the click is the view's own.
     @SuppressLint("ClickableViewAccessibility")
@@ -403,7 +407,8 @@ class BinScreen(
             picked = keyOf(next.id) in selected
             text = describe(next)
             // In full for TalkBack, which the line may not be.
-            contentDescription = titles[keyOf(next.id)]?.let { "${nameOf(next)}, $it, $text" }
+            contentDescription = listOfNotNull(nameOf(next), titles[keyOf(next.id)],
+                text.substring(text.indexOf('\n') + 1)).joinToString()
             fill.alpha = if (picked) 255 else 0
             // Under the mark, the empty space keeps the words where they are.
             picture.hidden = picked

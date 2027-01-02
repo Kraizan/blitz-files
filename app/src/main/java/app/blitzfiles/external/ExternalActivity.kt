@@ -86,7 +86,7 @@ class ExternalActivity : MainActivity() {
         super.onCreate(savedInstanceState)
         val refused = request as? Request.Refused ?: return
         Toast.makeText(this, if (refused.tooMany) getString(R.string.too_many, MOST_ITEMS)
-            else getString(R.string.cannot_open_file), Toast.LENGTH_LONG).show()
+            else getString(R.string.cannot_open_file), Toast.LENGTH_SHORT).show()
         finish()
     }
 
@@ -359,7 +359,7 @@ class ExternalActivity : MainActivity() {
                 visit.shown = shown
                 if (shown != null) display()
                 else {
-                    Toast.makeText(app, failure, Toast.LENGTH_LONG).show()
+                    Toast.makeText(app, failure, Toast.LENGTH_SHORT).show()
                     finish()
                 }
             }
@@ -372,7 +372,7 @@ class ExternalActivity : MainActivity() {
         val shown = visit.shown ?: return
         if (!isArchiveName(shown.path)) {
             if (!parts.opener.show(shown.path)) {
-                Toast.makeText(this, R.string.cannot_show_kind, Toast.LENGTH_LONG).show()
+                Toast.makeText(this, R.string.cannot_show_kind, Toast.LENGTH_SHORT).show()
                 finish()
             }
             return

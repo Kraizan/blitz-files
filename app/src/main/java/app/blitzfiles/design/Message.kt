@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Path
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.MotionEvent
@@ -15,20 +16,24 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.annotation.ColorRes
 import androidx.annotation.DrawableRes
 import app.blitzfiles.R
 import app.blitzfiles.ops.Progress
 import kotlin.math.abs
 
-/** The progress bar's height, dp. */
-private const val PROGRESS_HIGH = 4
+/** The progress wire: how high its view is, how thick it and its spark are, and its dot, dp. */
+private const val PROGRESS_HIGH = 2 * ARC_REACH.toInt() + 4
+private const val WIRE_WIDE = 3f
+private const val SPARK_WIDE = 1.5f
+private const val DOT_RADIUS = 3f
 /** The button: its least width and how far its fill stands in, dp. */
 private const val BUTTON_WIDE = 66
 private const val BUTTON_INSET = 4
 private const val ICON_SIDE = 20
 /** How long a message stays, without and with something to press, before the system's say. */
-private const val SHORT = 4000
-private const val LONG = 8000
+private const val SHORT = 2500
+private const val LONG = 5000
 /** How soon to look again at one that may not leave yet. */
 private const val AGAIN = 1000L
 
@@ -195,7 +200,7 @@ class MessageView(private val activity: Activity) : FrameLayout(activity) {
         if (action != null && (before?.key !== next.key || of(before)?.label != action.label)) {
             button.text = action.label
             button.setTextColor(context.getColor(when {
-                action.plain -> if (next.error) R.color.on_danger else R.color.ink
+                action.plain -> if (next.error) R.color.on_danger else R.color.accent
                 next.error -> R.color.danger
                 else -> R.color.on_accent
             }))
@@ -367,21 +372,33 @@ class MessageView(private val activity: Activity) : FrameLayout(activity) {
                     alpha = 1 - minOf(1f, abs(translationX) / width)
                 }
             }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> if (dragging) {
+            // A tap on the words sends it away, as a swipe does.
+            MotionEvent.ACTION_UP -> if (!dragging && shown?.dismissible == true) dismiss()
+                else if (dragging) {
+                    dragging = false
+                    val far = abs(translationX) > width / 3f
+                    translationX = 0f
+                    alpha = 1f
+                    if (far) dismiss()
+                }
+            MotionEvent.ACTION_CANCEL -> if (dragging) {
                 dragging = false
-                val far = abs(translationX) > width / 3f
                 translationX = 0f
                 alpha = 1f
-                if (far && event.actionMasked == MotionEvent.ACTION_UP) dismiss()
             }
         }
         // A touch on the message is not one on the list under it.
         return true
     }
 
+    /** A wire with the [crackle] at its head, which moves only as the work does. */
     private inner class Progress : View(activity) {
-        private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = context.getColor(R.color.outline) }
-        private val done = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = context.getColor(R.color.accent) }
+        private val density = resources.displayMetrics.density
+        private val track = wire(R.color.outline, WIRE_WIDE)
+        private val done = wire(R.color.accent, WIRE_WIDE)
+        private val spark = wire(R.color.accent, SPARK_WIDE)
+        private val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = context.getColor(R.color.accent) }
+        private val arc = Path()
         var fraction = 0f
             set(value) {
                 field = value.coerceIn(0f, 1f)
@@ -389,10 +406,30 @@ class MessageView(private val activity: Activity) : FrameLayout(activity) {
                 invalidate()
             }
 
+        private fun wire(@ColorRes color: Int, wide: Float) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            this.color = context.getColor(color)
+            style = Paint.Style.STROKE
+            strokeWidth = wide * density
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+
         override fun onDraw(canvas: Canvas) {
-            val round = height / 2f
-            canvas.drawRoundRect(0f, 0f, width.toFloat(), height.toFloat(), round, round, track)
-            canvas.drawRoundRect(0f, 0f, width * fraction, height.toFloat(), round, round, done)
+            val middle = height / 2f
+            val inset = DOT_RADIUS * density
+            canvas.drawLine(inset, middle, width - inset, middle, track)
+            val head = inset + (width - 2 * inset) * fraction
+            val from = head - ARC_LONG * density
+            // Too little done yet for the crackle: the dot alone leads.
+            if (from > inset) {
+                canvas.drawLine(inset, middle, from, middle, done)
+                arc.rewind()
+                arc.crackle(from, middle, density)
+                canvas.drawPath(arc, spark)
+            } else {
+                canvas.drawLine(inset, middle, head, middle, done)
+            }
+            canvas.drawCircle(head, middle, DOT_RADIUS * density, dot)
         }
     }
 }

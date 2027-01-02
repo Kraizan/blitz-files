@@ -80,7 +80,7 @@ class BackNavigation(
 
     fun back() {
         when {
-            views.sheetShown -> views.hideSheet()
+            views.sheetShown -> views.cancelSheet()
             opener.showing -> opener.close()
             actions.review?.showing == true -> actions.review?.back()
             actions.naming.naming -> actions.naming.cancelNaming()

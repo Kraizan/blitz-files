@@ -10,6 +10,7 @@
     <string name="videos">Videos</string>
     <string name="audio">Audio</string>
     <string name="documents">Documents</string>
+    <string name="documents_short">Docs</string>
     <string name="downloads">Downloads</string>
     <string name="apps">Apps</string>
     <string name="free_sentence">%1$s free of %2$s.</string>

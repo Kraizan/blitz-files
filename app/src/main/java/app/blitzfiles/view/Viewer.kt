@@ -541,7 +541,7 @@ class Viewer(
         val bytes = file ?: return
         if (views.sheetShown) return
         val name = String(nameIn(bytes), Charsets.UTF_8)
-        val entries = arrayListOf(views.sheetItem(R.string.open_with, R.drawable.ic_more, action = ::openWith))
+        val entries = arrayListOf(views.sheetItem(R.string.open_with, R.drawable.ic_apps, action = ::openWith))
         // A copy is no file of the user's to keep the path of.
         val copy = isArchiveCopy(activity, bytes) || isIncomingCopy(activity, bytes)
         if (!copy && AlikeList.offered(activity, bytes)) {

@@ -2,7 +2,6 @@ package app.blitzfiles.view.pdf
 
 import android.annotation.SuppressLint
 import android.content.Context
-import android.graphics.drawable.ColorDrawable
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
@@ -31,14 +30,14 @@ internal class PasswordPanel(context: Context, private val submit: (String) -> U
         hint = context.getString(R.string.pdf_password)
         style(TextStyle.ENTRY, R.color.viewer_ink)
         setHintTextColor(context.getColor(R.color.viewer_ink_soft))
-        background = ColorDrawable(context.getColor(R.color.viewer_surface))
+        background = context.rounded(R.color.viewer_surface, Radius.PILL)
         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
         imeOptions = EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
         importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
         isSaveEnabled = false
         minHeight = context.dp(Space.TOUCH)
-        setPadding(context.dp(Space.MID), context.dp(Space.SMALL),
-            context.dp(Space.MID), context.dp(Space.SMALL))
+        setPadding(context.dp(Space.EDGE), context.dp(Space.SMALL),
+            context.dp(Space.EDGE), context.dp(Space.SMALL))
         setOnEditorActionListener { _, action, _ ->
             if (action == EditorInfo.IME_ACTION_DONE) send()
             true

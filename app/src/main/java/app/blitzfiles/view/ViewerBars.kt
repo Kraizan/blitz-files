@@ -1,13 +1,12 @@
 package app.blitzfiles.view
 
 import android.app.Activity
-import android.content.res.ColorStateList
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.StateListDrawable
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
-import android.widget.CheckBox
+import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -18,6 +17,8 @@ import app.blitzfiles.design.ActionButton
 import app.blitzfiles.design.ActionRow
 import app.blitzfiles.design.Motion
 import app.blitzfiles.design.Space
+import app.blitzfiles.design.Style
+import app.blitzfiles.design.Switch
 import app.blitzfiles.design.TextStyle
 import app.blitzfiles.design.WRAP
 import app.blitzfiles.design.dp
@@ -37,13 +38,29 @@ class ViewerBars(
     private val ink = if (themed) R.color.ink else R.color.viewer_ink
     private val ground = if (themed) R.color.background else R.color.viewer_bar
 
-    private val wrapLines = CheckBox(activity).apply {
+    private var wrapping = false
+
+    /** "Wrap lines" beside the switch that settings have. */
+    private val wrapLines = TextView(activity).apply {
         setText(R.string.text_wrap)
         style(TextStyle.DETAIL, ink)
-        buttonTintList = ColorStateList.valueOf(activity.getColor(ink))
+        gravity = Gravity.CENTER_VERTICAL
         minHeight = activity.dp(Space.TOUCH)
+        compoundDrawablePadding = activity.dp(Space.SMALL)
         visibility = View.GONE
-        setOnClickListener { onWrap(isChecked) }
+        isFocusable = true
+        setOnClickListener {
+            wrap(!wrapping)
+            onWrap(wrapping)
+        }
+        accessibilityDelegate = object : View.AccessibilityDelegate() {
+            override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
+                super.onInitializeAccessibilityNodeInfo(host, info)
+                info.className = "android.widget.Switch"
+                info.isCheckable = true
+                info.isChecked = wrapping
+            }
+        }
     }
 
     private val name = words(TextStyle.ITEM, ink).apply {
@@ -142,7 +159,12 @@ class ViewerBars(
     /** The "Wrap lines" switch, or none where [on] is null. */
     fun wrap(on: Boolean?) {
         wrapLines.visibility = if (on == null) View.GONE else View.VISIBLE
-        if (on != null) wrapLines.isChecked = on
+        if (on == null) return
+        wrapping = on
+        val mark = Switch(activity, on).apply {
+            setBounds(0, 0, activity.dp(Style.SWITCH_WIDE), activity.dp(Style.SWITCH_HIGH))
+        }
+        wrapLines.setCompoundDrawablesRelative(null, null, mark, null)
     }
 
     fun title(text: CharSequence) {

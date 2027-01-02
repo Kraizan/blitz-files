@@ -10,6 +10,7 @@ import android.text.TextPaint
 import android.text.TextUtils
 import android.text.format.Formatter
 import android.util.TypedValue
+import app.blitzfiles.NativeCore
 import app.blitzfiles.R
 import app.blitzfiles.cleanup.isBest
 import app.blitzfiles.core.DOT
@@ -130,6 +131,8 @@ class RowText(
     val mark: Path?,
     val size: Long,
     val modified: Long,
+    /** How many things a folder holds by the index, or -1. */
+    val held: Int,
     val detail: String,
     val detailLayout: Layout?,
     /** The file to take a thumbnail from, for images and videos. */
@@ -259,8 +262,9 @@ class RowFactory(
         nameNs += Perf.now() - from
         from = Perf.now()
         val sorted = listing.sizes?.get(i)
+        val held = if (icon == ICON_FOLDER && !grid) held(listing, i) else -1
         val unchanged = same != null && same.size == size && same.modified == modified &&
-            same.listing.sizes?.get(same.position) == sorted &&
+            same.held == held && same.listing.sizes?.get(same.position) == sorted &&
             same.listing.folderTotals == listing.folderTotals &&
             isBest(listing, i) == isBest(same.listing, same.position) &&
             !listing.isExtra(i) && !same.listing.isExtra(same.position) &&
@@ -289,6 +293,8 @@ class RowFactory(
                     // Sorted by size, a folder says what it holds.
                     else if (icon == ICON_FOLDER && listing.folderTotals &&
                         listing.order.by == SORT_SIZE) sizeAndDate(ICON_FILE, size, modified)
+                    else if (held >= 0) listOf(Part(context.resources.getQuantityString(
+                        R.plurals.items, held, held), 0)) + sizeAndDate(icon, size, modified)
                     else sizeAndDate(icon, size, modified)
                 said = joined(listOf(Part(lead, 0)) + parts)
                 if (title != null) titleLine(oneLine(title), parts, textWidth.toFloat(),
@@ -309,7 +315,7 @@ class RowFactory(
         val tile = same?.tile ?: art.of(icon, name, grid)
         markNs += Perf.now() - from
         return RowText(listing, i, width, name, icon, nameLayout, ranges, mark, size, modified,
-            detail, detailLayout, thumbPath, tile, grid,
+            held, detail, detailLayout, thumbPath, tile, grid,
             line, detailMark, title, said.ifEmpty { detail })
     }
 
@@ -341,6 +347,15 @@ class RowFactory(
             }
             listing.store(row(listing, i, width, old, grid))
         }
+    }
+
+    /**
+     * How many things folder [i] of a folder's listing holds, as the index in memory has it:
+     * storage isn't read. -1 where that can't say.
+     */
+    private fun held(listing: Listing, i: Int): Int {
+        if (listing.dir == null || listing.archive != null) return -1
+        return maxOf(-1, NativeCore.indexCountIn(listing.path(i), listing.flags))
     }
 
     /** Where it came from, and its size. */
