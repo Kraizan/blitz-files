@@ -45,7 +45,5 @@
     <color name="play_disc">#0D0D11</color>
     <color name="play_mark">#FFFFFF</color>
     <color name="picker_accent">#1D4FD7</color>
-    <color name="launcher">#0D0D11</color>
-    <color name="launcher_violet">#6A35F0</color>
-    <color name="launcher_yellow">#FFC61A</color>
+    <color name="launcher">#0A1C5C</color>
 </resources>

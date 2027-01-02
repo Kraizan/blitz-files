@@ -5,6 +5,7 @@ version and a date.
 
 ## Unreleased
 
+- A new app icon: a ghost in a hurry, on navy. Notifications carry it too.
 - A new look everywhere: rounded surfaces, the phone's own typeface and a calmer blue, in dark and light. Home shows what fills the phone as one bar by type.
 - Folder rows say how many items they hold. Apps come first in the storage bar, and Free up space stands above the recycle bin.
 - Messages leave sooner, and a tap sends one away.
