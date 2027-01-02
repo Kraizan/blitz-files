@@ -9,7 +9,6 @@
 *.jar binary
 
 # Measured data: no line-by-line diffs, and not counted as code
-compare/results/** -diff linguist-generated
 Cargo.lock linguist-generated
 gradlew linguist-vendored
 gradlew.bat linguist-vendored

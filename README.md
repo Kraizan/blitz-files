@@ -32,7 +32,7 @@ Blitz Files is a file manager for Android. No ads, no tracking, no internet acce
 | Find a file by its name | **19 ms** | 232 ms | 44 ms |
 | Find a folder by its name | **17 ms** | 212 ms | 51 ms |
 
-Median times on a Galaxy S24 at 120 Hz. [Method and raw data](compare/README.md)
+Median times on a Galaxy S24 at 120 Hz.
 
 ## Features
 

@@ -65,7 +65,6 @@ Never claim a number that has not been measured on a real device.
     app/src/test/                       tests that need no phone
     native/                             Rust workspace: the library `blitz`, `core` (listing,
                                         sorting, index, text) and `ops` (file operations, bin)
-    compare/                            timings against other file managers, with results
     docs/                               this page and the README's images
 
 ## Native contract (`NativeCore.kt`, `native/`)
