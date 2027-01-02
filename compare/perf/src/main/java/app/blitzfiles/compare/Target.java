@@ -25,8 +25,9 @@ final class Target {
     static Target of(String name) {
         switch (name) {
             case "blitz":
+                // Its home screen has "Internal storage" below the fold, so it need not be visible.
                 return new Target("app.blitzfiles", ".MainActivity", "file_list",
-                        Want.label("Internal storage"), "search_field");
+                        Want.labelAnywhere("Internal storage"), "search_field");
             case "samsung":
                 return new Target("com.sec.android.app.myfiles", ".ui.MainActivity", "recycler_view",
                         Want.label("Internal storage"), "myfiles_search_src_text");

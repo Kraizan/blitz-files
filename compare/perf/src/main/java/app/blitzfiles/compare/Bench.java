@@ -382,7 +382,7 @@ public class Bench extends Instrumentation {
         } else {
             launch();
             if (app.pkg.equals("app.blitzfiles")) {
-                tap(appear(Want.viewId("app.blitzfiles:id/home_storage")));
+                tap(swipeTo(Want.viewId("app.blitzfiles:id/home_storage")));
             } else {
                 tap(swipeTo(Want.label("Internal storage")));
             }

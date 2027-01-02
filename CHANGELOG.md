@@ -5,6 +5,8 @@ version and a date.
 
 ## Unreleased
 
+- On home, the two lines of the storage legend now sit together instead of far apart.
+
 ## 0.7.0 - 2027-01-02
 
 - A new app icon: a ghost in a hurry, on navy. Notifications carry it too.

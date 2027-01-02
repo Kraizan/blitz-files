@@ -50,7 +50,7 @@ a time. The `clock` column of the raw results says which was used.
 
 | test | input | stops at |
 |---|---|---|
-| `coldStart` | `am start -W` after a force-stop | "Internal storage" on the home screen (Google: it may be below the fold). Also `TotalTime` |
+| `coldStart` | `am start -W` after a force-stop | "Internal storage" on the home screen (Blitz Files and Google: it may be below the fold). Also `TotalTime` |
 | `openFolder10k` | tap `flat10k` in a restarted app; again after Back (`_revisit`) | a `Folder N` or `file_N.ext` row |
 | `openFolder50` | tap `tree/group_0/set_0/invoice_0` | a `word_N.ext` file row |
 | `searchFile` | a whole file name of the search set, set in a restarted app | its row on screen |
@@ -124,18 +124,29 @@ accessibility clock and an earlier test set in `BlitzBench` (with a `.nomedia`, 
 files from the other apps) and in `BlitzSearchTest` at the top of shared storage. Their search times
 cannot be compared with new ones.
 
-The published folder and scrolling times are from `*-053843`: an early build of Blitz Files,
-with the screen at 60 Hz.
+## The published Blitz Files runs
 
-## The published search run
+Blitz Files 0.7.0, 2 January 2027: the APK of the GitHub release as installed.
 
-`*-20261230-234304`: 5 rounds, Blitz Files 0.2.2, screen held at 120 Hz for the run (`min_refresh_rate`;
-the scripts don't change it). Files by Google was newly installed, so it was compiled first
+| run | tests | rounds | screen |
+|---|---|---|---|
+| `*-20270102-181012` | folders and scrolling | 5 | 60 Hz |
+| `*-20270102-190530` | app start | 10 | 120 Hz |
+| `*-20270102-190553` | search | 5 | 120 Hz |
+
+Only Blitz Files was run (`-a blitz`). Its app start now ends at an "Internal storage" row below the fold.
+For start and search the phone's motion smoothness was set to adaptive and `min_refresh_rate` to 120 for
+the run, then both were put back: the pin alone does nothing while the phone is set to 60 Hz. The
+`BlitzBench` folder and scrolling files were not on the phone during these two runs; the search test set
+was.
+
+## The published runs of the other apps
+
+Folders and scrolling: `*-053843`, with the screen at 60 Hz.
+
+Search: `*-20261230-234304`, 5 rounds, screen held at 120 Hz (`min_refresh_rate`; the scripts don't
+change it). Files by Google was newly installed, so it was compiled first
 (`cmd package compile -m speed-profile`), as Android does by itself after some days. My Files listed the
 file out of view in 3 of 5 searches: twice below other results, once behind the keyboard.
 
-## The published app start run
-
-`*-20261230-235607`: 10 rounds with the accessibility clock, Blitz Files 0.2.2, screen held at 120 Hz.
-Blitz Files' first round reads 1,275 ms, but Android logged its home screen as fully drawn after 144 ms:
-the text reached the accessibility service late. It is kept in the results; the median hides it.
+App start: `*-20261230-235607`, 10 rounds with the accessibility clock, screen held at 120 Hz.

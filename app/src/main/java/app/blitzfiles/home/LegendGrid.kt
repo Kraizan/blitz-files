@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.view.View
 import android.view.ViewGroup
+import android.widget.TextView
 import app.blitzfiles.design.Space
 import app.blitzfiles.design.dp
 
@@ -49,6 +50,7 @@ internal class LegendGrid(context: Context, entries: List<View>) : ViewGroup(con
         var line = 0
         for (i in 0 until childCount) {
             val child = getChildAt(i)
+            nearer(child, i / columns, (childCount - 1) / columns)
             val own = minOf(widths[i % columns], width)
             child.measure(MeasureSpec.makeMeasureSpec(own, MeasureSpec.EXACTLY), free)
             line = maxOf(line, child.measuredHeight)
@@ -58,6 +60,23 @@ internal class LegendGrid(context: Context, entries: List<View>) : ViewGroup(con
             }
         }
         setMeasuredDimension(width, height)
+    }
+
+    /**
+     * Each entry is as high as a finger needs, which is much more than its words. The first line's
+     * words stand near its foot and the last line's near its head, so the lines read as one
+     * legend. Padding does it, not gravity: the square is centred between the paddings.
+     */
+    private fun nearer(child: View, line: Int, last: Int) {
+        val text = child as? TextView ?: return
+        val words = text.layout?.height ?: return
+        val spare = maxOf(0, text.minHeight - words)
+        var above = spare / 2
+        if (last > 0 && line == 0) above = maxOf(0, spare - context.dp(Space.TIGHT))
+        if (last > 0 && line == last) above = minOf(spare, context.dp(Space.SMALL))
+        if (text.paddingTop != above || text.paddingBottom != spare - above) {
+            text.setPadding(0, above, 0, spare - above)
+        }
     }
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {

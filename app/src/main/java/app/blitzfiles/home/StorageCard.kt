@@ -115,7 +115,10 @@ class StorageCard(
         addView(top, MATCH, WRAP)
         addView(bar, MATCH, WRAP)
 
-        addView(LegendGrid(context, entries), MATCH, WRAP)
+        // The first line's targets reach up around the bar, which takes no touches of its own.
+        addView(LegendGrid(context, entries), LayoutParams(MATCH, WRAP).apply {
+            topMargin = -context.dp(Space.EDGE)
+        })
     }
 
     /** Null, or a storage not yet counted, leaves the unknown numbers blank. */

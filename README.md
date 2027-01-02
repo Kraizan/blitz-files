@@ -26,25 +26,30 @@ Needs Android 11 or newer. What is new: [CHANGELOG.md](CHANGELOG.md)
 | | Blitz Files | Samsung My Files | Files by Google |
 |---|--:|--:|--:|
 | Start the app | **208 ms** | 264 ms | 336 ms |
-| Open a folder with 10,000 files | **39 ms** | 175 ms | 760 ms |
-| Open it again | **37 ms** | 170 ms | 150 ms |
-| Open a small folder | **39 ms** | 143 ms | 179 ms |
+| Open a folder with 10,000 files | **43 ms** | 175 ms | 760 ms |
+| Open it again | **45 ms** | 170 ms | 150 ms |
+| Open a small folder | **42 ms** | 143 ms | 179 ms |
 | Janky frames while scrolling 10,000 files | **0 %** | 0.43 % | 0.87 % |
 
 | Search | Blitz Files | Samsung My Files | Files by Google |
 |---|--:|--:|--:|
-| Find a file by its name | **21 ms** | 232 ms | 44 ms |
+| Find a file by its name | **19 ms** | 232 ms | 44 ms |
 | Find a folder by its name | **17 ms** | 212 ms | 51 ms |
 
-Medians of 5 runs (10 for app start) on a Samsung Galaxy S24, with the same files and the same input for each app. In 3 of the
-5 file searches, My Files listed other results first and the right file was out of view; its time is from
-the other 2.
+Medians on a Samsung Galaxy S24, with the same files and the same input for each app: 5 runs, 10 for app
+start. Blitz Files is version 0.7.0, timed on 2 January 2027. The other two apps were not run again; their
+times are from 30 December 2026.
+
+App start and search were timed with the screen at 120 Hz, folders and scrolling at 60 Hz, for all three apps.
+
+In 3 of the 5 file searches, My Files listed other results first and the right file was out of view; its
+time is from the other 2.
 
 [Method and raw data](compare/README.md)
 
 ## Why it's faster
 
-Our first version needed 424 ms for the 10,000-file folder. It now takes 39 ms.
+Our first version needed 424 ms for the 10,000-file folder. It now takes 43 ms.
 
 - **It doesn't wait for storage.** Folders open from an index in memory. The real folder is read right
   after, and only what changed is updated.
