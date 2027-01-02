@@ -3,7 +3,6 @@ package app.blitzfiles.view.pdf
 import android.app.Service
 import android.content.Intent
 import android.graphics.Bitmap
-import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.pdf.LoadParams
 import android.graphics.pdf.PdfRenderer
@@ -16,6 +15,7 @@ import android.os.Parcel
 import android.os.ParcelFileDescriptor
 import android.os.Process
 import android.os.SharedMemory
+import app.blitzfiles.R
 
 /**
  * Draws PDFs with [PdfRenderer] in an isolated process: no permissions, no app data, only the file
@@ -132,7 +132,7 @@ class PdfService : Service() {
             }
             val drawn = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
             bitmap = drawn
-            drawn.eraseColor(Color.WHITE)
+            drawn.eraseColor(getColor(R.color.paper))
             val transform = Matrix().apply {
                 setScale(scale, scale)
                 postTranslate(-left, -top)

@@ -1,15 +1,13 @@
 package app.blitzfiles.collections
 
-import app.blitzfiles.design.style
-import app.blitzfiles.design.TextStyle
 import android.app.Activity
 import android.graphics.Canvas
-import android.view.accessibility.AccessibilityNodeInfo
+import android.graphics.drawable.ColorDrawable
 import android.text.TextUtils
 import android.text.format.Formatter
 import android.view.Gravity
 import android.view.View
-import android.view.ViewGroup
+import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -23,22 +21,21 @@ import app.blitzfiles.browse.ScreenHeader
 import app.blitzfiles.browse.Shape
 import app.blitzfiles.core.DOT
 import app.blitzfiles.core.Work
-import app.blitzfiles.design.Frame
-import app.blitzfiles.design.Slant
+import app.blitzfiles.design.ActionButton
+import app.blitzfiles.design.ActionRow
+import app.blitzfiles.design.MATCH
+import app.blitzfiles.design.SelectionMark
 import app.blitzfiles.design.Space
 import app.blitzfiles.design.Style
+import app.blitzfiles.design.TextStyle
+import app.blitzfiles.design.WRAP
 import app.blitzfiles.design.dp
+import app.blitzfiles.design.icon
 import app.blitzfiles.design.iconButton
 import app.blitzfiles.design.pressTint
-import app.blitzfiles.design.tintedIcon
-import app.blitzfiles.design.title
-import app.blitzfiles.ops.ActionButton
-import app.blitzfiles.ops.ActionRow
-import app.blitzfiles.ops.SelectionMark
+import app.blitzfiles.design.style
 import app.blitzfiles.ops.Session
 
-private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
-private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
 private const val OPAQUE = 255
 
 /**
@@ -78,7 +75,7 @@ class CollectionsScreen(
     private val header = ScreenHeader(activity).apply {
         titleOnly()
         title.id = View.NO_ID
-        title.title(activity.getString(R.string.collections))
+        title.text = activity.getString(R.string.collections)
         clearTool { clearSelection() }
     }
 
@@ -175,7 +172,7 @@ class CollectionsScreen(
         if (body.childCount > 1) empty.visibility = View.GONE
         val side = activity.dp(Space.PICTURE)
         val plus = ImageView(activity).apply {
-            setImageDrawable(activity.tintedIcon(R.drawable.ic_new_folder))
+            setImageDrawable(activity.icon(R.drawable.ic_new_folder))
             scaleType = ImageView.ScaleType.CENTER
         }
         rows.addView(row(plus, activity.getString(R.string.new_collection), null).apply {
@@ -184,7 +181,7 @@ class CollectionsScreen(
         val suggested = Suggestions.all.size
         if (suggested > 0) {
             val mark = ImageView(activity).apply {
-                setImageDrawable(activity.tintedIcon(R.drawable.ic_collection))
+                setImageDrawable(activity.icon(R.drawable.ic_collection))
                 scaleType = ImageView.ScaleType.CENTER
             }
             rows.addView(row(mark, activity.getString(R.string.suggested_collections),
@@ -225,8 +222,7 @@ class CollectionsScreen(
         private var picked = false
         private var selecting = false
         private val tick = SelectionMark(activity)
-        private val fill = Slant(activity.getColor(R.color.selected), 0f,
-            activity.dp(Frame.PICKED_CUT).toFloat(), activity.dp(Style.SELECTED_INSET))
+        private val fill = ColorDrawable(activity.getColor(R.color.selected))
         private val name = words(name, TextStyle.ITEM)
         private val detail = detail?.let { words(it, TextStyle.DETAIL) }
 
@@ -260,8 +256,8 @@ class CollectionsScreen(
             picture.visibility = if (on) View.INVISIBLE else View.VISIBLE
             // Its room is kept, so that nothing moves.
             more?.visibility = if (during) View.INVISIBLE else View.VISIBLE
-            name.style(TextStyle.ITEM, if (on) R.color.on_selected else TextStyle.ITEM.color)
-            detail?.style(TextStyle.DETAIL, if (on) R.color.on_selected else TextStyle.DETAIL.color)
+            name.style(TextStyle.ITEM, if (on) R.color.ink else TextStyle.ITEM.color)
+            detail?.style(TextStyle.DETAIL, if (on) R.color.ink else TextStyle.DETAIL.color)
             invalidate()
         }
 

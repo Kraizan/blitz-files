@@ -1,35 +1,26 @@
 package app.blitzfiles.favourites
 
 import android.content.Context
-import android.graphics.Paint
-import android.graphics.Path
 import android.view.View
 import app.blitzfiles.R
 import app.blitzfiles.core.ICON_FOLDER
 import app.blitzfiles.core.iconFor
 import app.blitzfiles.core.nameIn
-import app.blitzfiles.design.CutChip
+import app.blitzfiles.design.ChipCard
 import app.blitzfiles.design.SidewaysRow
-import app.blitzfiles.design.TapView
-import app.blitzfiles.design.Tone
-import app.blitzfiles.design.drawKind
-
-/** The longest a name is before its middle is left out, dp. */
-private const val LONGEST_NAME = 180
+import app.blitzfiles.design.accentIcon
+import app.blitzfiles.design.kindIcon
+import app.blitzfiles.design.onFingerDown
 
 /** A favourite: what kind it is and its name. */
-private fun chip(context: Context, favourite: Favourite): TapView {
+private fun chip(context: Context, favourite: Favourite): ChipCard {
     val name = String(nameIn(favourite.path), Charsets.UTF_8)
     val kind = if (favourite.folder) ICON_FOLDER else iconFor(name)
-    val mark = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = context.getColor(Tone.of(kind).mark)
+    return ChipCard(context, name, "", context.getString(R.string.remove_from_favourites),
+        context.accentIcon(kindIcon(kind))).also {
+        it.contentDescription = name + ", " +
+            context.resources.getStringArray(R.array.type_names)[kind]
     }
-    val folder = Path()
-    return CutChip(context, name, "", LONGEST_NAME,
-        context.getString(R.string.remove_from_favourites)) { canvas, left, top, side ->
-        drawKind(context, canvas, kind, Tone.of(kind).mark, mark, folder, left, top, side)
-    }.also { it.contentDescription = name + ", " +
-        context.resources.getStringArray(R.array.type_names)[kind] }
 }
 
 /** Home's row of favourites, scrolling sideways. Holding one asks to remove it. */
@@ -64,10 +55,7 @@ class FavouritesRow(
                 true
             }
             // A folder's listing starts as the finger goes down.
-            if (favourite.folder) {
-                chip.onDown = { onPress(favourite) }
-                chip.onAbort = onPressAbort
-            }
+            if (favourite.folder) chip.onFingerDown(onPressAbort) { onPress(favourite) }
             view.addChip(chip)
         }
         return true

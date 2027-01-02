@@ -265,8 +265,13 @@ class CollectionActions(
         val message = listOfNotNull(
             words.getQuantityString(R.plurals.delete_files_message, names.size, what),
             activity.getString(R.string.folders_go_whole).takeIf { true in folders },
-            if (found.searched == 0) null else words.getQuantityString(
-                R.plurals.search_found, found.searched, found.searched),
+            when {
+                found.searched == 0 -> null
+                // Of one file there is no "of them".
+                found.files.size == 1 -> activity.getString(R.string.file_search_found)
+                else -> words.getQuantityString(
+                    R.plurals.search_found, found.searched, found.searched)
+            },
             when {
                 found.shared == 0 -> null
                 found.files.size == 1 -> activity.getString(R.string.file_also_elsewhere)

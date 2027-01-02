@@ -1,12 +1,10 @@
 package app.blitzfiles.apps
 
-import app.blitzfiles.design.statusStyle
 import android.app.Activity
 import android.graphics.Insets
 import android.text.format.Formatter
 import android.view.Gravity
 import android.view.View
-import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -19,19 +17,18 @@ import app.blitzfiles.browse.ScreenHeader
 import app.blitzfiles.browse.Shape
 import app.blitzfiles.design.CHIP_GAP
 import app.blitzfiles.design.CHIP_PAD
+import app.blitzfiles.design.Look
+import app.blitzfiles.design.MATCH
 import app.blitzfiles.design.RADIO_ROLE
 import app.blitzfiles.design.SidewaysRow
 import app.blitzfiles.design.Space
-import app.blitzfiles.design.Style
+import app.blitzfiles.design.WRAP
 import app.blitzfiles.design.dp
 import app.blitzfiles.design.filterChip
 import app.blitzfiles.design.paintChip
-import app.blitzfiles.design.slantFill
-import app.blitzfiles.ops.Look
-import app.blitzfiles.ops.textButton
+import app.blitzfiles.design.statusStyle
+import app.blitzfiles.design.textButton
 
-private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
-private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
 
 private val NONE_UNUSED = Empty(R.string.no_unused_apps, R.string.no_unused_apps_line, Shape.SHEETS)
 private val NO_ACCESS =
@@ -76,7 +73,6 @@ class AppsViews(
     private val nothing = EmptyState(activity)
     private val uninstall = activity.textButton(
         activity.getString(R.string.uninstall), Look.DANGER, onUninstall).apply {
-        slantFill(R.color.danger, Style.FIELD_CUT)
         setPadding(activity.dp(Space.EDGE * 2), activity.dp(Space.TIGHT),
             activity.dp(Space.EDGE * 2), activity.dp(Space.TIGHT))
     }
@@ -136,7 +132,7 @@ class AppsViews(
         only(if (empty) nothing else list, chosen)
         periods.visibility = View.VISIBLE
         for ((each, chip) in chips) {
-            paintChip(chip, null, each == period, activity.dp(CHIP_PAD))
+            paintChip(chip, each == period, activity.dp(CHIP_PAD))
         }
         selectAll.visibility = if (split.unused.isEmpty()) View.GONE else View.VISIBLE
         fun size(bytes: Long) = Formatter.formatShortFileSize(activity, bytes)

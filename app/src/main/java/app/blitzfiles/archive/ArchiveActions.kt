@@ -1,7 +1,5 @@
 package app.blitzfiles.archive
 
-import app.blitzfiles.design.style
-import app.blitzfiles.design.TextStyle
 import android.app.Activity
 import android.view.View
 import android.widget.TextView
@@ -12,10 +10,11 @@ import app.blitzfiles.core.Listing
 import app.blitzfiles.core.Work
 import app.blitzfiles.core.nameIn
 import app.blitzfiles.core.parentPath
+import app.blitzfiles.design.ActionButton
+import app.blitzfiles.design.ActionRow
 import app.blitzfiles.design.SheetItem
-import app.blitzfiles.design.dp
-import app.blitzfiles.ops.ActionButton
-import app.blitzfiles.ops.ActionRow
+import app.blitzfiles.design.TextStyle
+import app.blitzfiles.design.style
 import app.blitzfiles.ops.Actions
 import app.blitzfiles.ops.FileActions
 import app.blitzfiles.ops.OpKind

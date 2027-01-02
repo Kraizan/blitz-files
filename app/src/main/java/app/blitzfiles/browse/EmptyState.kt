@@ -1,7 +1,5 @@
 package app.blitzfiles.browse
 
-import app.blitzfiles.design.style
-import app.blitzfiles.design.TextStyle
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.text.LineBreaker
@@ -13,11 +11,12 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.annotation.StringRes
+import app.blitzfiles.design.Look
 import app.blitzfiles.design.Space
+import app.blitzfiles.design.TextStyle
 import app.blitzfiles.design.dp
-import app.blitzfiles.design.title
-import app.blitzfiles.ops.Look
-import app.blitzfiles.ops.textButton
+import app.blitzfiles.design.style
+import app.blitzfiles.design.textButton
 
 /** Where the middle of it all stands, of the height there is. */
 private const val MIDDLE = 0.45f
@@ -65,10 +64,10 @@ class EmptyState(context: Context) : ScrollView(context) {
             text.measure(across, free)
             button?.takeIf { it.visibility != GONE }?.measure(free, free)
             val left = room - text.measuredHeight - buttonHigh() - context.dp(UNDER_PICTURE)
-            var high = minOf(left - context.dp(Space.SMALL) * 2, context.dp(PICTURE_HIGH))
+            var high = minOf(left - context.dp(Space.SMALL) * 2, context.dp(PICTURE_SIDE))
             if (high < context.dp(LEAST_PICTURE)) high = 0
             picture.measure(
-                MeasureSpec.makeMeasureSpec(high * PICTURE_WIDE / PICTURE_HIGH, MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(high, MeasureSpec.EXACTLY),
                 MeasureSpec.makeMeasureSpec(high, MeasureSpec.EXACTLY))
             setMeasuredDimension(width, maxOf(room, content()))
         }
@@ -115,7 +114,7 @@ class EmptyState(context: Context) : ScrollView(context) {
         if (empty !== shown) {
             shown = empty
             picture.show(empty.shape, empty.glyph, empty.letters)
-            headline.title(context.getString(empty.headline))
+            headline.text = context.getString(empty.headline)
             line.setText(empty.line)
         }
         if (action != null) {

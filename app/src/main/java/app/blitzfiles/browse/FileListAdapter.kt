@@ -160,7 +160,7 @@ class FileListAdapter(
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
         val start = Perf.now()
-        val row = FileRow(context, rows.metrics, typeNames, viewType == CELL)
+        val row = FileRow(context, rows.metrics, typeNames, rows.art, viewType == CELL)
         row.layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
             if (row.grid) ViewGroup.LayoutParams.WRAP_CONTENT else rows.metrics.height)
         val holder = Holder(row)

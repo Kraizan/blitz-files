@@ -3,7 +3,6 @@ package app.blitzfiles.ops
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
-import android.graphics.drawable.ColorDrawable
 import android.text.TextUtils
 import android.text.format.Formatter
 import android.view.Gravity
@@ -29,17 +28,20 @@ import app.blitzfiles.core.textOf
 import app.blitzfiles.core.walkFiles
 import app.blitzfiles.design.Fill
 import app.blitzfiles.design.Frame
+import app.blitzfiles.design.MATCH
 import app.blitzfiles.design.PartView
 import app.blitzfiles.design.PartsRow
+import app.blitzfiles.design.Radius
 import app.blitzfiles.design.Space
 import app.blitzfiles.design.TextStyle
 import app.blitzfiles.design.TypeArt
+import app.blitzfiles.design.WRAP
 import app.blitzfiles.design.dp
 import app.blitzfiles.design.iconButton
 import app.blitzfiles.design.pressTint
+import app.blitzfiles.design.rounded
 import app.blitzfiles.design.sheetText
 import app.blitzfiles.design.style
-import app.blitzfiles.design.title
 import app.blitzfiles.preview.FilePicture
 
 /** Sizes are read this many at a time, and shown no more often than this. */
@@ -49,8 +51,6 @@ private const val TELL_MS = 100L
 private const val AROUND_LIST = 280
 private const val LEAST_ROWS = 2
 
-private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
-private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
 private const val SLASH = '/'.code.toByte()
 
 /** Where in the archive [path] is, empty for its top. */
@@ -99,7 +99,7 @@ class PickSummary(context: Context, open: () -> Unit) : LinearLayout(context) {
         minimumHeight = context.dp(Space.TOUCH)
         setPadding(context.dp(Space.MID), context.dp(Space.TIGHT), context.dp(Space.MID),
             context.dp(Space.TIGHT))
-        background = ColorDrawable(context.getColor(R.color.tonal))
+        background = context.rounded(R.color.surface_high, Radius.CARD)
         foreground = context.pressTint()
         isFocusable = true
         isScreenReaderFocusable = true
@@ -197,7 +197,7 @@ class PickSheet(
         private fun head() {
             val pick = Session.pick ?: return
             val words = activity.pickWords(pick)
-            if (title.text.toString() != words) title.title(words)
+            if (title.text.toString() != words) title.text = words
             val bytes = sizes.total()
             total.text = listOfNotNull(
                 activity.resources.getQuantityString(R.plurals.items, sizes.size, sizes.size),

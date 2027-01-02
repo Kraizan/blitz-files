@@ -3,9 +3,9 @@ package app.blitzfiles.collections
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
-import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import android.graphics.drawable.Drawable
 import android.view.View
 import app.blitzfiles.R
 import app.blitzfiles.browse.hasPreview
@@ -14,11 +14,11 @@ import app.blitzfiles.core.ICON_VIDEO
 import app.blitzfiles.core.iconFor
 import app.blitzfiles.core.nameIn
 import app.blitzfiles.core.textOf
+import app.blitzfiles.design.Radius
 import app.blitzfiles.design.Style
-import app.blitzfiles.design.Tone
 import app.blitzfiles.design.dp
-import app.blitzfiles.design.drawKind
 import app.blitzfiles.design.icon
+import app.blitzfiles.design.kindIcon
 import app.blitzfiles.preview.PlayMark
 import app.blitzfiles.preview.Thumbnails
 
@@ -36,12 +36,15 @@ class CollectionPicture(context: Context, info: CollectionInfo, private val side
         var thumb: Thumbnails.Thumb? = null
     }
 
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val path = Path()
+    private val corners = Path()
+    private val marks = HashMap<Int, Drawable>()
+    private val ground = context.getColor(R.color.surface_high)
     private val saved = info.search != null
     private val cells: List<Cell>
+    private val whole = RectF(0f, 0f, side.toFloat(), side.toFloat())
 
     init {
+        mark(if (saved) R.drawable.ic_search else R.drawable.ic_collection)
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
         val newest = if (saved) emptyList() else info.newest
         val gap = context.dp(GAP)
@@ -73,14 +76,30 @@ class CollectionPicture(context: Context, info: CollectionInfo, private val side
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) =
         setMeasuredDimension(side, side)
 
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        val round = context.dp(Radius.MARK).toFloat()
+        corners.rewind()
+        corners.addRoundRect(0f, 0f, side.toFloat(), side.toFloat(), round, round,
+            Path.Direction.CW)
+    }
+
+    /** The icon for [kind], made before it is first drawn. */
+    private fun mark(id: Int) = marks.getOrPut(id) { context.icon(id, R.color.ink_soft) }
+
+    private fun Canvas.mark(id: Int, box: RectF, size: Int) {
+        val icon = mark(id)
+        val left = (box.centerX() - size / 2).toInt()
+        val top = (box.centerY() - size / 2).toInt()
+        icon.setBounds(left, top, left + size, top + size)
+        icon.draw(this)
+    }
+
     override fun onDraw(canvas: Canvas) {
+        canvas.clipPath(corners)
+        canvas.drawColor(ground)
         if (cells.isEmpty()) {
-            paint.color = context.getColor(R.color.tile)
-            canvas.drawRect(0f, 0f, side.toFloat(), side.toFloat(), paint)
-            val icon = context.dp(Style.ICON)
-            val at = (side - icon) / 2
-            context.icon(if (saved) R.drawable.ic_search else R.drawable.ic_collection,
-                R.color.ink_soft).apply { setBounds(at, at, at + icon, at + icon) }.draw(canvas)
+            canvas.mark(if (saved) R.drawable.ic_search else R.drawable.ic_collection, whole,
+                context.dp(Style.ICON))
             return
         }
         for (cell in cells) {
@@ -100,13 +119,8 @@ class CollectionPicture(context: Context, info: CollectionInfo, private val side
                     box.width().toInt(), box.height().toInt())
                 continue
             }
-            val tone = Tone.of(cell.kind)
-            paint.color = context.getColor(tone.fill)
-            canvas.drawRect(box, paint)
-            paint.color = context.getColor(tone.on)
-            val mark = (minOf(box.width(), box.height()) * 0.7f).toInt()
-            drawKind(context, canvas, cell.kind, tone.on, paint, path,
-                (box.centerX() - mark / 2).toInt(), (box.centerY() - mark / 2).toInt(), mark)
+            canvas.mark(kindIcon(cell.kind), box,
+                minOf(context.dp(Style.ICON), (minOf(box.width(), box.height()) * 0.7f).toInt()))
         }
     }
 }

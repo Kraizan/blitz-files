@@ -15,11 +15,11 @@ object Space {
     /** From a heading's or a label's ink to what it heads. */
     const val HEAD = 10
     /** From content to the next heading's ink. */
-    const val SECTION = 22
+    const val SECTION = 20
     /** From a title's baseline to the capitals of the line under it. */
     const val TITLE_LINE = 14
     /** A list row's picture or mark, and what keeps it from the words. */
-    const val PICTURE = 44
+    const val PICTURE = 40
     const val PICTURE_GAP = 14
     /** The least a finger can hit. */
     const val TOUCH = 48
@@ -31,6 +31,8 @@ object Space {
     const val TITLE = 60
     /** A list row. */
     const val ROW = 64
+    /** The field's height. */
+    const val FIELD = 52
     /** Lists, sheets, messages and the dock grow no wider than this. */
     const val WIDEST = 700
 

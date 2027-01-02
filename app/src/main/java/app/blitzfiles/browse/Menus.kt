@@ -24,10 +24,8 @@ import app.blitzfiles.search.Search
 import app.blitzfiles.similar.Titles
 
 /** The lines of the font's licence that head a section. */
-private val LICENCE_HEADINGS = setOf(
-    "PREAMBLE", "DEFINITIONS", "PERMISSION & CONDITIONS", "TERMINATION", "DISCLAIMER",
-    "RAR AND 7Z READERS", "MIT LICENSE", "APACHE LICENSE 2.0")
-private const val LICENCE_NAME = "SIL OPEN FONT LICENSE Version"
+private val LICENCE_HEADINGS =
+    setOf("RAR AND 7Z READERS", "MIT LICENSE", "APACHE LICENSE 2.0")
 
 /** The menu, the sheet that sorts a folder, and the settings page with what it opens. */
 class Menus(
@@ -197,9 +195,8 @@ class Menus(
     }
 
     private fun showLicences() {
-        val text = listOf(R.raw.ofl_dela, R.raw.notices_archive).joinToString("\n\n") { id ->
-            activity.resources.openRawResource(id).bufferedReader().use { it.readText() }
-        }
+        val text = activity.resources.openRawResource(R.raw.notices_archive).bufferedReader()
+            .use { it.readText() }
         // The file is wrapped and ruled: its headings and paragraphs are what to keep.
         val lines = ArrayList<String>()
         val headings = HashSet<String>()
@@ -210,7 +207,7 @@ class Menus(
         }
         for (raw in text.lines()) {
             val line = raw.trim()
-            val heading = line in LICENCE_HEADINGS || line.startsWith(LICENCE_NAME)
+            val heading = line in LICENCE_HEADINGS
             if (heading || line.isEmpty() || line.all { it == '-' }) {
                 end()
                 if (heading) {
@@ -224,7 +221,7 @@ class Menus(
         }
         end()
         views.sheets.list(activity.getString(R.string.licences),
-            listOf(activity.getString(R.string.font_licence)) + lines, headings = headings)
+            lines, headings = headings)
     }
 
     fun closeSettings() {

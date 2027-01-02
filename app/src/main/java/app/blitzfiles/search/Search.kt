@@ -3,7 +3,6 @@ package app.blitzfiles.search
 import android.app.Activity
 import android.os.Bundle
 import android.os.Parcelable
-import android.os.Process
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.View
@@ -22,7 +21,6 @@ import app.blitzfiles.browse.RowFactory
 import app.blitzfiles.browse.TopBar
 import app.blitzfiles.collections.Collections
 import app.blitzfiles.collections.Suggestions
-import app.blitzfiles.external.Modes
 import app.blitzfiles.core.FrameInterval
 import app.blitzfiles.core.Listing
 import app.blitzfiles.core.PackedList
@@ -37,6 +35,7 @@ import app.blitzfiles.core.packList
 import app.blitzfiles.design.onNextFrameCommitted
 import app.blitzfiles.design.onNextFrameTimed
 import app.blitzfiles.design.windowWidth
+import app.blitzfiles.external.Modes
 import app.blitzfiles.home.Category
 import app.blitzfiles.home.HomeStore
 import app.blitzfiles.home.collectionId

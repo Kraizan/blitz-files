@@ -39,6 +39,6 @@
         xmlns:app="http://schemas.android.com/apk/res-auto"
         app:bar_height="2dp" app:touch_target_height="2dp" app:scrubber_enabled_size="0dp"
         app:scrubber_disabled_size="0dp" app:scrubber_dragged_size="0dp"
-        app:played_color="@color/spark" app:unplayed_color="@color/off"
-        app:buffered_color="@color/off" />
+        app:played_color="@color/accent" app:unplayed_color="@color/surface_high"
+        app:buffered_color="@color/surface_high" />
 </FrameLayout>

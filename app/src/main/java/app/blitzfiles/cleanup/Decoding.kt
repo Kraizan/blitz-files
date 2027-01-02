@@ -1,6 +1,5 @@
 package app.blitzfiles.cleanup
 
-import android.graphics.Bitmap
 import android.graphics.ColorSpace
 import android.graphics.ImageDecoder
 import app.blitzfiles.core.textOf

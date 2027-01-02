@@ -1,7 +1,5 @@
 package app.blitzfiles.search
 
-import kotlin.math.ceil
-import app.blitzfiles.design.Style
 import android.annotation.SuppressLint
 import android.content.Context
 import android.view.MotionEvent
@@ -12,10 +10,12 @@ import app.blitzfiles.R
 import app.blitzfiles.design.CHIP_GAP
 import app.blitzfiles.design.CHIP_PAD
 import app.blitzfiles.design.Space
+import app.blitzfiles.design.Style
 import app.blitzfiles.design.dp
 import app.blitzfiles.design.filterChip
 import app.blitzfiles.design.icon
 import app.blitzfiles.design.paintChip
+import kotlin.math.ceil
 
 /** At each side of the button's icon, which makes it as wide as a finger needs, dp. */
 private const val BUTTON_PAD = 14
@@ -60,11 +60,11 @@ class FilterRow(
         if (on != count) {
             count = on
             button.text = if (on == 0) "" else on.toString()
-            paintChip(button, null, on > 0, context.dp(BUTTON_PAD))
+            paintChip(button, on > 0, context.dp(BUTTON_PAD))
             padButton()
             button.compoundDrawablePadding = if (on > 0) context.dp(ICON_GAP) else 0
             button.setCompoundDrawablesRelativeWithIntrinsicBounds(context.icon(
-                R.drawable.ic_filters, if (on > 0) R.color.on_strong else R.color.ink),
+                R.drawable.ic_filters, if (on > 0) R.color.on_accent else R.color.ink),
                 null, null, null)
             // Not a toggle: it opens the panel.
             button.isSelected = false
@@ -81,7 +81,7 @@ class FilterRow(
             val words = chip.name ?: context.getString(chip.label)
             if (view.text.toString() != words) view.text = words
             view.visibility = VISIBLE
-            paintChip(view, chip.icon, chip.on, context.dp(CHIP_PADS[0]))
+            paintChip(view, chip.on, context.dp(CHIP_PADS[0]))
         }
         for (i in chips.size + 1 until childCount) getChildAt(i).visibility = GONE
         requestLayout()

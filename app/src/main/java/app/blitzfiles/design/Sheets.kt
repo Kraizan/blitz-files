@@ -1,18 +1,15 @@
 package app.blitzfiles.design
 
-import app.blitzfiles.home.Face
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.drawable.ColorDrawable
+import android.graphics.RectF
 import android.text.TextUtils
 import android.view.Gravity
-import android.view.MotionEvent
 import android.view.View
-import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.accessibility.AccessibilityManager
@@ -22,7 +19,6 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
 import androidx.annotation.ColorRes
 import androidx.annotation.StringRes
@@ -36,16 +32,9 @@ import app.blitzfiles.core.markText
 import app.blitzfiles.preview.PlayMark
 import app.blitzfiles.preview.Thumbnails
 
-/** The corner cut from the mark a sheet is about, dp aside and down. */
-private const val TILE_CUT_WIDE = 5
-private const val TILE_CUT_HIGH = 20
-private const val SWITCH_WIDE = 44
-private const val SWITCH_HIGH = 24
 private const val LINES = 200
 /** The tag of a sheet's buttons, which stay in sight while the rest scrolls. */
 const val STICKY = "sticky"
-private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
-private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
 
 /** What a sheet is about: its icon or picture, its name or count, and its size if known. */
 class About(
@@ -80,8 +69,6 @@ fun Context.sheetText(
 ) = TextView(this).apply {
     text = value
     style(style, color)
-    // The face first: the line's height is worked out from it.
-    if (style.face == Face.DISPLAY) typeface = Fonts.face(context, value)
     includeFontPadding = false
     isFallbackLineSpacing = false
     val metrics = paint.fontMetricsInt
@@ -91,21 +78,24 @@ fun Context.sheetText(
     setPadding(0, extra / 2, 0, extra - extra / 2)
 }
 
-/** The mark of what a sheet is about: its extension or count on a block with one corner cut. */
+/** The mark of what a sheet is about: its extension, folder or count on a rounded tile. */
 @SuppressLint("ViewConstructor")
 private class Tile(context: Context, private val about: About) : View(context) {
-    private val tone = Tone.of(about.kind)
     private val counted = about.count > 1
+    private val folder = !counted && about.kind == ICON_FOLDER
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = context.getColor(if (counted) R.color.fill_on else tone.fill)
+        color = context.getColor(if (counted) R.color.accent else R.color.surface_high)
     }
     private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = context.getColor(if (counted) R.color.on_fill_on else tone.on)
+        color = context.getColor(if (counted) R.color.on_accent else R.color.ink_soft)
         textSize = resources.displayMetrics.density * if (counted) Style.MARK else Style.TINY
-        typeface = if (counted) Style.BOLD else Style.CONDENSED
+        typeface = Style.BOLD
         textAlign = Paint.Align.CENTER
     }
+    private val mark = if (folder) context.icon(R.drawable.ic_folder, R.color.accent) else null
+    private val round = context.dp(Radius.MARK).toFloat()
     private val shape = Path()
+    private val box = RectF()
     var picture: Thumbnails.Thumb? = null
         set(value) {
             field = value
@@ -116,53 +106,39 @@ private class Tile(context: Context, private val about: About) : View(context) {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
     }
 
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        box.set(0f, 0f, w.toFloat(), h.toFloat())
+        shape.rewind()
+        shape.addRoundRect(box, round, round, Path.Direction.CW)
+    }
+
     override fun onDraw(canvas: Canvas) {
         val w = width.toFloat()
         val h = height.toFloat()
-        val unit = resources.displayMetrics.density
-        shape.rewind()
-        shape.moveTo(0f, 0f)
-        shape.lineTo(w - TILE_CUT_WIDE * unit, 0f)
-        shape.lineTo(w, TILE_CUT_HIGH * unit)
-        shape.lineTo(w, h)
-        shape.lineTo(0f, h)
-        shape.close()
         val image = picture?.bitmap
         if (image != null) {
             canvas.save()
             canvas.clipPath(shape)
-            canvas.drawBitmap(image, null, android.graphics.RectF(0f, 0f, w, h), null)
+            canvas.drawBitmap(image, null, box, null)
             if (picture?.video == true) PlayMark.draw(canvas, 0f, 0f, width, height)
             canvas.restore()
             return
         }
         canvas.drawPath(shape, fill)
-        if (!counted && about.kind == ICON_FOLDER) {
-            drawFolder(canvas, shape, ink, w * 0.2f, h * 0.27f, w * 0.6f, h * 0.48f)
+        mark?.let {
+            val side = width * 3 / 5
+            val at = (width - side) / 2
+            it.setBounds(at, at, at + side, at + side)
+            it.draw(canvas)
             return
         }
-        val mark = if (counted) about.count.toString() else markText(about.name).orEmpty()
+        val text = if (counted) about.count.toString() else markText(about.name).orEmpty()
         // Room at both sides, whatever the letters.
-        val room = w - (2 * Space.SMALL + Space.TIGHT) * unit
-        val wide = ink.measureText(mark)
+        val room = w - Space.SMALL * resources.displayMetrics.density
+        val wide = ink.measureText(text)
         if (wide > room) ink.textSize *= room / wide
-        canvas.drawText(mark, w / 2, h / 2 - (ink.ascent() + ink.descent()) / 2, ink)
+        canvas.drawText(text, w / 2, h / 2 - (ink.ascent() + ink.descent()) / 2, ink)
     }
-}
-
-/** A folder of [wide] by [high] pixels, as the drawing has it: 34 by 28 with a tab. */
-fun drawFolder(
-    canvas: Canvas, path: Path, paint: Paint, left: Float, top: Float, wide: Float, high: Float,
-) {
-    path.rewind()
-    path.moveTo(left, top)
-    path.lineTo(left + wide * Style.FOLDER_TAB / Style.FOLDER_WIDE, top)
-    path.lineTo(left + wide * Style.FOLDER_TAB_END / Style.FOLDER_WIDE, top + high * Style.FOLDER_TAB_HIGH / Style.FOLDER_HIGH)
-    path.lineTo(left + wide, top + high * Style.FOLDER_TAB_HIGH / Style.FOLDER_HIGH)
-    path.lineTo(left + wide, top + high)
-    path.lineTo(left, top + high)
-    path.close()
-    canvas.drawPath(path, paint)
 }
 
 /**
@@ -283,7 +259,7 @@ class Sheets(
 
     private fun buttons(parts: List<View>) = PartsRow(activity).apply {
         tag = STICKY
-        setBackgroundColor(activity.getColor(R.color.sheet))
+        setBackgroundColor(activity.getColor(R.color.surface))
         parts.forEach(::addView)
     }
 
@@ -387,7 +363,7 @@ class Sheets(
                 }, Frame.LABEL_ABOVE)
             content.put(buttons(group.items.map { item ->
                 val on = item.checked == true
-                PartView(activity, item.label, if (on) Fill.FILLED else Fill.QUIET, on,
+                PartView(activity, item.label, if (on) Fill.FILLED else Fill.CHOICE, on,
                     TextStyle.BUTTON) { item.action?.invoke() }
             }))
         }
@@ -442,7 +418,7 @@ class Sheets(
         setOnClickListener { item.action?.invoke() }
         val side = activity.dp(Style.ICON)
         val icon = ImageView(activity)
-        if (item.icon != 0) icon.setImageDrawable(activity.tintedIcon(item.icon))
+        if (item.icon != 0) icon.setImageDrawable(activity.icon(item.icon))
         if (iconRoom || item.icon != 0) {
             addView(icon, LinearLayout.LayoutParams(side, side).apply {
                 marginEnd = activity.dp(Frame.ICON_GAP)
@@ -457,7 +433,7 @@ class Sheets(
         val on = item.checked
         if (on != null) {
             addView(View(activity).apply { background = Switch(activity, on) },
-                activity.dp(SWITCH_WIDE), activity.dp(SWITCH_HIGH))
+                activity.dp(Style.SWITCH_WIDE), activity.dp(Style.SWITCH_HIGH))
         }
         accessibilityDelegate = object : View.AccessibilityDelegate() {
             override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
@@ -508,7 +484,7 @@ class Sheets(
             accessibilityPaneTitle = title
             // A touch on the sheet itself is not one on the scrim.
             isClickable = true
-            background = ColorDrawable(activity.getColor(R.color.sheet))
+            background = activity.topRounded(R.color.surface, Radius.SHEET)
             // Content scrolls under the handle, and to the foot of the sheet; a picture may run
             // to its sides.
             clipToPadding = false
@@ -533,129 +509,5 @@ class Sheets(
         Motion.track("sheet", Motion.SHEET)
         Motion.enter(panel, false, activity.dp(Motion.SHEET_RISE).toFloat(), Motion.SHEET)
         return scrim
-    }
-}
-
-/**
- * What a sheet holds. Dragged down from its top, it follows the finger, and goes if let go far
- * enough down; [onLeaving] is then told at once, and [onGone] when it is off the screen.
- */
-@SuppressLint("ViewConstructor")
-private class SheetPanel(
-    context: Context,
-    private val onLeaving: () -> Unit,
-    private val onGone: () -> Unit,
-) : ScrollView(context) {
-    private val slop = ViewConfiguration.get(context).scaledTouchSlop
-    private val handle = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = context.getColor(R.color.ink_soft)
-    }
-    private val cover = Paint().apply { color = context.getColor(R.color.sheet) }
-    private var downY = 0f
-    private var startY = 0f
-    private var dragging = false
-    private var leaving = false
-
-    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-        if (leaving) return true
-        when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> Motion.hold()
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> Motion.release()
-        }
-        return super.dispatchTouchEvent(event)
-    }
-
-    private fun arm(event: MotionEvent) {
-        downY = event.rawY
-        startY = translationY
-        dragging = false
-    }
-
-    private fun pulls(event: MotionEvent) = scrollY == 0 && event.rawY - downY > slop
-
-    override fun onInterceptTouchEvent(event: MotionEvent): Boolean {
-        if (event.actionMasked == MotionEvent.ACTION_DOWN) arm(event)
-        if (event.actionMasked == MotionEvent.ACTION_MOVE && pulls(event)) dragging = true
-        return dragging || super.onInterceptTouchEvent(event)
-    }
-
-    @SuppressLint("ClickableViewAccessibility")
-    override fun onTouchEvent(event: MotionEvent): Boolean {
-        when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> arm(event)
-            MotionEvent.ACTION_MOVE -> {
-                if (pulls(event)) dragging = true
-                if (dragging) {
-                    translationY = maxOf(0f, startY + event.rawY - downY - slop)
-                    return true
-                }
-            }
-            MotionEvent.ACTION_UP -> if (dragging) {
-                dragging = false
-                if (translationY > height * Motion.SHEET_DISMISS) leave() else back()
-                return true
-            }
-            MotionEvent.ACTION_CANCEL -> if (dragging) {
-                dragging = false
-                back()
-                return true
-            }
-        }
-        return super.onTouchEvent(event)
-    }
-
-    private fun back() = Motion.settle(this, false, Motion.SHEET)
-
-    private fun leave() {
-        leaving = true
-        onLeaving()
-        Motion.forget(this)
-        Motion.track("sheetAway", Motion.SHEET)
-        if (!Motion.on) return onGone()
-        animate().translationY(height.toFloat()).setDuration(Motion.SHEET)
-            .setInterpolator(Motion.ease).withEndAction(onGone).start()
-    }
-
-    override fun onDetachedFromWindow() {
-        Motion.forget(this)
-        super.onDetachedFromWindow()
-    }
-
-    /** Holds the buttons at the foot of the sheet while there is more below them. */
-    private fun pin() {
-        val content = getChildAt(0) as? ViewGroup ?: return
-        val buttons = content.findViewWithTag<View>(STICKY) ?: return
-        val foot = scrollY + height - paddingBottom
-        buttons.translationY = minOf(0, foot - (content.top + buttons.bottom)).toFloat()
-    }
-
-    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
-        super.onLayout(changed, l, t, r, b)
-        pin()
-    }
-
-    override fun onScrollChanged(l: Int, t: Int, oldl: Int, oldt: Int) {
-        super.onScrollChanged(l, t, oldl, oldt)
-        pin()
-    }
-
-    override fun draw(canvas: Canvas) {
-        super.draw(canvas)
-        // Nothing shows below buttons that are held.
-        val content = getChildAt(0) as? ViewGroup
-        if (content?.findViewWithTag<View>(STICKY)?.translationY?.let { it < 0 } == true) {
-            canvas.drawRect(0f, (scrollY + height - paddingBottom).toFloat(), width.toFloat(),
-                (scrollY + height).toFloat(), cover)
-        }
-        val wide = context.dp(Frame.HANDLE_WIDE)
-        val tall = context.dp(Frame.HANDLE_HIGH).toFloat()
-        // Covers what has scrolled up to the handle.
-        if (scrollY > 0) {
-            canvas.drawRect(0f, scrollY.toFloat(), width.toFloat(),
-                scrollY + context.dp(Frame.CLEARANCE).toFloat(), cover)
-        }
-        val top = scrollY + context.dp(Frame.HANDLE_AT).toFloat()
-        canvas.drawRoundRect((width - wide) / 2f, top, (width + wide) / 2f, top + tall,
-            tall / 2, tall / 2, handle)
     }
 }

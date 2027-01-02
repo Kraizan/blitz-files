@@ -1,7 +1,5 @@
 package app.blitzfiles.external
 
-import app.blitzfiles.design.style
-import app.blitzfiles.design.TextStyle
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -19,7 +17,8 @@ import app.blitzfiles.core.Work
 import app.blitzfiles.core.childPath
 import app.blitzfiles.core.keyOf
 import app.blitzfiles.core.storageRootPath
-import app.blitzfiles.design.dp
+import app.blitzfiles.design.TextStyle
+import app.blitzfiles.design.style
 import app.blitzfiles.ops.OpKind
 import app.blitzfiles.ops.Operations
 import app.blitzfiles.ops.Pick

@@ -4,22 +4,20 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
-import android.graphics.Path
-import android.text.TextPaint
 import android.text.format.Formatter
 import android.view.View
 import app.blitzfiles.R
 import app.blitzfiles.core.ICON_FILE
+import app.blitzfiles.design.Radius
 import app.blitzfiles.design.Space
-import app.blitzfiles.design.Style
-import app.blitzfiles.design.Tone
+import app.blitzfiles.design.TextStyle
 import app.blitzfiles.design.dp
-import app.blitzfiles.design.spPx
+import app.blitzfiles.design.kindColor
+import app.blitzfiles.design.textPaint
 
-/** Between blocks, the lean of their cuts, and the strip's least height, dp. */
-private const val BLOCK_GAP = 3
-private const val BLOCK_CUT = 6
+/** The strip's least height, and a colour's square and its corner, dp. */
 private const val STRIP_HIGH = 28
+private const val SQUARE = 8
 
 /** One kind's share: what it is called and how much it takes. */
 class Part(val kind: Int, val label: String, val size: String, val bytes: Long)
@@ -41,25 +39,20 @@ fun parts(context: Context, bytes: LongArray): List<Part> {
 }
 
 /**
- * A folder's shares side by side in their colours, cut at the lightning's angle: a strip under its
- * title. Its height is the same with nothing to show.
+ * A folder's largest kinds under its title, each with its colour: a legend in one line. Its
+ * height is the same with nothing to show.
  */
 @SuppressLint("ViewConstructor")
 class Blocks(context: Context) : View(context) {
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val full = context.spPx(Style.SMALL)
-    private val name = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-        textSize = full
-        typeface = Style.BOLD
-    }
-    private val path = Path()
-    private val gap = context.dp(BLOCK_GAP)
-    private val pad = context.dp(Space.EDGE)
-    private val cut = context.dp(BLOCK_CUT).toFloat()
+    private val text = context.textPaint(TextStyle.LABEL)
+    private val full = text.textSize
+    private var colors = IntArray(0)
 
     var parts = emptyList<Part>()
         set(value) {
             field = value
+            colors = IntArray(value.size) { context.getColor(kindColor(value[it].kind)) }
             contentDescription = value.joinToString(", ") { "${it.label} ${it.size}" }
             importantForAccessibility =
                 if (value.isEmpty()) IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -69,52 +62,43 @@ class Blocks(context: Context) : View(context) {
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec),
-            maxOf(context.dp(STRIP_HIGH), name.fontSpacing.toInt() + context.dp(Space.MID)))
+            maxOf(context.dp(STRIP_HIGH), text.fontSpacing.toInt() + context.dp(Space.SMALL)))
     }
 
     override fun onDraw(canvas: Canvas) {
         if (parts.isEmpty()) return
-        val room = (width - gap * (parts.size - 1)).toFloat()
-        // Each at least as wide as its name and the slant before it, so that every block is
-        // named; the text is set smaller where the names don't fit, and the rest is shared by
-        // size. A size is written only where there is room for it too.
-        val around = parts.indices.map { i ->
-            (if (i == 0) pad else context.dp(Space.MID) + cut.toInt() / 2) + context.dp(Space.SMALL)
+        val square = context.dp(SQUARE).toFloat()
+        val corner = context.dp(Radius.DOT).toFloat()
+        val mark = square + context.dp(Space.TIGHT)
+        val apart = context.dp(Space.MID).toFloat()
+        val room = width - context.dp(Space.EDGE) * 2 - parts.size * mark - (parts.size - 1) * apart
+        text.textSize = full
+        // Sizes go before names are made smaller.
+        var sized = true
+        var wide = 0f
+        for (part in parts) wide += text.measureText(part.label) + text.measureText(" " + part.size)
+        if (wide > room) {
+            sized = false
+            wide = 0f
+            for (part in parts) wide += text.measureText(part.label)
+            if (wide > room) text.textSize = full * room / wide
         }
-        name.textSize = full
-        val wanted = parts.sumOf { name.measureText(it.label).toDouble() }.toFloat()
-        val free = room - around.sum()
-        if (wanted > free && free > 0) name.textSize = full * free / wanted
-        // A pixel to spare, for widths that don't scale exactly.
-        val least = parts.mapIndexed { i, part -> name.measureText(part.label) + around[i] + 1 }
-        val spare = maxOf(0f, room - least.sum())
-        val squeeze = minOf(1f, room / least.sum())
-        val total = parts.sumOf { it.bytes }.toFloat()
-        var x = 0f
-        parts.forEachIndexed { i, part ->
-            val wide = least[i] * squeeze + spare * part.bytes / total
-            val end = if (i == parts.lastIndex) width.toFloat() else x + wide
-            val tone = Tone.of(part.kind)
-            fill.color = context.getColor(tone.fill)
-            path.rewind()
-            path.moveTo(if (i == 0) x else x + cut, 0f)
-            path.lineTo(if (i == parts.lastIndex) end else end + cut, 0f)
-            path.lineTo(end, height.toFloat())
-            path.lineTo(x, height.toFloat())
-            path.close()
-            canvas.drawPath(path, fill)
-            name.color = context.getColor(tone.on)
-            // The first at the page's edge, the others clear of their slant.
-            // Past the slant by the same as from a straight edge.
-            val from = x + if (i == 0) pad else context.dp(Space.MID) + cut.toInt() / 2
-            val fits = end - from - context.dp(Space.SMALL)
-            // The size goes before a word is cut; with no room for the name, nothing is written.
-            val whole = "${part.label} ${part.size}"
-            val words = if (name.measureText(whole) <= fits) whole else part.label
-            if (name.measureText(words) <= fits) {
-                canvas.drawText(words, from, (height - name.ascent() - name.descent()) / 2, name)
+        val baseline = (height - text.ascent() - text.descent()) / 2
+        var x = context.dp(Space.EDGE).toFloat()
+        for (i in parts.indices) {
+            fill.color = colors[i]
+            canvas.drawRoundRect(x, (height - square) / 2, x + square, (height + square) / 2,
+                corner, corner, fill)
+            x += mark
+            canvas.drawText(parts[i].label, x, baseline, text)
+            x += text.measureText(parts[i].label)
+            if (sized) {
+                canvas.drawText(" ", x, baseline, text)
+                x += text.measureText(" ")
+                canvas.drawText(parts[i].size, x, baseline, text)
+                x += text.measureText(parts[i].size)
             }
-            x = end + gap
+            x += apart
         }
     }
 }

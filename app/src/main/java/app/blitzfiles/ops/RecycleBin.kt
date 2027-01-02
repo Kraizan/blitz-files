@@ -1,13 +1,10 @@
 package app.blitzfiles.ops
 
-import app.blitzfiles.design.statusStyle
-import app.blitzfiles.design.textPaint
-import app.blitzfiles.design.style
-import app.blitzfiles.design.TextStyle
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import android.text.TextUtils
 import android.text.format.Formatter
@@ -35,18 +32,21 @@ import app.blitzfiles.core.nameIn
 import app.blitzfiles.core.packList
 import app.blitzfiles.core.parentPath
 import app.blitzfiles.core.walkFiles
-import app.blitzfiles.design.Frame
-import app.blitzfiles.design.Slant
+import app.blitzfiles.design.Look
+import app.blitzfiles.design.MATCH
+import app.blitzfiles.design.SelectionMark
 import app.blitzfiles.design.Space
-import app.blitzfiles.design.Style
+import app.blitzfiles.design.TextStyle
 import app.blitzfiles.design.TypeArt
+import app.blitzfiles.design.WRAP
 import app.blitzfiles.design.dp
 import app.blitzfiles.design.icon
 import app.blitzfiles.design.listWidth
-import app.blitzfiles.design.pressShape
-import app.blitzfiles.design.slantFill
-import app.blitzfiles.design.slanted
-import app.blitzfiles.design.title
+import app.blitzfiles.design.pressTint
+import app.blitzfiles.design.statusStyle
+import app.blitzfiles.design.style
+import app.blitzfiles.design.textButton
+import app.blitzfiles.design.textPaint
 import app.blitzfiles.design.twoLines
 import app.blitzfiles.similar.Part
 import app.blitzfiles.similar.Titles
@@ -54,8 +54,6 @@ import app.blitzfiles.similar.titleLine
 
 /** The lean of a picked row's end, dp. */
 
-private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
-private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
 private const val LEFTOVERS_SHOWN = 5
 /** In text sizes, as a list's rows have it: the least a cut title is given. */
 private const val LEAST_TITLE = 8
@@ -87,7 +85,7 @@ class BinScreen(
 
     private val header = ScreenHeader(activity).apply {
         title.id = View.NO_ID
-        title.title(activity.getString(R.string.recycle_bin))
+        title.text = activity.getString(R.string.recycle_bin)
     }
     private val selectAll = header.tool(R.drawable.ic_select_all, R.string.select_all) {
         items.forEach { selected.add(keyOf(it.id)) }
@@ -127,7 +125,6 @@ class BinScreen(
         addView(activity.textButton(activity.getString(R.string.leftovers_move), Look.TONAL) {
             onLeftovers(leftovers)
         }.apply {
-            slantFill(R.color.tonal, Style.FIELD_CUT)
             setPadding(activity.dp(Space.EDGE * 2), 0, activity.dp(Space.EDGE * 2), 0)
         }, LinearLayout.LayoutParams(WRAP, WRAP).apply {
             marginStart = activity.dp(Space.EDGE)
@@ -346,7 +343,7 @@ class BinScreen(
         if (title != null && from != null) detail = titled(title, from, item.deletedAt)
         val name = nameOf(item)
         return twoLines(name, detail, activity.getColor(
-            if (keyOf(item.id) in selected) R.color.on_selected else R.color.ink_soft))
+            if (keyOf(item.id) in selected) R.color.ink else R.color.ink_soft))
     }
 
     /** A row's second line with a title: the folder makes way for it first, then the day. */
@@ -371,20 +368,15 @@ class BinScreen(
         private val mark = SelectionMark(context)
         private val picture = RowPicture()
 
-        private val shape = Slant(context.getColor(R.color.selected), 0f, context.dp(Frame.PICKED_CUT).toFloat(),
-            context.dp(Style.SELECTED_INSET))
+        private val fill = ColorDrawable(context.getColor(R.color.selected))
 
         init {
             style(TextStyle.ITEM)
             minHeight = context.dp(Space.ROW)
             gravity = Gravity.CENTER_VERTICAL
             compoundDrawablePadding = context.dp(Space.PICTURE_GAP)
-            // A picked row is slanted, as its fill is.
-            foreground = context.pressShape { w, h ->
-                val inset = if (picked) context.dp(Style.SELECTED_INSET).toFloat() else 0f
-                slanted(0f, inset, w, h - inset, 0f, if (picked) context.dp(Frame.PICKED_CUT).toFloat() else 0f)
-            }
-            background = shape
+            foreground = context.pressTint()
+            background = fill
             // After the background, whose own padding would replace it.
             setPadding(context.dp(Space.EDGE), context.dp(Space.SMALL),
                 context.dp(Space.EDGE), context.dp(Space.SMALL))
@@ -412,8 +404,7 @@ class BinScreen(
             text = describe(next)
             // In full for TalkBack, which the line may not be.
             contentDescription = titles[keyOf(next.id)]?.let { "${nameOf(next)}, $it, $text" }
-            setTextColor(context.getColor(if (picked) R.color.on_selected else R.color.ink))
-            shape.alpha = if (picked) 255 else 0
+            fill.alpha = if (picked) 255 else 0
             // Under the mark, the empty space keeps the words where they are.
             picture.hidden = picked
             picture.icon = art.of(

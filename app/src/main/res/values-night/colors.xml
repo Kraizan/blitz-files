@@ -1,97 +1,32 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Dark theme. -->
+    <!-- Dark theme. Colours are named for what they do; see docs/DESIGN.md. -->
     <bool name="light_bars">false</bool>
-    <color name="background">#0D0D11</color>
-    <color name="panel">#1D1D25</color>
-    <color name="field">#1D1D25</color>
-    <color name="sheet">#1D1D25</color>
-    <color name="ink">#F6F3EC</color>
-    <color name="ink_soft">#B3B0A8</color>
-    <color name="strong">#F6F3EC</color>
-    <color name="on_strong">#0D0D11</color>
-    <!-- The free bar, and the type and recent tiles. The ground is `background`. -->
-    <color name="free_fill">#00000000</color>
-    <color name="free_outline">#B3B0A8</color>
-    <color name="free_text">#F6F3EC</color>
-    <color name="free_total">#B3B0A8</color>
-    <color name="tile">#1D1D25</color>
-    <color name="tile_text">#F6F3EC</color>
-    <color name="tile_count">#B3B0A8</color>
-    <color name="free_low_fill">#00000000</color>
-    <color name="free_low_outline">#FF8A80</color>
-    <color name="free_low_text">#FF8A80</color>
-    <color name="free_low_total">#B3B0A8</color>
-    <color name="place_fill">#00000000</color>
-    <color name="place_line">#2C2C35</color>
-    <color name="tonal">#1D1D25</color>
-    <color name="well">#2C2C36</color>
-    <color name="fill_on">#F6F3EC</color>
-    <color name="on_fill_on">#0D0D11</color>
-    <color name="off">#2C2C36</color>
-    <color name="on_message">#0D0D11</color>
-    <color name="message_track">#C9C6BF</color>
-    <color name="message_progress">#5A3BD8</color>
-    <color name="press">#24F6F3EC</color>
-    <color name="scrim">#9E000000</color>
-    <color name="danger">#FF8A80</color>
-    <color name="on_danger">#1A0A09</color>
-    <color name="selected">#FFC61A</color>
-    <color name="on_selected">#16130E</color>
-    <color name="tick_box">#16130E</color>
-    <color name="tick">#FFC61A</color>
-    <color name="match">#FFC61A</color>
-    <color name="on_match">#14110A</color>
-    <color name="spark">#FFC61A</color>
-    <color name="on_spark">#14110A</color>
-    <!-- A kind's fill, what is on it, and its colour on the ground. -->
-    <color name="fill_video">#6A35F0</color>
-    <color name="on_video">#FFFFFF</color>
-    <color name="mark_video">#AE93FF</color>
-    <color name="fill_image">#12C46B</color>
-    <color name="on_image">#06140C</color>
-    <color name="mark_image">#2BE584</color>
-    <color name="fill_doc">#1F55F0</color>
-    <color name="on_doc">#FFFFFF</color>
-    <color name="mark_doc">#7BA6FF</color>
-    <color name="fill_audio">#FF6B1A</color>
-    <color name="on_audio">#180A02</color>
-    <color name="mark_audio">#FF8A3D</color>
-    <color name="fill_apps">#B8E61C</color>
-    <color name="on_apps">#111606</color>
-    <color name="mark_apps">#C9F231</color>
-    <color name="fill_other">#F6F3EC</color>
-    <color name="on_other">#0D0D11</color>
-    <color name="mark_other">#F6F3EC</color>
-    <color name="fill_pdf">#D0103A</color>
-    <color name="on_pdf">#FFFFFF</color>
-    <color name="mark_pdf">#FF6B7C</color>
-    <color name="fill_sheet">#00AFA0</color>
-    <color name="on_sheet">#03100F</color>
-    <color name="mark_sheet">#2FDDCB</color>
-    <color name="fill_zip">#B81673</color>
-    <color name="on_zip">#FFFFFF</color>
-    <color name="mark_zip">#FF6EBB</color>
-    <!-- The viewer: dark in both themes, its bars at about 80% so that white always reads. -->
-    <color name="viewer_ground">#0D0D11</color>
-    <color name="viewer_bar">#CC0D0D11</color>
-    <color name="viewer_ink">#FFFFFF</color>
-    <color name="viewer_ink_soft">#B3B0A8</color>
-    <color name="viewer_press">#33FFFFFF</color>
-    <!-- The PDF viewer is dark in both themes. -->
-    <color name="pdf_ground">#0D0D11</color>
-    <color name="pdf_paper">#FFFFFF</color>
-    <color name="pdf_text">#FFFFFF</color>
-    <color name="pdf_text_soft">#B9BFCC</color>
-    <color name="pdf_field">#23273A</color>
-    <color name="pdf_button">#FFC216</color>
-    <color name="pdf_on_button">#0D1936</color>
-    <color name="pdf_handle">#8C93A5</color>
-    <color name="pdf_handle_held">#FFC216</color>
-    <color name="pdf_bubble">#152650</color>
-    <color name="pdf_on_bubble">#FFFFFF</color>
-    <!-- Round a page in a list, so that white paper shows on light ground. -->
-    <color name="pdf_edge">#40606878</color>
-    <!-- The mini player. -->
-    <color name="player">#1D1D25</color>
+    <!-- Grounds and surfaces. -->
+    <color name="background">#000106</color>
+    <color name="surface">#0A1022</color>
+    <color name="surface_high">#121B36</color>
+    <color name="outline">#233562</color>
+    <color name="line">#18233F</color>
+    <color name="bar">#F20A1022</color>
+    <!-- Words. -->
+    <color name="ink">#F2F6FF</color>
+    <color name="ink_soft">#93A3C2</color>
+    <!-- Accent: what can be acted on, and what is selected. -->
+    <color name="accent">#79C7FF</color>
+    <color name="on_accent">#001528</color>
+    <color name="selected">#0D2140</color>
+    <color name="glow">#4079C7FF</color>
+    <color name="press">#24F2F6FF</color>
+    <color name="scrim">#A8000000</color>
+    <!-- Destructive, and failed. -->
+    <color name="danger">#FF8A94</color>
+    <color name="on_danger">#2A0509</color>
+    <!-- Storage by type, in the bar and its legend. -->
+    <color name="storage_video">#79C7FF</color>
+    <color name="storage_apps">#2F66D6</color>
+    <color name="storage_image">#EAF6FF</color>
+    <color name="storage_audio">#1AA3A3</color>
+    <color name="storage_other">#A99BFF</color>
+    <color name="storage_document">#5A6C99</color>
 </resources>

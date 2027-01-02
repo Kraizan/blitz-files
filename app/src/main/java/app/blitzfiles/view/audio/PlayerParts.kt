@@ -18,37 +18,34 @@ import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.DefaultTimeBar
 import app.blitzfiles.R
-import app.blitzfiles.core.ICON_AUDIO
 import app.blitzfiles.core.markText
-import app.blitzfiles.design.Fonts
-import app.blitzfiles.design.Frame
+import app.blitzfiles.design.Radius
 import app.blitzfiles.design.Space
 import app.blitzfiles.design.Style
-import app.blitzfiles.design.Tone
+import app.blitzfiles.design.TextStyle
 import app.blitzfiles.design.dp
-import app.blitzfiles.design.slanted
+import app.blitzfiles.design.spPx
+import app.blitzfiles.design.textPaint
 
 /** The most of the screen's height the large cover takes. */
 private const val COVER_SHARE = 0.38f
-/** Below this side the cover is the mini player's: smaller letters, no cut. */
+/** Below this side the cover is the mini player's: smaller letters and corners. */
 private const val SMALL_SIDE = 64
-/** The mark's share of the side. */
-private const val MARK_SHARE = 0.28f
 /** All the buttons in one row, the least the cover shrinks to, and the speed on its own, dp. */
 private const val ROW_WIDE = 400
 private const val COVER_LEAST = 96
 private const val SPEED_WIDE = 64
 
 /**
- * The cover art, or the audio type's colour with the extension mark; large, with the lightning's cut
- * corner. As tall as it is told, or a square that fits.
+ * The cover art, or a quiet tile with the extension mark, with rounded corners. As tall as it is
+ * told, or a square that fits.
  */
 class CoverView(context: Context, attrs: AttributeSet?) : View(context, attrs) {
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = context.getColor(Tone.of(ICON_AUDIO).fill)
+        color = context.getColor(R.color.surface_high)
     }
-    private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = context.getColor(Tone.of(ICON_AUDIO).on)
+    private val ink = context.textPaint(TextStyle.SHEET_BUTTON, R.color.accent).apply {
+        typeface = Style.BOLD
         textAlign = Paint.Align.CENTER
     }
     private val picture = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -63,7 +60,6 @@ class CoverView(context: Context, attrs: AttributeSet?) : View(context, attrs) {
 
     fun show(name: String, cover: Bitmap?) {
         mark = markText(name).orEmpty()
-        ink.typeface = Fonts.face(context, mark)
         art = cover
         invalidate()
     }
@@ -80,12 +76,14 @@ class CoverView(context: Context, attrs: AttributeSet?) : View(context, attrs) {
     override fun onDraw(canvas: Canvas) {
         val side = minOf(width, height).toFloat()
         val large = side > context.dp(SMALL_SIDE)
-        val cut = if (large) context.dp(Frame.PREVIEW_CUT).toFloat() else 0f
-        shape.slanted(0f, 0f, width.toFloat(), height.toFloat(), 0f, cut)
+        val round = context.dp(if (large) Radius.CARD else Radius.MARK).toFloat()
+        shape.rewind()
+        shape.addRoundRect(0f, 0f, width.toFloat(), height.toFloat(), round, round,
+            Path.Direction.CW)
         val cover = art
         if (cover == null) {
             canvas.drawPath(shape, fill)
-            ink.textSize = side * MARK_SHARE
+            ink.textSize = context.spPx(if (large) Style.HERO else Style.DETAIL)
             canvas.drawText(mark, width / 2f, height / 2f - (ink.ascent() + ink.descent()) / 2, ink)
             return
         }

@@ -1,30 +1,29 @@
 package app.blitzfiles.view
 
-import app.blitzfiles.design.style
-import app.blitzfiles.design.TextStyle
-import android.content.res.ColorStateList
-import android.widget.CheckBox
 import android.app.Activity
+import android.content.res.ColorStateList
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.StateListDrawable
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
-import android.view.ViewGroup
+import android.widget.CheckBox
 import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import app.blitzfiles.R
+import app.blitzfiles.design.ActionButton
+import app.blitzfiles.design.ActionRow
 import app.blitzfiles.design.Motion
 import app.blitzfiles.design.Space
+import app.blitzfiles.design.TextStyle
+import app.blitzfiles.design.WRAP
 import app.blitzfiles.design.dp
 import app.blitzfiles.design.icon
-import app.blitzfiles.ops.ActionButton
-import app.blitzfiles.ops.ActionRow
+import app.blitzfiles.design.style
 
-private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
 
 /** The frame's two bars: close, name and second line above; the four actions below. */
 class ViewerBars(
@@ -84,7 +83,7 @@ class ViewerBars(
         isClickable = true
         addView(ActionRow(activity).apply {
             fun add(@DrawableRes icon: Int, @StringRes label: Int, action: () -> Unit) =
-                addView(ActionButton(activity, icon, activity.getString(label), ink,
+                addView(ActionButton(activity, icon, activity.getString(label), ink, ink,
                     action).apply { foreground = pressed() })
             add(R.drawable.ic_share, R.string.share, onShare)
             add(R.drawable.ic_delete, R.string.delete, onDelete)
@@ -98,10 +97,10 @@ class ViewerBars(
     private lateinit var actionRow: ActionRow
     private lateinit var deleteButton: View
     private val extractButton = ActionButton(activity, R.drawable.ic_copy,
-        activity.getString(R.string.zip_extract), ink, onExtract).apply { foreground = pressed() }
+        activity.getString(R.string.zip_extract), ink, ink, onExtract).apply { foreground = pressed() }
 
     private val saveButton = ActionButton(activity, R.drawable.ic_download,
-        activity.getString(R.string.save), ink, onSave).apply { foreground = pressed() }
+        activity.getString(R.string.save), ink, ink, onSave).apply { foreground = pressed() }
 
     /**
      * For a copy of a file another app handed over, Save stands in Delete's place.

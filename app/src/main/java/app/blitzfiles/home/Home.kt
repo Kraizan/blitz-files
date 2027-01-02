@@ -106,7 +106,7 @@ enum class Category(
     RECENT_DOCUMENTS(R.string.recent, { media(FileColumns.MEDIA_TYPE_DOCUMENT) }, true),
     RECENT_VIDEOS(R.string.recent, { media(FileColumns.MEDIA_TYPE_VIDEO) }, true),
 
-    /** The map's Other files: every file that is none of its four media types, biggest first. */
+    /** The storage bar's Other: every file that is none of its four media types, biggest first. */
     OTHER(R.string.other_files, { "$ANY_FILE AND NOT ${mediaFiles()}" }),
 
     DUPLICATES(R.string.duplicates, { "" }, cleanup = true),

@@ -59,12 +59,6 @@ object Prefs {
     private fun of(context: Context): SharedPreferences =
         context.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
-    /** How home's storage map was last laid out. */
-    fun mapLayout(context: Context): String? = of(context).getString("map_layout", null)
-
-    fun setMapLayout(context: Context, layout: String) =
-        of(context).edit().putString("map_layout", layout).apply()
-
     fun preload(context: Context) {
         of(context)
     }

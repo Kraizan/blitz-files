@@ -1,7 +1,5 @@
 package app.blitzfiles.view.media
 
-import app.blitzfiles.design.style
-import app.blitzfiles.design.TextStyle
 import android.annotation.SuppressLint
 import android.content.Context
 import android.view.Gravity
@@ -13,9 +11,11 @@ import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import app.blitzfiles.R
 import app.blitzfiles.design.Space
+import app.blitzfiles.design.TextStyle
 import app.blitzfiles.design.dp
+import app.blitzfiles.design.icon
 import app.blitzfiles.design.iconButton
-import app.blitzfiles.design.tintedIcon
+import app.blitzfiles.design.style
 
 /** A position line shorter than this gets a row of its own, dp. */
 private const val LEAST_LINE = 120
@@ -25,7 +25,7 @@ private const val LINE_THICK = 6
 internal fun ImageButton.showAs(@DrawableRes icon: Int, @StringRes name: Int, color: Int? = null) {
     if (tag == icon) return
     tag = icon
-    setImageDrawable(context.tintedIcon(icon).apply { color?.let { setTint(context.getColor(it)) } })
+    setImageDrawable(context.icon(icon).apply { color?.let { setTint(context.getColor(it)) } })
     contentDescription = context.getString(name)
 }
 
@@ -39,7 +39,7 @@ class VideoControls(context: Context, pane: VideoPane) : ViewGroup(context) {
     private val play = context.iconButton(R.drawable.ic_play, R.string.media_play) { playback.toggle() }
     private val elapsed = time()
     private val total = time()
-    private val line = SeekLine(context, playback, LINE_THICK, null, R.color.spark, R.color.viewer_press)
+    private val line = SeekLine(context, playback, LINE_THICK, null, R.color.accent, R.color.viewer_press)
     private val mute = context.iconButton(R.drawable.ic_sound_on, R.string.media_mute) {
         playback.muted = !playback.muted
         update()

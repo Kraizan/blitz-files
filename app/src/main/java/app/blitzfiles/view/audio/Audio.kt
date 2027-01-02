@@ -1,18 +1,13 @@
 package app.blitzfiles.view.audio
 
-import app.blitzfiles.design.style
-import app.blitzfiles.design.TextStyle
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
-import android.graphics.Outline
-import android.graphics.Path
 import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
-import android.view.ViewOutlineProvider
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.FrameLayout
 import android.widget.ImageButton
@@ -25,15 +20,13 @@ import app.blitzfiles.R
 import app.blitzfiles.browse.BrowserViews
 import app.blitzfiles.core.DOT
 import app.blitzfiles.core.Work
-import app.blitzfiles.design.Frame
-import app.blitzfiles.design.Slant
-import app.blitzfiles.design.Space
-import app.blitzfiles.design.Style
-import app.blitzfiles.design.dp
-import app.blitzfiles.design.slanted
+import app.blitzfiles.design.Radius
+import app.blitzfiles.design.TextStyle
+import app.blitzfiles.design.rounded
+import app.blitzfiles.design.style
+import app.blitzfiles.design.surface
 import java.nio.ByteBuffer
 import kotlin.math.abs
-import kotlin.math.ceil
 
 /** The most pixels of a cover's longer side that are kept. */
 private const val COVER_MOST = 1080
@@ -200,8 +193,7 @@ class Audio(private val activity: Activity, private val views: BrowserViews) : P
         val view = LayoutInflater.from(activity)
             .inflate(R.layout.player_full, null) as PlayerControlView
         view.findViewById<View>(androidx.media3.ui.R.id.exo_play_pause).background =
-            Slant(activity.getColor(R.color.spark), activity.dp(Style.CORNER).toFloat(),
-                activity.dp(Style.CORNER).toFloat())
+            activity.rounded(R.color.accent, Radius.PILL)
         view.findViewById<View>(R.id.player_speed).setOnClickListener {
             player.player.setPlaybackSpeed(nextSpeed(player.player.playbackParameters.speed))
         }
@@ -222,7 +214,7 @@ class Audio(private val activity: Activity, private val views: BrowserViews) : P
     }
 
     /**
-     * The mini player: the field's panel, both ends on its slant. A tap, or a drag up, opens the full one; its
+     * The mini player: a rounded panel. A tap, or a drag up, opens the full one; its
      * own buttons keep their taps.
      */
     private inner class Mini : FrameLayout(activity) {
@@ -236,43 +228,12 @@ class Audio(private val activity: Activity, private val views: BrowserViews) : P
             addView(controls)
             findViewById<TextView>(R.id.player_title).style(TextStyle.NAME_SMALL)
             findViewById<TextView>(R.id.player_sub).style(TextStyle.LABEL)
-            setBackgroundColor(activity.getColor(R.color.player))
-            outlineProvider = object : ViewOutlineProvider() {
-                private val shape = Path()
-
-                override fun getOutline(view: View, outline: Outline) {
-                    val cut = Frame.leftIn(0f, view.height.toFloat())
-                    shape.slanted(0f, 0f, view.width.toFloat(), view.height.toFloat(), cut, cut)
-                    outline.setPath(shape)
-                }
-            }
+            surface(R.color.surface_high, Radius.BAR)
             clipToOutline = true
             isFocusable = true
             foreground = null
             setOnClickListener { openFull() }
             findViewById<ImageButton>(R.id.player_close).setOnClickListener { close() }
-        }
-
-        /** The cover keeps clear of the left slant, and the line starts and ends inside both. */
-        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
-            val cover = controls.findViewById<View>(R.id.player_cover)
-            val row = cover.parent as View
-            val line = controls.findViewById<View>(androidx.media3.ui.R.id.exo_progress)
-            val high = measuredHeight.toFloat()
-            val top = (measuredHeight - cover.measuredHeight) / 2f
-            val start = Frame.leftIn(top, high).toInt() + activity.dp(Space.TIGHT)
-            val end = Frame.leftIn(0f, high).toInt()
-            val params = line.layoutParams as MarginLayoutParams
-            // The left slant is this far in at the line's own top.
-            val from = ceil(Frame.leftIn(high - line.measuredHeight, high)).toInt() + activity.dp(1)
-            if (row.paddingStart == start && params.marginEnd == end &&
-                params.marginStart == from) return
-            params.marginStart = from
-            row.setPaddingRelative(start, row.paddingTop, row.paddingEnd, row.paddingBottom)
-            params.marginEnd = end
-            line.layoutParams = params
-            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
         }
 
         private fun draggedUp(event: MotionEvent): Boolean {

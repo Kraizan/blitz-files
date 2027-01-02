@@ -15,7 +15,6 @@
     <string name="free_sentence">%1$s free of %2$s.</string>
     <string name="almost_full">Almost full</string>
     <string name="other">Other</string>
-    <string name="area_size">%1$s, %2$s</string>
     <string name="apps_about">Apps, their data and Android itself. These aren\'t files you can open here.</string>
     <string name="apps_system">Apps &amp; system</string>
     <string name="other_files">Other files</string>
@@ -30,11 +29,9 @@
     <string name="yesterday">Yesterday</string>
     <string name="all">All</string>
     <string name="type_count">%1$s, %2$s</string>
-    <string name="area_files">%1$s, %2$s, %3$s</string>
     <string name="free_figure">%1$s free</string>
     <string name="of_total">of %1$s</string>
     <string name="licences">Licences</string>
-    <string name="font_licence">Dela Gothic One font</string>
     <string name="cannot_load_category">Couldn\'t load these files. Try again.</string>
     <string name="indexing">Indexing…</string>
     <string name="index_failed">Couldn\'t build the search index. Reopen the app to try again.</string>
@@ -178,6 +175,9 @@
     <string name="no_folder_share">Folders can\'t be shared. Deselect them first.</string>
     <string name="share_limit">Too many to share at once. The limit is %1$d.</string>
     <string name="sizing">Adding up sizes…</string>
+    <string name="folders_size">%1$s \u00b7 %2$s</string>
+    <string name="size_so_far">%1$s \u00b7 adding up…</string>
+    <string name="size_slide">%1$s \u00b7 slide down the icons to add more</string>
     <string name="folders_files_size">%1$s, %2$s \u00b7 %3$s</string>
     <string name="name_empty">Enter a name</string>
     <string name="name_dots">A name can\'t be just dots</string>

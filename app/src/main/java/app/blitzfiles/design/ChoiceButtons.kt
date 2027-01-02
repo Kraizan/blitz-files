@@ -4,7 +4,6 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
-import android.graphics.Path
 import android.text.TextPaint
 import android.util.TypedValue
 import android.view.View
@@ -14,13 +13,12 @@ import androidx.annotation.ColorRes
 import app.blitzfiles.R
 import kotlin.math.ceil
 
-/** The lean of the top of a button that stands in a stack, dp. */
-private const val STACKED_CUT = 16
-
-/** How a part is filled. */
+/** How a button, or one choice of several, is filled. */
 enum class Fill(@param:ColorRes @get:ColorRes val fill: Int, @param:ColorRes @get:ColorRes val ink: Int) {
-    QUIET(R.color.well, R.color.ink),
-    FILLED(R.color.fill_on, R.color.on_fill_on),
+    QUIET(R.color.surface_high, R.color.accent),
+    /** A choice that is not the chosen one. */
+    CHOICE(R.color.surface_high, R.color.ink),
+    FILLED(R.color.accent, R.color.on_accent),
     DANGER(R.color.danger, R.color.on_danger),
 }
 
@@ -42,18 +40,15 @@ class PartView(
 ) : View(context) {
     private val bold = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         textSize = context.spPx(style.sp)
-        typeface = Style.BOLD
+        typeface = Style.SEMIBOLD
         color = context.getColor(fill.ink)
     }
     private val paint = if (choice != false) bold
         else TextPaint(bold).apply { typeface = Style.MEDIUM }
     private val shapePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = context.getColor(fill.fill) }
     private val press = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = context.getColor(R.color.press) }
-    private val shape = Path()
 
-    /** Which part of how many, or 0 of 1 in a stack. */
-    var at = 0
-    var count = 1
+    /** One of a stack of buttons, which are each higher. */
     var stacked = false
 
     /** The label's width, whether chosen or not: the wider of its two faces. */
@@ -101,16 +96,10 @@ class PartView(
     override fun onDraw(canvas: Canvas) {
         val w = width.toFloat()
         val h = height.toFloat()
-        val x = if (stacked) floatArrayOf(context.dp(STACKED_CUT).toFloat(), w, w, 0f)
-            else Frame.partShape(at, count, w, h, context.dp(Frame.PART_GAP).toFloat())
-        shape.rewind()
-        shape.moveTo(x[0], 0f)
-        shape.lineTo(x[1], 0f)
-        shape.lineTo(x[2], h)
-        shape.lineTo(x[3], h)
-        shape.close()
-        canvas.drawPath(shape, shapePaint)
-        if (isPressed || isFocused) canvas.drawPath(shape, press)
+        // A pill, whatever its height.
+        val round = h / 2
+        canvas.drawRoundRect(0f, 0f, w, h, round, round, shapePaint)
+        if (isPressed || isFocused) canvas.drawRoundRect(0f, 0f, w, h, round, round, press)
         // Placed by its bold width, so that choosing it moves nothing.
         canvas.drawText(label, (w - bold.measureText(label)) / 2,
             (h - paint.ascent() - paint.descent()) / 2, paint)
@@ -132,25 +121,21 @@ class PartView(
 /** Equal parts side by side, or one under another if a label would not fit in its share. */
 class PartsRow(context: Context) : ViewGroup(context) {
     private var stacked = false
-
-    init {
-        clipChildren = false
-    }
+    private val gap = context.dp(Space.SMALL)
 
     private fun part(i: Int) = getChildAt(i) as PartView
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val width = MeasureSpec.getSize(widthMeasureSpec)
         val n = childCount
-        stacked = (0 until n).any { part(it).needed > width / n } ||
+        val share = (width - gap * (n - 1)) / maxOf(1, n)
+        stacked = (0 until n).any { part(it).needed > share } ||
             resources.configuration.fontScale >= 1.8f
         var height = 0
         for (i in 0 until n) {
             val child = part(i)
             child.stacked = stacked
-            child.at = if (layoutDirection == LAYOUT_DIRECTION_RTL) n - 1 - i else i
-            child.count = n
-            val wide = if (stacked) width else width * (i + 1) / n - width * i / n
+            val wide = if (stacked) width else share
             child.measure(MeasureSpec.makeMeasureSpec(wide, MeasureSpec.EXACTLY), MeasureSpec.UNSPECIFIED)
             height = if (stacked) height + child.measuredHeight
                 else maxOf(height, child.measuredHeight)
@@ -171,7 +156,7 @@ class PartsRow(context: Context) : ViewGroup(context) {
         var y = 0
         for (i in 0 until childCount) {
             val child = part(i)
-            var x = if (stacked) 0 else width * i / childCount
+            var x = if (stacked) 0 else i * (child.measuredWidth + gap)
             if (layoutDirection == LAYOUT_DIRECTION_RTL && !stacked) x = width - x - child.measuredWidth
             child.layout(x, y, x + child.measuredWidth, y + child.measuredHeight)
             if (stacked) y += child.measuredHeight + context.dp(Frame.STACK_GAP)

@@ -2,7 +2,6 @@ package app.blitzfiles.design
 
 import android.content.Context
 import android.graphics.Paint
-import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
@@ -24,10 +23,13 @@ import app.blitzfiles.core.Work
 @Px
 fun Context.dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
-fun Context.icon(@DrawableRes id: Int, @ColorRes color: Int): Drawable =
+/** Layout params' two sizes. */
+const val MATCH = -1
+const val WRAP = -2
+
+fun Context.icon(@DrawableRes id: Int, @ColorRes color: Int = R.color.ink): Drawable =
     getDrawable(id)!!.mutate().apply { setTint(getColor(color)) }
 
-fun Context.tintedIcon(@DrawableRes id: Int): Drawable = icon(id, R.color.ink)
 
 /**
  * The tint of a press, shaped like what is pressed: held in from the sides by [insetX] and from
@@ -35,21 +37,6 @@ fun Context.tintedIcon(@DrawableRes id: Int): Drawable = icon(id, R.color.ink)
  */
 fun Context.pressTint(@Px insetX: Int = 0, @Px insetY: Int = 0): Drawable = whilePressed(
     InsetDrawable(ColorDrawable(getColor(R.color.press)), insetX, insetY, insetX, insetY))
-
-/** The tint of a press on what isn't a box: [outline] draws it for a width and height. */
-fun Context.pressShape(outline: Path.(Float, Float) -> Unit): Drawable =
-    whilePressed(Outlined(getColor(R.color.press), outline))
-
-/** [pressShape] for a [Slant] with the same cuts and inset. */
-fun Context.pressSlant(left: Float, right: Float, @Px insetY: Int = 0): Drawable =
-    pressShape { w, h -> slanted(0f, insetY.toFloat(), w, h - insetY, left, right) }
-
-/** A button's slanted fill, both ends [cut] dp aside, and a press in the same shape. */
-fun View.slantFill(@ColorRes color: Int, cut: Int) {
-    val lean = context.dp(cut).toFloat()
-    background = Slant(context.getColor(color), lean, lean)
-    foreground = context.pressSlant(lean, lean)
-}
 
 /** How far under the baseline a line of words with descenders is seen. */
 fun Paint.descender() = Rect().also { getTextBounds("gpy", 0, 3, it) }.bottom
@@ -61,7 +48,7 @@ fun Paint.descender() = Rect().also { getTextBounds("gpy", 0, 3, it) }.bottom
 fun TextView.gapUnder(gap: Int) = setPadding(paddingLeft, paddingTop, paddingRight,
     context.dp(gap) - (paint.fontMetricsInt.bottom - paint.descender()))
 
-private fun whilePressed(tint: Drawable): Drawable =
+internal fun whilePressed(tint: Drawable): Drawable =
     StateListDrawable().apply {
         addState(intArrayOf(android.R.attr.state_pressed), tint)
         addState(StateSet.WILD_CARD, ColorDrawable(0))
@@ -71,7 +58,7 @@ private fun whilePressed(tint: Drawable): Drawable =
 
 fun Context.iconButton(
     @DrawableRes icon: Int, @StringRes description: Int, onClick: () -> Unit) = ImageButton(this).apply {
-    setImageDrawable(tintedIcon(icon))
+    setImageDrawable(icon(icon))
     contentDescription = getString(description)
     background = pressTint()
     scaleType = ImageView.ScaleType.CENTER
@@ -175,3 +162,18 @@ fun Context.windowWidth() = dp(resources.configuration.screenWidthDp)
 
 /** How wide a list is: the window, until lists stop growing. */
 fun Context.listWidth() = dp(minOf(resources.configuration.screenWidthDp, Space.WIDEST))
+
+/** How high a line of this paint's words is, pixels. */
+val android.graphics.Paint.lineHeight
+    get() = kotlin.math.ceil(descent() - ascent()).toInt()
+
+/**
+ * Calls [down] as a finger goes down and [abort] if it wasn't a tap, so that what a tap opens can
+ * be started on early. For views that aren't a [TapView], which has both itself.
+ */
+@android.annotation.SuppressLint("ClickableViewAccessibility")
+fun View.onFingerDown(abort: () -> Unit, down: () -> Unit) = setOnTouchListener { _, event ->
+    if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN) down()
+    if (event.actionMasked == android.view.MotionEvent.ACTION_CANCEL) abort()
+    false
+}

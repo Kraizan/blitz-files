@@ -1,6 +1,5 @@
 package app.blitzfiles.preview
 
-import app.blitzfiles.design.TextStyle
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.ClipData
@@ -19,7 +18,6 @@ import android.text.TextUtils
 import android.text.format.DateUtils
 import android.text.format.Formatter
 import android.view.View
-import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
 import app.blitzfiles.NativeCore
@@ -49,22 +47,25 @@ import app.blitzfiles.core.parentPath
 import app.blitzfiles.core.textOf
 import app.blitzfiles.core.walkFiles
 import app.blitzfiles.design.Fill
-import app.blitzfiles.design.Fonts
 import app.blitzfiles.design.Frame
+import app.blitzfiles.design.MATCH
 import app.blitzfiles.design.PartView
 import app.blitzfiles.design.PartsRow
+import app.blitzfiles.design.Radius
 import app.blitzfiles.design.STICKY
-import app.blitzfiles.design.Slant
 import app.blitzfiles.design.Space
 import app.blitzfiles.design.Style
-import app.blitzfiles.design.Tone
+import app.blitzfiles.design.TextStyle
+import app.blitzfiles.design.WRAP
 import app.blitzfiles.design.dp
-import app.blitzfiles.design.drawFolder
 import app.blitzfiles.design.gapUnder
+import app.blitzfiles.design.icon
+import app.blitzfiles.design.kindColor
 import app.blitzfiles.design.listWidth
+import app.blitzfiles.design.rounded
 import app.blitzfiles.design.sheetText
-import app.blitzfiles.design.slanted
 import app.blitzfiles.design.spPx
+import app.blitzfiles.design.textPaint
 import app.blitzfiles.external.isIncomingCopy
 import app.blitzfiles.ops.FileActions
 import app.blitzfiles.view.pdf.PdfPreviews
@@ -76,15 +77,10 @@ import java.util.concurrent.atomic.AtomicBoolean
 private const val COLUMN_GAP = 24
 private const val SWATCH_WIDE = 10
 private const val SWATCH_HIGH = 14
-private const val SWATCH_CUT = 7
 /** The lean of the cuts between the shares of the bar, dp. */
-private const val SPLIT_CUT = 7
 /** A folder's drawing in the preview, dp. */
-private const val PREVIEW_FOLDER_WIDE = 84
-private const val PREVIEW_FOLDER_HIGH = 70
+private const val PREVIEW_FOLDER = 72
 
-private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
-private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
 /** How often a count still going on is shown. */
 private const val EVERY = 200L
 /** The most lines of the legend. */
@@ -454,7 +450,7 @@ class Details(
                 val empty = lines.all { it.view.visibility != View.VISIBLE }
                 row.visibility = if (empty && (done || !folders)) View.GONE else View.VISIBLE
             }
-            split.shares = entries.map { main.getColor(Tone.of(it.kind).fill) to it.bytes }
+            split.shares = entries.map { main.getColor(kindColor(it.kind)) to it.bytes }
         }
     }
 
@@ -538,8 +534,7 @@ class Details(
         fun show(entry: Entry?) {
             view.visibility = if (entry == null) View.INVISIBLE else View.VISIBLE
             if (entry == null) return
-            val cut = main.dp(SWATCH_CUT) / 2f
-            mark.background = Slant(main.getColor(Tone.of(entry.kind).fill), cut, cut)
+            mark.background = main.rounded(kindColor(entry.kind), Radius.DOT)
             kind.text = android.text.SpannableString("${name(entry)} ${entry.count}").apply {
                 setSpan(android.text.style.ForegroundColorSpan(main.getColor(R.color.ink_soft)),
                     length - entry.count.toString().length, length, 0)
@@ -564,45 +559,50 @@ private class Split(context: Context) : View(context) {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
     }
 
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        shape.rewind()
+        shape.addRoundRect(0f, 0f, w.toFloat(), h.toFloat(), h / 2f, h / 2f, Path.Direction.CW)
+    }
+
     override fun onDraw(canvas: Canvas) {
         if (shares.isEmpty()) return
-        val gap = context.dp(Space.TIGHT).toFloat()
+        val gap = context.dp(Space.TIGHT) / 2f
         val room = width - gap * (shares.size - 1)
         // As the drawing: none less than about a fifteenth of the whole.
         val least = shares.sumOf { it.second } / 21
-        val weights = shares.map { maxOf(it.second, least, 1L).toFloat() }
-        val all = weights.sum()
-        val cut = context.dp(SPLIT_CUT).toFloat()
+        var all = 0f
+        for (share in shares) all += maxOf(share.second, least, 1L)
+        canvas.clipPath(shape)
         var x = 0f
-        shares.forEachIndexed { i, (colour, _) ->
-            val wide = room * weights[i] / all
-            paint.color = colour
-            shape.rewind()
-            shape.moveTo(x + if (i == 0) 0f else cut, 0f)
-            shape.lineTo(x + wide, 0f)
-            shape.lineTo(x + wide - if (i == shares.lastIndex) 0f else cut, height.toFloat())
-            shape.lineTo(x, height.toFloat())
-            shape.close()
-            canvas.drawPath(shape, paint)
+        for (share in shares) {
+            val wide = room * maxOf(share.second, least, 1L) / all
+            paint.color = share.first
+            canvas.drawRect(x, 0f, x + wide, height.toFloat(), paint)
             x += wide + gap
         }
     }
 }
 
-/** The top of one item's details: its picture, or a block of its kind's colour. */
+/** The top of one item's details: its picture, or a quiet card with its mark. */
 @SuppressLint("ViewConstructor")
 private class Preview(context: Context, private val kind: Int, private val mark: String) : View(context) {
-    private val tone = Tone.of(kind)
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = context.getColor(if (kind == ICON_FOLDER) R.color.well else tone.fill)
+        color = context.getColor(R.color.surface_high)
     }
-    private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = context.getColor(if (kind == ICON_FOLDER) R.color.ink else tone.on)
+    private val ink = context.textPaint(TextStyle.HERO, R.color.ink_soft).apply {
         textSize = context.spPx(Style.PREVIEW_MARK)
-        typeface = Fonts.face(context, mark)
+        textAlign = Paint.Align.CENTER
     }
+    private val folder = if (kind == ICON_FOLDER)
+        context.icon(R.drawable.ic_folder, R.color.accent) else null
     private val shape = Path()
     private val whole = Rect()
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        val round = context.dp(Radius.CARD).toFloat()
+        shape.rewind()
+        shape.addRoundRect(0f, 0f, w.toFloat(), h.toFloat(), round, round, Path.Direction.CW)
+    }
 
     /** A PDF's first page, shown whole. */
     var page: Bitmap? = null
@@ -613,8 +613,8 @@ private class Preview(context: Context, private val kind: Int, private val mark:
 
     private val edge = Paint().apply {
         style = Paint.Style.STROKE
-        strokeWidth = context.dp(1).toFloat()
-        color = context.getColor(R.color.pdf_edge)
+        strokeWidth = context.dp(Style.LINE).toFloat()
+        color = context.getColor(R.color.paper_edge)
     }
     private val sheet = RectF()
 
@@ -642,6 +642,7 @@ private class Preview(context: Context, private val kind: Int, private val mark:
             return
         }
         val image = picture?.bitmap
+        canvas.clipPath(shape)
         if (image != null) {
             whole.set(0, 0, width, height)
             // The middle of it, filling the space.
@@ -654,15 +655,14 @@ private class Preview(context: Context, private val kind: Int, private val mark:
             if (picture?.video == true) PlayMark.draw(canvas, 0f, 0f, width, height)
             return
         }
-        shape.slanted(0f, 0f, w, h, 0f, context.dp(Frame.PREVIEW_CUT).toFloat())
         canvas.drawPath(shape, fill)
-        if (kind == ICON_FOLDER) {
-            val wide = context.dp(PREVIEW_FOLDER_WIDE).toFloat()
-            val high = context.dp(PREVIEW_FOLDER_HIGH).toFloat()
-            // At the side, as the letters are.
-            drawFolder(canvas, shape, ink, context.dp(Frame.SIDE).toFloat(), (h - high) / 2, wide, high)
+        folder?.let {
+            val side = context.dp(PREVIEW_FOLDER)
+            it.setBounds((width - side) / 2, (height - side) / 2, (width + side) / 2,
+                (height + side) / 2)
+            it.draw(canvas)
             return
         }
-        canvas.drawText(mark, context.dp(Frame.SIDE).toFloat(), h / 2 - (ink.ascent() + ink.descent()) / 2, ink)
+        canvas.drawText(mark, w / 2, h / 2 - (ink.ascent() + ink.descent()) / 2, ink)
     }
 }

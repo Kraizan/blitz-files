@@ -4,71 +4,45 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
-import android.graphics.Path
 import android.util.TypedValue
 import androidx.annotation.ColorRes
+import androidx.annotation.DrawableRes
 import app.blitzfiles.R
+import app.blitzfiles.core.ICON_AUDIO
 import app.blitzfiles.core.ICON_FOLDER
+import app.blitzfiles.core.ICON_IMAGE
+import app.blitzfiles.core.ICON_VIDEO
 import app.blitzfiles.core.markText
 
-/** The folder in a list, dp wide, and how far its corners are rounded, in its own units. */
-private const val LIST_FOLDER = 34
-private const val FOLDER_ROUND = 3f
-/** A grid's file tile, and where its letters start, dp. */
-private const val TILE_WIDE = 56
-private const val TILE_HIGH = 60
-private const val TILE_PAD = 7
+/** A grid's tile, dp. A row's is [Space.PICTURE]. */
+private const val GRID_TILE = 60
+private const val GRID_FOLDER = 34
+/** Room kept beside the letters of an extension, dp. */
+private const val MARK_MARGIN = 4
+private const val KEPT = 200
 
-/**
- * A kind's colours: [fill] and [on] it, always used as a pair, and [mark], its colour on the
- * ground. Folders are solid ink.
- */
-class Tone(
-    @param:ColorRes @get:ColorRes val fill: Int,
-    @param:ColorRes @get:ColorRes val on: Int,
-    @param:ColorRes @get:ColorRes val mark: Int,
-) {
-    companion object {
-        private val other = Tone(R.color.fill_other, R.color.on_other, R.color.mark_other)
-
-        /** Indexed by the ICON_ constants. */
-        private val all = arrayOf(
-            Tone(R.color.strong, R.color.on_strong, R.color.strong),
-            other,
-            Tone(R.color.fill_audio, R.color.on_audio, R.color.mark_audio),
-            Tone(R.color.fill_image, R.color.on_image, R.color.mark_image),
-            Tone(R.color.fill_video, R.color.on_video, R.color.mark_video),
-            Tone(R.color.fill_doc, R.color.on_doc, R.color.mark_doc),
-            Tone(R.color.fill_apps, R.color.on_apps, R.color.mark_apps),
-            Tone(R.color.fill_zip, R.color.on_zip, R.color.mark_zip),
-            Tone(R.color.fill_pdf, R.color.on_pdf, R.color.mark_pdf),
-            Tone(R.color.fill_sheet, R.color.on_sheet, R.color.mark_sheet),
-        )
-
-        fun of(kind: Int) = all[kind]
-    }
+/** The icon of a file or folder of [kind] that has no letters or picture. */
+@DrawableRes
+fun kindIcon(kind: Int) = when (kind) {
+    ICON_FOLDER -> R.drawable.ic_folder
+    ICON_IMAGE -> R.drawable.ic_image
+    ICON_VIDEO -> R.drawable.ic_video
+    ICON_AUDIO -> R.drawable.ic_audio
+    else -> R.drawable.ic_document
 }
 
-private const val KEPT = 160
-
 /**
- * What stands for a file without a picture: a folder shape, or the extension in the kind's colour;
- * in the grid, a cut tile. Each is made once for an extension, and belongs to one theme (the
- * activity's). Rows draw it as one bitmap. Any thread.
+ * What stands for a file without a picture: a rounded tile with a folder in the accent, or the
+ * extension in soft ink. A [picked] one is filled with the accent. Each is made once for an
+ * extension, and belongs to one theme (the activity's). Rows draw it as one bitmap. Any thread.
  */
 class TypeArt(private val context: Context) {
     private val made = HashMap<String, Bitmap>()
 
-    private fun sp(value: Float) = TypedValue.applyDimension(
-        TypedValue.COMPLEX_UNIT_SP, value, context.resources.displayMetrics)
-
     /** For the file [name] of [kind], as a row or a grid cell. */
-    fun of(kind: Int, name: String, grid: Boolean): Bitmap {
+    fun of(kind: Int, name: String, grid: Boolean, picked: Boolean = false): Bitmap {
         val text = if (kind == ICON_FOLDER) null else markText(name)
-        return get("$kind $grid $text") {
-            if (kind == ICON_FOLDER) folder(context.dp(if (grid) 56 else 44), grid)
-            else if (grid) tile(kind, text) else letters(kind, text)
-        }
+        return get("$kind $grid $picked $text") { tile(kind, text, grid, picked) }
     }
 
     @Synchronized
@@ -79,89 +53,35 @@ class TypeArt(private val context: Context) {
         made[key] = it
     }
 
-    private fun bitmap(wide: Int, tall: Int) =
-        Bitmap.createBitmap(wide, tall, Bitmap.Config.ARGB_8888)
-
-    private fun paint(@ColorRes color: Int) =
-        Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = context.getColor(color) }
-
-    private fun folder(side: Int, grid: Boolean) = bitmap(side, side).also {
-        val canvas = Canvas(it)
-        val wide = if (grid) side.toFloat() else context.dp(LIST_FOLDER).toFloat()
-        val unit = wide / Style.FOLDER_WIDE
-        canvas.translate((side - wide) / 2, (side - Style.FOLDER_HIGH * unit) / 2)
-        canvas.scale(unit, unit)
-        canvas.drawPath(folderPath(), paint(R.color.strong))
-    }
-
-    /** The folder in its own units, its corners rounded. */
-    private fun folderPath() = Path().apply {
-        val round = FOLDER_ROUND
-        val wide = Style.FOLDER_WIDE
-        val high = Style.FOLDER_HIGH
-        val tab = Style.FOLDER_TAB_HIGH
-        moveTo(0f, round)
-        quadTo(0f, 0f, round, 0f)
-        lineTo(Style.FOLDER_TAB, 0f)
-        lineTo(Style.FOLDER_TAB_END, tab)
-        lineTo(wide - round, tab)
-        quadTo(wide, tab, wide, tab + round)
-        lineTo(wide, high - round)
-        quadTo(wide, high, wide - round, high)
-        lineTo(round, high)
-        quadTo(0f, high, 0f, high - round)
-        close()
-    }
-
-    /** The extension alone, shrunk to fit the slot; a plain file mark without one. */
-    private fun letters(kind: Int, text: String?) = bitmap(context.dp(Space.PICTURE), context.dp(Space.PICTURE)).also {
-        val canvas = Canvas(it)
-        val side = it.width
-        if (text == null) {
-            plain(canvas, side / 2, side / 2, Tone.of(kind).mark)
-            return@also
+    private fun tile(kind: Int, text: String?, grid: Boolean, picked: Boolean): Bitmap {
+        val side = context.dp(if (grid) GRID_TILE else Space.PICTURE)
+        val tile = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(tile)
+        context.rounded(if (picked) R.color.accent else R.color.surface_high,
+            if (grid) Radius.TILE else Radius.MARK).apply { setBounds(0, 0, side, side) }.draw(canvas)
+        @ColorRes val ink = when {
+            picked -> R.color.on_accent
+            kind == ICON_FOLDER -> R.color.accent
+            else -> R.color.ink_soft
         }
-        val paint = paint(Tone.of(kind).mark).apply {
-            typeface = Style.CONDENSED
-            textSize = sp(Style.MARK)
+        if (text == null) {
+            val icon = context.dp(if (grid && kind == ICON_FOLDER) GRID_FOLDER else Style.ICON)
+            val at = (side - icon) / 2
+            context.icon(kindIcon(kind), ink).apply { setBounds(at, at, at + icon, at + icon) }
+                .draw(canvas)
+            return tile
+        }
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = context.getColor(ink)
+            typeface = Style.BOLD
+            textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP,
+                if (grid) Style.SECONDARY else Style.TINY, context.resources.displayMetrics)
             textAlign = Paint.Align.CENTER
         }
+        val room = side - context.dp(MARK_MARGIN) * 2f
         val wide = paint.measureText(text)
-        if (wide > side) paint.textSize *= side / wide
+        if (wide > room) paint.textSize *= room / wide
         canvas.drawText(text, side / 2f, side / 2f - (paint.ascent() + paint.descent()) / 2, paint)
-    }
-
-    private fun plain(canvas: Canvas, x: Int, y: Int, @ColorRes color: Int) {
-        val half = context.dp(Style.ICON / 2)
-        context.icon(R.drawable.ic_document, color).apply {
-            setBounds(x - half, y - half, x + half, y + half)
-        }.draw(canvas)
-    }
-
-    private fun tile(kind: Int, text: String?) = bitmap(context.dp(TILE_WIDE), context.dp(TILE_HIGH)).also {
-        val canvas = Canvas(it)
-        val wide = it.width.toFloat()
-        val tall = it.height.toFloat()
-        val path = Path().apply {
-            moveTo(0f, 0f)
-            lineTo(wide - tall * Style.TAN, 0f)
-            lineTo(wide, tall)
-            lineTo(0f, tall)
-            close()
-        }
-        canvas.drawPath(path, paint(Tone.of(kind).fill))
-        if (text == null) {
-            plain(canvas, it.width / 2, it.height / 2, Tone.of(kind).on)
-            return@also
-        }
-        val paint = paint(Tone.of(kind).on).apply {
-            typeface = Style.CONDENSED
-            textSize = sp(Style.MARK)
-        }
-        val pad = context.dp(TILE_PAD)
-        val room = wide - pad * 2
-        val needed = paint.measureText(text)
-        if (needed > room) paint.textSize *= room / needed
-        canvas.drawText(text, pad.toFloat(), tall - pad, paint)
+        return tile
     }
 }

@@ -1,7 +1,5 @@
 package app.blitzfiles.browse
 
-import app.blitzfiles.design.textPaint
-import app.blitzfiles.design.TextStyle
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Rect
@@ -16,9 +14,11 @@ import app.blitzfiles.design.CHIP_PAD
 import app.blitzfiles.design.RADIO_ROLE
 import app.blitzfiles.design.SidewaysRow
 import app.blitzfiles.design.Space
+import app.blitzfiles.design.TextStyle
 import app.blitzfiles.design.dp
 import app.blitzfiles.design.filterChip
 import app.blitzfiles.design.paintChip
+import app.blitzfiles.design.textPaint
 import app.blitzfiles.home.Category
 import app.blitzfiles.search.Kind
 import java.time.Instant
@@ -49,8 +49,8 @@ class RecentChips(private val context: Context, private val onPick: (Category) -
 
     fun show(category: Category) {
         on = category
-        for ((of, chip, icon) in chips) {
-            paintChip(chip, icon, of == category, context.dp(CHIP_PAD))
+        for ((of, chip, _) in chips) {
+            paintChip(chip, of == category, context.dp(CHIP_PAD))
         }
     }
 }

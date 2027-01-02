@@ -1,7 +1,5 @@
 package app.blitzfiles.search
 
-import app.blitzfiles.design.style
-import app.blitzfiles.design.TextStyle
 import android.app.Activity
 import android.app.DatePickerDialog
 import android.text.Editable
@@ -31,13 +29,14 @@ import app.blitzfiles.design.PartView
 import app.blitzfiles.design.PartsRow
 import app.blitzfiles.design.STICKY
 import app.blitzfiles.design.Space
-import app.blitzfiles.design.Style
+import app.blitzfiles.design.TextStyle
 import app.blitzfiles.design.dp
 import app.blitzfiles.design.filterChip
 import app.blitzfiles.design.gapUnder
 import app.blitzfiles.design.paintChip
 import app.blitzfiles.design.pressTint
 import app.blitzfiles.design.sheetText
+import app.blitzfiles.design.style
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.ZoneId
@@ -113,11 +112,11 @@ class FilterPanel(
 
     /** A chip that [on] says is on, and whose tap gives [next]. */
     private fun Flow.chip(
-        label: String, icon: Int? = null, on: () -> Boolean, next: () -> Unit,
+        label: String, on: () -> Boolean, next: () -> Unit,
     ): TextView {
         val chip = filterChip(activity, onClick = next)
         chip.text = label
-        val paint = { paintChip(chip, icon, on(), activity.dp(CHIP_PAD), R.color.well) }
+        val paint = { paintChip(chip, on(), activity.dp(CHIP_PAD)) }
         paint()
         paints.add(paint)
         addView(chip)
@@ -130,7 +129,7 @@ class FilterPanel(
         put(title(activity.getString(R.string.filters)))
         val types = group(R.string.filter_type)
         for (kind in Kind.entries) {
-            types.chip(activity.getString(kind.label), kind.icon, { draft.has(kind) }) {
+            types.chip(activity.getString(kind.label), { draft.has(kind) }) {
                 change(draft.toggle(kind))
             }
         }
@@ -139,7 +138,7 @@ class FilterPanel(
         placeGroup()
         val orders = group(R.string.sort_results)
         for (order in ResultOrder.entries) {
-            orders.chip(activity.getString(order.label), null, { draft.order == order }) {
+            orders.chip(activity.getString(order.label), { draft.order == order }) {
                 change(draft.copy(order = order))
             }
         }
@@ -161,8 +160,8 @@ class FilterPanel(
      */
     private fun buttons(vararg parts: PartView) = put(FrameLayout(activity).apply {
         tag = STICKY
-        setBackgroundColor(activity.getColor(R.color.sheet))
-        setPadding(0, activity.dp(Frame.TEXT_TO_BUTTONS - Style.CHIP_INSET), 0, 0)
+        setBackgroundColor(activity.getColor(R.color.surface))
+        setPadding(0, activity.dp(Frame.TEXT_TO_BUTTONS - Space.SMALL), 0, 0)
         clipChildren = false
         clipToPadding = false
         addView(PartsRow(activity).apply { parts.forEach(::addView) })
@@ -176,14 +175,14 @@ class FilterPanel(
             if (day == NO_DAY) activity.getString(R.string.any_date)
             else days.day(LocalDate.ofEpochDay(day).atStartOfDay(ZoneId.systemDefault()).toEpochSecond()))
         for (choice in DateChoice.entries) {
-            dates.chip(activity.getString(choice.label), null, { draft.date == choice }) {
+            dates.chip(activity.getString(choice.label), { draft.date == choice }) {
                 if (draft.date != choice) change(draft.withDate(choice))
             }
         }
-        val from = custom.chip("", null, { draft.fromDay != NO_DAY }) {
+        val from = custom.chip("", { draft.fromDay != NO_DAY }) {
             pickDay(draft.fromDay) { change(draft.copy(fromDay = it)) }
         }
-        val to = custom.chip("", null, { draft.toDay != NO_DAY }) {
+        val to = custom.chip("", { draft.toDay != NO_DAY }) {
             pickDay(draft.toDay) { change(draft.copy(toDay = it)) }
         }
         val paint = {
@@ -206,7 +205,7 @@ class FilterPanel(
     private fun sizeGroup() {
         val sizes = group(R.string.filter_size)
         for (choice in SizeChoice.entries) {
-            sizes.chip(activity.getString(choice.label), null, { draft.size == choice }) {
+            sizes.chip(activity.getString(choice.label), { draft.size == choice }) {
                 if (draft.size != choice) change(draft.withSize(choice))
             }
         }
@@ -243,16 +242,16 @@ class FilterPanel(
         val places = group(R.string.filter_where)
         for (source in SourceFolder.entries) {
             if (sources and (1 shl source.ordinal) == 0) continue
-            places.chip(activity.getString(source.label), null, { draft.has(source) }) {
+            places.chip(activity.getString(source.label), { draft.has(source) }) {
                 change(draft.toggle(source))
             }
         }
         for (volume in Volumes.list) {
-            places.chip(volume.label, null, { volume.path in draft.volumes }) {
+            places.chip(volume.label, { volume.path in draft.volumes }) {
                 change(draft.toggleVolume(volume.path))
             }
         }
-        val folder = places.chip("", null, { draft.folder != null }) {
+        val folder = places.chip("", { draft.folder != null }) {
             if (draft.folder != null) change(draft.copy(folder = null))
             else browse(if (Volumes.list.isEmpty()) String(root, Charsets.UTF_8) else null)
         }

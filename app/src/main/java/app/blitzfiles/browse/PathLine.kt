@@ -1,8 +1,5 @@
 package app.blitzfiles.browse
 
-import app.blitzfiles.design.style
-import app.blitzfiles.design.TextStyle
-import app.blitzfiles.core.Volumes
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
@@ -15,10 +12,13 @@ import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
 import app.blitzfiles.R
+import app.blitzfiles.core.Volumes
 import app.blitzfiles.design.Space
 import app.blitzfiles.design.Style
+import app.blitzfiles.design.TextStyle
 import app.blitzfiles.design.dp
 import app.blitzfiles.design.pressTint
+import app.blitzfiles.design.style
 
 private const val SLASH = '/'.code.toByte()
 
@@ -78,7 +78,7 @@ class PathLine(context: Context, private val onPart: (dir: ByteArray, current: B
             part(i * 2).apply {
                 text = if (i == 0) first
                     else String(dir, start, end - start, Charsets.UTF_8)
-                setTextColor(context.getColor(if (current) R.color.strong else R.color.ink_soft))
+                setTextColor(context.getColor(if (current) R.color.accent else R.color.ink_soft))
                 typeface = if (current) Style.BOLD else Style.MEDIUM
                 setOnClickListener { onPart(part, current) }
                 visibility = View.VISIBLE

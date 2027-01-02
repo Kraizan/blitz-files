@@ -15,10 +15,10 @@
         <item name="android:windowLightStatusBar">@bool/light_bars</item>
         <item name="android:windowLightNavigationBar">@bool/light_bars</item>
         <item name="android:forceDarkAllowed">false</item>
-        <item name="android:colorBackgroundFloating">@color/sheet</item>
+        <item name="android:colorBackgroundFloating">@color/surface</item>
     </style>
     <!-- The platform's date picker, in the blue of documents, which carries white in both themes. -->
     <style name="DatePicker" parent="android:Theme.Material.Dialog.Alert">
-        <item name="android:colorAccent">@color/fill_doc</item>
+        <item name="android:colorAccent">@color/picker_accent</item>
     </style>
 </resources>

@@ -8,9 +8,9 @@ import android.provider.Settings
 import android.text.format.Formatter
 import app.blitzfiles.BuildConfig
 import app.blitzfiles.R
+import app.blitzfiles.archive.isArchiveName
 import app.blitzfiles.browse.Browser
 import app.blitzfiles.browse.BrowserViews
-import app.blitzfiles.browse.HOME
 import app.blitzfiles.browse.Lister
 import app.blitzfiles.browse.Startup
 import app.blitzfiles.browse.TopBar
@@ -18,9 +18,8 @@ import app.blitzfiles.collections.CollectionActions
 import app.blitzfiles.collections.Collections
 import app.blitzfiles.collections.CollectionsScreen
 import app.blitzfiles.collections.HomeCollection
-import app.blitzfiles.collections.Suggestions
-import app.blitzfiles.archive.isArchiveName
 import app.blitzfiles.collections.SuggestionScreen
+import app.blitzfiles.collections.Suggestions
 import app.blitzfiles.core.DOT
 import app.blitzfiles.core.ICON_FOLDER
 import app.blitzfiles.core.Work
@@ -258,7 +257,7 @@ class HomeScreen(
             })
     }
 
-    /** What the map's one area that lists nothing, apps and system, stands for. */
+    /** What apps and system, which lists nothing, stands for. */
     private fun showOther(size: String) {
         views.sheets.ask(
             listOf(activity.getString(R.string.apps_system), size).filter { it.isNotEmpty() }.joinToString(DOT),

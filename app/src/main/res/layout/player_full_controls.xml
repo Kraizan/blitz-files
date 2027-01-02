@@ -23,8 +23,8 @@
             android:layout_marginStart="-8dp" android:layout_marginEnd="-8dp"
             app:scrubber_dragged_size="16dp"
             app:bar_height="4dp" app:touch_target_height="48dp"
-            app:played_color="@color/spark" app:scrubber_color="@color/ink"
-            app:unplayed_color="@color/off" app:buffered_color="@color/off" />
+            app:played_color="@color/accent" app:scrubber_color="@color/ink"
+            app:unplayed_color="@color/surface_high" app:buffered_color="@color/surface_high" />
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content">
             <TextView android:id="@id/exo_position"
                 android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
@@ -52,7 +52,7 @@
             android:contentDescription="@string/media_play"
             android:layout_width="64dp" android:layout_height="64dp"
             android:foreground="?android:attr/selectableItemBackgroundBorderless"
-            android:scaleType="center" android:tint="@color/on_spark" />
+            android:scaleType="center" android:tint="@color/on_accent" />
             <Space android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1" />
             <ImageButton android:id="@id/exo_next"
             android:contentDescription="@string/next_track"

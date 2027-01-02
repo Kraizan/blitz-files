@@ -1,6 +1,5 @@
 package app.blitzfiles.browse
 
-import app.blitzfiles.design.TextStyle
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.Configuration
@@ -20,14 +19,14 @@ import android.widget.TextView
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import app.blitzfiles.R
+import app.blitzfiles.design.MATCH
 import app.blitzfiles.design.Space
+import app.blitzfiles.design.TextStyle
+import app.blitzfiles.design.WRAP
 import app.blitzfiles.design.dp
 import app.blitzfiles.design.iconButton
 import app.blitzfiles.design.spPx
-import app.blitzfiles.design.title
 
-private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
-private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
 /** The smallest a title gets, sp, before it is shortened. */
 private const val SMALLEST_TITLE = 20f
 /** A list row's picture and a day's name start about this far down, and a grid cell's less. */
@@ -343,8 +342,8 @@ class ScreenHeader(context: Context) : LinearLayout(context) {
         indented = selecting
         title.setPaddingRelative(context.dp(if (selecting) Space.SMALL else Space.EDGE),
             title.paddingTop, title.paddingEnd, 0)
-        title.title(if (selecting) {
+        title.text = if (selecting) {
             context.resources.getQuantityString(R.plurals.selected, count, count)
-        } else context.getString(name))
+        } else context.getString(name)
     }
 }

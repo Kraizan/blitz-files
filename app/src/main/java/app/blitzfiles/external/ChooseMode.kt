@@ -10,11 +10,11 @@ import androidx.core.content.FileProvider
 import app.blitzfiles.R
 import app.blitzfiles.core.Listing
 import app.blitzfiles.core.textOf
+import app.blitzfiles.design.Look
 import app.blitzfiles.design.Space
 import app.blitzfiles.design.dp
-import app.blitzfiles.ops.Look
+import app.blitzfiles.design.textButton
 import app.blitzfiles.ops.Picked
-import app.blitzfiles.ops.textButton
 import java.io.File
 
 /** Choosing files for another app: which can be chosen, and handing them back. */

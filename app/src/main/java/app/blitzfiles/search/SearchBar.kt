@@ -4,7 +4,6 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
-import android.graphics.Path
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -15,13 +14,13 @@ import android.widget.ImageView
 import app.blitzfiles.R
 import app.blitzfiles.design.Frame
 import app.blitzfiles.design.Motion
+import app.blitzfiles.design.Radius
 import app.blitzfiles.design.Space
 import app.blitzfiles.design.Style
 import app.blitzfiles.design.dp
 import app.blitzfiles.design.icon
 import app.blitzfiles.design.iconButton
-import app.blitzfiles.design.pressSlant
-import app.blitzfiles.design.slanted
+import app.blitzfiles.design.pressRounded
 
 /** Around an icon in its square, dp, which draws it at 20dp in 48. */
 private const val ICON_PAD = 14
@@ -35,12 +34,13 @@ private const val ICON_PAD = 14
 class SearchBar(context: Context, private val field: EditText, private val onLeave: () -> Unit) :
     FrameLayout(context) {
     private val size = context.dp(Space.TOUCH)
-    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = context.getColor(R.color.field)
-    }
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = context.getColor(R.color.bar) }
     private val tint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = context.getColor(R.color.press) }
-    private val shape = Path()
-    private val cut = context.dp(Style.FIELD_CUT).toFloat()
+    private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = context.getColor(R.color.line)
+        style = Paint.Style.STROKE
+        strokeWidth = context.dp(Style.LINE).toFloat()
+    }
     private var tinted = false
     private var searching = false
     private var hasText = false
@@ -57,9 +57,7 @@ class SearchBar(context: Context, private val field: EditText, private val onLea
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
         // Drawn at 20dp in a 48dp square.
-        // The field's own lean, so that a press on the button stops at the field's slanted edge.
-        val lean = cut * size / context.dp(Frame.FIELD_HIGH)
-        clear.background = context.pressSlant(lean, lean)
+        clear.background = context.pressRounded(Radius.PILL)
         for (view in arrayOf(icon, clear)) {
             view.scaleType = ImageView.ScaleType.FIT_CENTER
             val room = context.dp(ICON_PAD)
@@ -116,15 +114,12 @@ class SearchBar(context: Context, private val field: EditText, private val onLea
         return false
     }
 
-    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-        shape.slanted(0f, 0f, w.toFloat(), h.toFloat(), 0f, cut)
-        // In a taller field the edge is already aside where the button starts.
-        clear.translationX =
-            if (layoutDirection == LAYOUT_DIRECTION_RTL) 0f else -cut * (h - size) / 2 / h
-    }
-
     override fun onDraw(canvas: Canvas) {
-        canvas.drawPath(shape, fill)
-        if (tinted) canvas.drawPath(shape, tint)
+        val w = width.toFloat()
+        val h = height.toFloat()
+        val half = edge.strokeWidth / 2
+        canvas.drawRoundRect(half, half, w - half, h - half, h / 2, h / 2, fill)
+        canvas.drawRoundRect(half, half, w - half, h - half, h / 2, h / 2, edge)
+        if (tinted) canvas.drawRoundRect(half, half, w - half, h - half, h / 2, h / 2, tint)
     }
 }

@@ -157,8 +157,6 @@ createDir, listTrash and listLeftovers. Operations return a report with a result
   gone is kept but not shown, so it is back if the file is.
 - `filesDir/collections.bin` is backed up and written whole or not at all; a damaged one is set
   aside. Home reads one small file of its own, never the collections, into room of fixed height.
-- The storage map's areas follow the sizes, within the least width each name and size needs
-  (`home/StorageMap.kt`, plain sums with tests). Its order and rows are remembered between runs.
 
 ## Suggested collections
 
@@ -275,26 +273,41 @@ match can cost a photo, so every limit leans towards missing one. `cleanup/`: `F
 - One class, one job. The Activity holds only what must be in an Activity.
 - One place per fact: storage folders, file types, type bits and result codes are each defined once
   per language, and a test fails when Kotlin and Rust differ.
-- No bare numbers for looks, times or limits. A name says what the value is for. Shared values live
-  in `Space`, `Frame` and `Style`; a value only one component uses stays private there.
+- No bare numbers for looks, times or limits. A name says what the value is for. What the look is
+  made of is in `design/` (see below); a measure only one screen uses stays private there.
 - Colours, words and drawables live in resources. No user-visible text in code.
 - Packages by feature: home, browse, search, documents, similar, collections,
   cleanup, apps, ops, preview, view, design, core.
 - No layers for their own sake: no DI, base classes, or interfaces with a single implementation.
 - Nothing on the main thread that reads storage, and no allocation while drawing.
 
-## Styles
+## Design
 
-- `design/TextStyle.kt` is the stylesheet: size, face, colour and line height for each kind of
-  words. Views take one with `style()`, sheets with `sheetText()`, canvas drawing with
-  `textPaint()`. Layout files set no text looks; code styles their views after inflating.
-- Sizes are in `Style`, spacing in `Space` and `Frame`, colours in the two `colors.xml`.
-- Headers, one style a level: a screen's title (`SCREEN_TITLE`, in `TitleView`), a sheet's
-  (`SHEET_TITLE`), a section's in a list, sheet or page (`GROUP`), home's (`HOME_HEADING`), the
-  name a sheet is about (`SUBJECT`, or `SUBJECT_LARGE` with a large picture).
+One look, decided in `design/` and the two `colors.xml`. A later change of look is made there.
+
+- **Colour:** named by its job (`background`, `surface`, `surface_high`, `ink`, `ink_soft`,
+  `accent`, `selected`, `line`, `danger`, one per storage type), dark and light alike. The dark
+  theme is deep navy with an ice-blue accent, not grey. Viewers are always dark (`viewer_*`).
+- **Type:** the system font. `TextStyle.kt` is the stylesheet: size, face, colour and line height
+  for each kind of words. Views take one with `style()`, sheets with `sheetText()`, canvas drawing
+  with `textPaint()`. Layout files set no text looks; code styles their views after inflating.
+- **Measures:** sizes in `Style`, spacing in `Space` and `Frame`, corners in `Radius` (`Shape.kt`),
+  movement in `Motion`. Surfaces are flat: rounded fills and hairlines, no shadow or blur.
+- **Parts:** screens are composed of these and draw no look of their own: top bar (`TitleView`,
+  `SectionHeader`), `ListRow`, `GroupCard`, `ChipCard`, chips, `textButton`, `ChoiceButtons`,
+  `ActionRow` (the floating bar of a selection), sheets (`Sheets`), `Message`, `Switch`,
+  `StorageBar`, `SelectionMark`, `TypeArt`. File rows and grid cells are `browse/FileRow`, the
+  search bar `search/SearchBar`, empty and error states `browse/EmptyState`.
+- Headers, one style a level: a screen's title (`SCREEN_TITLE`), a sheet's (`SHEET_TITLE`), a
+  section's on a page (`SECTION`), in a list or sheet (`GROUP`), the name a sheet is about
+  (`SUBJECT`, or `SUBJECT_LARGE` with a large picture).
+- The folder list alone has a line through the middle of its marks, and a picked row is filled
+  from edge to edge. Sliding down the marks picks a range; anywhere else the list scrolls.
+- Nothing moves on its own. Home is complete in its first frame and nothing on it shifts.
 - A chip is as large selected as not, and nothing beside it moves.
-- Words drawn to fit a space (home's map and tiles, list rows, marks on file pictures) take
-  their sizes and faces from `Style`.
+- `DesignRulesTest` fails on a colour, typeface, text size, radius or `dp()` number written in
+  code outside `design/`, and on a colour written in a layout. `ColorResourcesTest` checks that
+  both themes have every colour and that words stand out from their grounds.
 
 ## Safety
 

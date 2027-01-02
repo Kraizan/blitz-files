@@ -1,7 +1,5 @@
 package app.blitzfiles.view.pdf
 
-import app.blitzfiles.design.style
-import app.blitzfiles.design.TextStyle
 import android.annotation.SuppressLint
 import android.content.ComponentCallbacks2
 import android.content.Context
@@ -21,10 +19,12 @@ import android.widget.FrameLayout
 import android.widget.TextView
 import app.blitzfiles.R
 import app.blitzfiles.core.Perf
-import app.blitzfiles.design.Slant
+import app.blitzfiles.design.Radius
 import app.blitzfiles.design.Space
-import app.blitzfiles.design.Style
+import app.blitzfiles.design.TextStyle
 import app.blitzfiles.design.dp
+import app.blitzfiles.design.rounded
+import app.blitzfiles.design.style
 
 /** Screens a document must be longer than before it gets a handle. */
 private const val HANDLE_SCREENS = 2
@@ -60,15 +60,14 @@ class PdfView(context: Context) : FrameLayout(context), ComponentCallbacks2 {
     private var forward = true
     private var lastY = 0.0
 
-    private val paper = Paint().apply { color = context.getColor(R.color.pdf_paper) }
+    private val paper = Paint().apply { color = context.getColor(R.color.paper) }
     private val picture = Paint(Paint.FILTER_BITMAP_FLAG)
     private val spot = RectF()
 
     private val handle = PageHandle(context, ::track, ::jump, ::rested)
     private val bubble = TextView(context).apply {
-        style(TextStyle.ENTRY, R.color.pdf_on_bubble)
-        background = Slant(context.getColor(R.color.pdf_bubble), 0f,
-            context.dp(Style.BUBBLE_CUT).toFloat())
+        style(TextStyle.ENTRY, R.color.viewer_ink)
+        background = context.rounded(R.color.viewer_surface, Radius.PILL)
         gravity = Gravity.CENTER
         minWidth = context.dp(Space.TOUCH)
         minHeight = context.dp(Space.TOUCH)
@@ -83,7 +82,7 @@ class PdfView(context: Context) : FrameLayout(context), ComponentCallbacks2 {
     }
 
     init {
-        setBackgroundColor(context.getColor(R.color.pdf_ground))
+        setBackgroundColor(context.getColor(R.color.viewer_ground))
         setWillNotDraw(false)
         isFocusable = true
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES

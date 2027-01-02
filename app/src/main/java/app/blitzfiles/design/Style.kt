@@ -3,70 +3,60 @@ package app.blitzfiles.design
 import android.graphics.Typeface
 
 /**
- * Shapes and type. A new look replaces these, the colours in the colors.xml files, the drawables,
- * the font, and each kind's colours in TypeArt.kt; nothing else says how the app looks.
+ * Sizes and faces. With [Space], [Radius], [Motion] and the two colors.xml files, this is the
+ * whole look: a later change of look is made in these.
  */
 object Style {
-    /** The lightning: a cut this much aside for each step down, 14 degrees from vertical. */
-    const val TAN = 0.249f
-    /** The corner cut from type buttons and recent cards, dp aside and down. */
-    const val CORNER = 9
-    const val CORNER_HIGH = 36
-    /** A scroll thumb's bar and what keeps it from the edge, and its bubble's cut, dp. */
-    const val THUMB_WIDE = 8
-    const val THUMB_INSET = 4
-    const val BUBBLE_CUT = 12
-    /** The end of the search field and of chips, dp aside. */
-    const val FIELD_CUT = 13
-    const val CHIP_CUT = 9
-
-    /** An icon's side, dp. */
+    /** An icon's side, and a small one's, dp. */
     const val ICON = 24
-    /** The fill of a chip is this much less high, dp, at top and bottom than what is pressed. */
-    const val CHIP_INSET = 6
-    /** A picked row's fill stands this far in from its top and bottom, dp. */
-    const val SELECTED_INSET = 1
+    const val ICON_SMALL = 20
+    /** The line between two rows and round a floating bar, dp. */
+    const val LINE = 1
+    /** The thread that joins the rows of a folder, and the mark under what a search found, dp. */
+    const val WIRE = 2
     /** How strongly what can't be used now is drawn. */
     const val DIMMED = 0.4f
-    /** The folder's drawing, in units of its own, with a tab to the left of [FOLDER_TAB]. */
-    const val FOLDER_WIDE = 34f
-    const val FOLDER_HIGH = 28f
-    const val FOLDER_TAB = 14f
-    const val FOLDER_TAB_END = 16f
-    const val FOLDER_TAB_HIGH = 6f
-
-    // Line heights, sp. [TextStyle] says which words take which.
-    const val TITLE_LINE = 28f
-    const val ENTRY_LINE = 24f
-    const val VALUE_LINE = 20f
-    const val FIGURE_LINE = 52f
-    const val SMALL_LINE = 16f
-    const val DETAIL_LINE = 18f
-    const val MARK_LINE = 21f
-    const val BODY_LINE = 22f
+    /** The handle that drags through a long list, page or text, dp. */
+    const val THUMB_WIDE = 6
+    const val THUMB_INSET = 4
+    /** The switch, and its knob, dp. */
+    const val SWITCH_WIDE = 46
+    const val SWITCH_HIGH = 28
+    const val SWITCH_KNOB = 22
 
     // Text sizes, sp.
+    /** Home's free space, and the percent of a copy. */
+    const val HERO = 52f
+    /** The one large figure of a sheet. */
     const val FIGURE = 44f
+    /** The extension drawn large over a file's preview. */
+    const val PREVIEW_MARK = 48f
+    const val SCREEN_TITLE = 30f
+    const val WORDMARK = 24f
     const val EMPTY_TITLE = 22f
     const val TITLE = 20f
-    /** The extension drawn large over a file's preview. */
-    const val PREVIEW_MARK = 56f
-    const val SCREEN_TITLE = 30f
-    /** The app's name over home. */
-    const val WORDMARK = 17f
-    const val TINY = 11f
-    const val AREA_MARK = 19f
-    const val MARK_HOME = 17f
+    const val SECTION = 18f
     const val BODY = 16f
     const val MARK = 15f
     const val SECONDARY = 14f
     const val DETAIL = 13f
     const val SMALL = 12f
+    const val TINY = 11f
 
-    val MEDIUM: Typeface get() = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-    val BOLD: Typeface get() = Typeface.DEFAULT_BOLD
+    // Line heights, sp. [TextStyle] says which words take which.
+    const val FIGURE_LINE = 52f
+    const val TITLE_LINE = 28f
+    const val ENTRY_LINE = 24f
+    const val BODY_LINE = 22f
+    const val MARK_LINE = 21f
+    const val VALUE_LINE = 20f
+    const val DETAIL_LINE = 18f
+    const val SMALL_LINE = 16f
+
+    // One family, the system's; weight carries the hierarchy.
     val REGULAR: Typeface get() = Typeface.DEFAULT
+    val MEDIUM: Typeface get() = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+    val SEMIBOLD: Typeface get() = Typeface.create(Typeface.DEFAULT, 600, false)
+    val BOLD: Typeface get() = Typeface.DEFAULT_BOLD
     val MONO: Typeface get() = Typeface.MONOSPACE
-    /** Extension marks. */
-    val CONDENSED: Typeface get() = Typeface.create("sans-serif-condensed", Typeface.BOLD)
 }

@@ -5,6 +5,8 @@ version and a date.
 
 ## Unreleased
 
+- A new look everywhere: rounded surfaces, the phone's own typeface and a calmer blue, in dark and light. Home shows what fills the phone as one bar by type.
+- Select a range of files by sliding down their icons; anywhere else still scrolls. The selection shows its total size as you pick, folders included.
 - While choosing where to copy, move, extract, restore or save, a bar above the buttons says what you are placing. Tap it to see each item with its picture, folder and size, and leave out the ones you don't want.
 - Collections: hold one to select several (or all) and delete them. Deleting a collection that has files asks whether to keep them, as before, or move them to the recycle bin too, and says when some are also in another collection.
 - Faster search, especially with very many files: finding the matches is about 3 times as fast with 100,000 files and 2.5 times with a million. Results and their order are unchanged.

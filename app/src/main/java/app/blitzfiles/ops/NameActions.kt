@@ -1,7 +1,5 @@
 package app.blitzfiles.ops
 
-import app.blitzfiles.design.style
-import app.blitzfiles.design.TextStyle
 import android.app.Activity
 import android.text.InputType
 import android.view.View
@@ -21,14 +19,14 @@ import app.blitzfiles.core.extensionOf
 import app.blitzfiles.core.nameIn
 import app.blitzfiles.core.parentPath
 import app.blitzfiles.design.Choice
-import app.blitzfiles.design.Slant
 import app.blitzfiles.design.Space
 import app.blitzfiles.design.Style
+import app.blitzfiles.design.TextStyle
 import app.blitzfiles.design.dp
 import app.blitzfiles.design.filterChip
 import app.blitzfiles.design.icon
 import app.blitzfiles.design.paintChip
-import app.blitzfiles.design.pressSlant
+import app.blitzfiles.design.style
 import app.blitzfiles.similar.Titles
 import app.blitzfiles.similar.suggestedName
 
@@ -192,7 +190,6 @@ class NameActions(
         bar.addView(nameReason)
         nameField = nameField(activity, ::confirmName, ::checkName).apply { id = R.id.name_field }
         nameButton = nameButton(activity, ::confirmName)
-        // The button's slant runs beside the field's, so their boxes overlap.
         bar.addView(NameRow(activity, nameField, nameButton),
             LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = activity.dp(Space.TIGHT) })
         titleChip = makeChip()
@@ -214,13 +211,7 @@ class NameActions(
     }
 
     private fun makeChip() = filterChip(activity, role = null) {}.apply {
-        paintChip(this, null, false, activity.dp(Space.EDGE), R.color.field)
-        // Straight at the left, as the field it stands under, and in line with it.
-        val cut = activity.dp(Style.CHIP_CUT).toFloat()
-        val inset = activity.dp(Style.CHIP_INSET)
-        background = Slant(activity.getColor(R.color.field), 0f, cut, inset)
-        foreground = activity.pressSlant(0f, cut, inset)
-        setPadding(activity.dp(Space.EDGE), 0, activity.dp(Space.EDGE), 0)
+        paintChip(this, false, activity.dp(Space.EDGE), R.color.surface_high)
         ellipsize = android.text.TextUtils.TruncateAt.END
         visibility = View.GONE
     }

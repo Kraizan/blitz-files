@@ -1,7 +1,5 @@
 package app.blitzfiles.apps
 
-import app.blitzfiles.design.style
-import app.blitzfiles.design.TextStyle
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
@@ -19,20 +17,20 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
 import app.blitzfiles.R
-import app.blitzfiles.design.Frame
-import app.blitzfiles.design.Slant
+import app.blitzfiles.design.MATCH
+import app.blitzfiles.design.SelectionMark
 import app.blitzfiles.design.Space
 import app.blitzfiles.design.Style
+import app.blitzfiles.design.TextStyle
+import app.blitzfiles.design.WRAP
 import app.blitzfiles.design.dp
 import app.blitzfiles.design.iconButton
 import app.blitzfiles.design.pressTint
+import app.blitzfiles.design.style
 import app.blitzfiles.design.twoLines
-import app.blitzfiles.ops.SelectionMark
 import java.text.DateFormat
 import java.util.Date
 
-private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
-private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
 
 /** A line of the list: an app, or words over or instead of some. */
 sealed class Line {
@@ -98,8 +96,7 @@ class AppAdapter(private val actions: AppActions) :
         private val mark = SelectionMark(context)
         private val side = context.dp(Space.PICTURE)
         private val none = ColorDrawable(0)
-        private val shape = Slant(context.getColor(R.color.selected), 0f,
-            context.dp(Frame.PICKED_CUT).toFloat(), context.dp(Style.SELECTED_INSET))
+        private val fill = ColorDrawable(context.getColor(R.color.selected))
 
         private val words = object : TextView(context) {
             override fun onDraw(canvas: Canvas) {
@@ -153,7 +150,7 @@ class AppAdapter(private val actions: AppActions) :
 
         init {
             gravity = Gravity.CENTER_VERTICAL
-            background = shape
+            background = fill
             // The background's own padding would move the words.
             setPadding(0, 0, context.dp(Space.BUTTON_EDGE), 0)
             addView(words, LayoutParams(0, WRAP, 1f))
@@ -163,9 +160,9 @@ class AppAdapter(private val actions: AppActions) :
         fun show(next: InstalledApp) {
             app = next
             picked = actions.selected(next.name)
-            shape.alpha = if (picked) 255 else 0
-            val ink = context.getColor(if (picked) R.color.on_selected else R.color.ink)
-            val soft = context.getColor(if (picked) R.color.on_selected else R.color.ink_soft)
+            fill.alpha = if (picked) 255 else 0
+            val ink = context.getColor(if (picked) R.color.ink else R.color.ink)
+            val soft = context.getColor(if (picked) R.color.ink else R.color.ink_soft)
             words.setTextColor(ink)
             words.text = describe(next, ink, soft)
             // Under the mark, the empty space keeps the words where they are.

@@ -46,7 +46,6 @@ import app.blitzfiles.external.InstallGate
 import app.blitzfiles.external.Modes
 import app.blitzfiles.home.HomeScreen
 import app.blitzfiles.home.HomeStore
-import app.blitzfiles.home.MapModel
 import app.blitzfiles.home.takeMadeUpStorage
 import app.blitzfiles.ops.Actions
 import app.blitzfiles.ops.FileActions
@@ -120,7 +119,7 @@ open class MainActivity : Activity() {
             Motion.switchedOn = !intent.getBooleanExtra("noMotion", false)
         }
         Motion.window = window
-        // The first frame's numbers and map, while the views are made.
+        // The first frame's numbers, while the views are made.
         // Starts reading the settings file off this thread.
         Prefs.preload(this)
         window.setDecorFitsSystemWindows(false)
@@ -130,10 +129,7 @@ open class MainActivity : Activity() {
         Volumes.takePretend(intent)
         if (allowedAccess()) {
             if (first.isEmpty()) {
-                val reading = HomeStore.preload(this)
-                // Already read, as by a test build's made-up numbers or an earlier activity.
-                if (reading != null) MapModel.preload(this, reading::get)
-                else MapModel.preload(this) { HomeStore.data }
+                HomeStore.preload(this)
             }
             startBrowsing()
             savedInstanceState?.let(::restore)

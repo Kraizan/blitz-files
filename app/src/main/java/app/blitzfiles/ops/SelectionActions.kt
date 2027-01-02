@@ -11,22 +11,26 @@ import app.blitzfiles.NativeCore
 import app.blitzfiles.R
 import app.blitzfiles.browse.Browser
 import app.blitzfiles.browse.BrowserViews
+import app.blitzfiles.browse.FileRow
 import app.blitzfiles.browse.ListPane
 import app.blitzfiles.browse.Lister
 import app.blitzfiles.browse.TopBar
 import app.blitzfiles.core.Listing
 import app.blitzfiles.core.PackedList
 import app.blitzfiles.core.Perf
+import app.blitzfiles.core.Priority
+import app.blitzfiles.core.Turns
 import app.blitzfiles.core.Work
 import app.blitzfiles.core.keyOf
 import app.blitzfiles.core.nameIn
 import app.blitzfiles.core.packList
 import app.blitzfiles.core.parentPath
+import app.blitzfiles.design.ActionButton
+import app.blitzfiles.design.ActionRow
 import app.blitzfiles.design.Motion
 import app.blitzfiles.design.SheetItem
 import app.blitzfiles.design.TapView
 import app.blitzfiles.design.onNextFrameTimed
-import app.blitzfiles.design.title
 import app.blitzfiles.external.Modes
 import app.blitzfiles.favourites.favouriteItem
 import app.blitzfiles.home.collectionId
@@ -35,6 +39,10 @@ import app.blitzfiles.preview.Details
 import app.blitzfiles.search.Search
 import app.blitzfiles.similar.AlikeList
 import app.blitzfiles.similar.Titles
+
+private const val SLASH = '/'.code.toByte()
+/** The selection's folder adding up: far above the list's own numbers, and never cancelled. */
+private const val SIZE_JOB = Int.MAX_VALUE / 2
 
 /** Share hands every file to the other app in one message, which has a size limit. */
 internal const val SHARE_LIMIT = 500
@@ -78,7 +86,8 @@ class SelectionActions(
     // Selection
 
     fun listCreated(list: RecyclerView) {
-        drag = DragSelect(list, ::reach, ::released).also { list.addOnItemTouchListener(it) }
+        drag = DragSelect(list, ::reach, ::released, ::markAt, ::slid, ::markTapped)
+            .also { list.addOnItemTouchListener(it) }
         // So that the first selection doesn't have to make its buttons.
         Looper.myQueue().addIdleHandler {
             if (!activity.isDestroyed) buttons()
@@ -94,6 +103,40 @@ class SelectionActions(
             select = { selection.set(listing, it, true)?.let(::wantSize) },
             deselect = selection::remove)
         if (added) selectionChanged()
+    }
+
+    /** The row whose mark is at [x], [y] of the list, if it can be picked there. */
+    private fun markAt(x: Float, y: Float): Int {
+        if (picking) return -1
+        val row = views.list.findChildViewUnder(x, y) as? FileRow ?: return -1
+        if (!row.onMark(x - row.left)) return -1
+        val at = views.list.getChildAdapterPosition(row)
+        val listing = pane.adapter.listing
+        if (at !in 0 until listing.list.count) return -1
+        val choose = Modes.choose ?: return at
+        val fits = choose.multiple && listing.list.type(at) != PackedList.DIRECTORY &&
+            choose.fits(listing, at)
+        return if (fits) at else -1
+    }
+
+    /** A finger has slid from the mark of row [at]: that row is the start of a range. */
+    private fun slid(at: Int, rawX: Float, rawY: Float) {
+        val listing = pane.adapter.listing
+        if (at !in 0 until listing.list.count) return
+        Modes.choose?.let { selection.only = it::fits }
+        val first = !selecting
+        held = first
+        drag?.begin(keyOf(listing.path(at)), at, rawX, rawY)
+        selection.set(listing, at, true)?.let(::wantSize)
+        if (first) lister.dropPrefetch()
+        selectionChanged()
+        Motion.track("mark", Motion.MARK)
+    }
+
+    private fun markTapped(at: Int) {
+        val listing = pane.adapter.listing
+        if (at !in 0 until listing.list.count) return
+        if (selecting) toggle(listing, at) else longPressed(listing, at, null)
     }
 
     /** Ends any press in progress, as when the app is left. */
@@ -284,6 +327,7 @@ class SelectionActions(
     private fun sizes(items: List<Picked>) {
         // Inside a ZIP file the sizes are known, and storage has no such paths.
         if (items.isEmpty() || pane.adapter.listing.archive != null) return
+        folderSizes(items.filter { it.folder })
         Work.stat.execute {
             val values = LongArray(items.size * 2)
             val written = NativeCore.statEntries(
@@ -301,6 +345,31 @@ class SelectionActions(
                 }
                 if (gone.isNotEmpty()) vanished(gone)
                 topBar.update()
+            }
+        }
+    }
+
+    /** Adds up what each of [folders] holds, for the total, one at a time. */
+    private fun folderSizes(folders: List<Picked>) {
+        if (folders.isEmpty()) return
+        val hidden = pane.adapter.listing.flags and NativeCore.FLAG_SHOW_HIDDEN != 0
+        Work.sizes.execute {
+            for (item in folders) {
+                var end = item.path.size - 1
+                while (end > 0 && item.path[end] != SLASH) end--
+                if (end <= 0) continue
+                val listing = packList(listOf(item.path.copyOfRange(end + 1, item.path.size)),
+                    byteArrayOf(PackedList.DIRECTORY.toByte()))
+                val out = LongArray(1)
+                // Dropped since it was asked for: nothing is read.
+                if (!Turns.take(Priority.FOLDER_SIZES) {
+                        NativeCore.folderSizes(item.path.copyOf(end), listing, hidden, SIZE_JOB, out) == 0
+                    }.let { it == true }) continue
+                Work.main.post {
+                    if (activity.isDestroyed) return@post
+                    selection.setFolderSize(item, out[0])
+                    topBar.update()
+                }
             }
         }
     }
@@ -353,17 +422,23 @@ class SelectionActions(
         if (!selectionShown) return false
         views.showHeader(true)
         views.showTools(false, null)
-        views.title.title(activity.resources.getQuantityString(
-            R.plurals.selected, selection.count, selection.count))
-        val size = Formatter.formatShortFileSize(activity, selection.bytes)
+        views.title.text = activity.resources.getQuantityString(
+            R.plurals.selected, selection.count, selection.count)
+        // The running total: files, and the folders added up so far.
+        val size = Formatter.formatShortFileSize(activity, selection.bytes + selection.folderBytes)
+        val pending = selection.unsized > 0 || selection.sizedFolders < selection.folders &&
+            pane.adapter.listing.archive == null
+        val slides = !picking && !pane.adapter.listing.grid && Modes.choose?.multiple != false
         views.line.text = when {
-            selection.unsized > 0 -> activity.getString(R.string.sizing)
-            selection.folders == 0 -> size
+            pending && selection.bytes + selection.folderBytes == 0L -> activity.getString(R.string.sizing)
+            pending -> activity.getString(R.string.size_so_far, size)
+            selection.folders == 0 ->
+                if (slides) activity.getString(R.string.size_slide, size) else size
             else -> {
                 val folders = activity.resources.getQuantityString(
                     R.plurals.folder_count, selection.folders, selection.folders)
                 val files = selection.count - selection.folders
-                if (files == 0) folders
+                if (files == 0) activity.getString(R.string.folders_size, folders, size)
                 else activity.getString(R.string.folders_files_size, folders,
                     activity.resources.getQuantityString(R.plurals.files, files, files), size)
             }

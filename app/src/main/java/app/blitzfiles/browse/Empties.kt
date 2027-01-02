@@ -33,7 +33,7 @@ object Empties {
     fun of(listing: Listing): Empty = when (listing.category) {
         null -> if (listing.alike != null) alike else folder
         Category.IMAGES -> kind(R.string.no_images, R.drawable.ic_image)
-        Category.VIDEOS -> kind(R.string.no_videos, EmptyPicture.PLAY)
+        Category.VIDEOS -> kind(R.string.no_videos, R.drawable.ic_play)
         Category.AUDIO -> kind(R.string.no_audio, R.drawable.ic_audio)
         Category.DOCUMENTS -> kind(R.string.no_documents, R.drawable.ic_document)
         Category.APPS -> kind(R.string.no_apks, 0, "APK")

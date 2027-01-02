@@ -25,6 +25,11 @@ class Selection {
     /** Files whose size isn't known yet. */
     var unsized = 0
         private set
+    /** What the folders added up so far hold, and how many they are. */
+    var folderBytes = 0L
+        private set
+    var sizedFolders = 0
+        private set
 
     /**
      * Started by holding a card on home, with nothing done with it yet: leaving it goes back
@@ -85,10 +90,23 @@ class Selection {
         unsized--
     }
 
+    fun setFolderSize(item: Picked, size: Long) {
+        if (!item.folder || item.size >= 0 || size < 0 || items[keyOf(item.path)] !== item) return
+        item.size = size
+        folderBytes += size
+        sizedFolders++
+    }
+
     fun remove(key: String) {
         val item = items.remove(key) ?: return
         when {
-            item.folder -> folders--
+            item.folder -> {
+                folders--
+                if (item.size >= 0) {
+                    folderBytes -= item.size
+                    sizedFolders--
+                }
+            }
             item.size < 0 -> unsized--
             else -> bytes -= item.size
         }
@@ -100,6 +118,8 @@ class Selection {
         bytes = 0
         folders = 0
         unsized = 0
+        folderBytes = 0
+        sizedFolders = 0
     }
 
     /** Drops what [listing] no longer has. Returns how many were dropped. */

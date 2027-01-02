@@ -4,7 +4,6 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.graphics.Canvas
 import android.graphics.Paint
-import android.graphics.Path
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.MotionEvent
@@ -23,9 +22,8 @@ import kotlin.math.abs
 
 /** The progress bar's height, dp. */
 private const val PROGRESS_HIGH = 4
-/** The button: its least width, its cuts and how far its fill stands in, dp. */
+/** The button: its least width and how far its fill stands in, dp. */
 private const val BUTTON_WIDE = 66
-private const val BUTTON_CUT = 10
 private const val BUTTON_INSET = 4
 private const val ICON_SIDE = 20
 /** How long a message stays, without and with something to press, before the system's say. */
@@ -57,14 +55,11 @@ class Message(
 )
 
 /**
- * The app's one message: a bar over the list, both ends on the app's slant. It lies over the list and moves nothing. [status] is what operations say, and a [say]
+ * The app's one message: a rounded bar that floats over the list and moves nothing. [status] is what operations say, and a [say]
  * covers it for a while.
  */
 @SuppressLint("ViewConstructor")
 class MessageView(private val activity: Activity) : FrameLayout(activity) {
-    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val shape = Path()
-
     private val icon = ImageView(activity).apply {
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
     }
@@ -112,7 +107,6 @@ class MessageView(private val activity: Activity) : FrameLayout(activity) {
     private var dragging = false
 
     init {
-        setWillNotDraw(false)
         minimumHeight = activity.dp(Frame.MESSAGE)
         visibility = GONE
         addView(icon, LayoutParams(activity.dp(ICON_SIDE), activity.dp(ICON_SIDE), Gravity.CENTER_VERTICAL)
@@ -178,11 +172,14 @@ class MessageView(private val activity: Activity) : FrameLayout(activity) {
     }
 
     private fun showContent(next: Message, before: Message?) {
-        val ink = context.getColor(if (next.error) R.color.on_danger else R.color.on_message)
-        fill.color = context.getColor(if (next.error) R.color.danger else R.color.ink)
+        val ink = context.getColor(if (next.error) R.color.on_danger else R.color.ink)
+        if (before == null || before.error != next.error) {
+            background = if (next.error) context.rounded(R.color.danger, Radius.BAR)
+                else context.rounded(R.color.surface_high, Radius.BAR, R.color.outline)
+        }
         if (before?.icon != next.icon || before.error != next.error) {
             icon.setImageDrawable(context.icon(next.icon,
-                if (next.error) R.color.on_danger else R.color.on_message))
+                if (next.error) R.color.on_danger else R.color.accent))
         }
         words.setTextColor(ink)
         if (words.text.toString() != next.text) words.text = next.text
@@ -198,17 +195,14 @@ class MessageView(private val activity: Activity) : FrameLayout(activity) {
         if (action != null && (before?.key !== next.key || of(before)?.label != action.label)) {
             button.text = action.label
             button.setTextColor(context.getColor(when {
-                action.plain -> if (next.error) R.color.on_danger else R.color.on_message
+                action.plain -> if (next.error) R.color.on_danger else R.color.ink
                 next.error -> R.color.danger
-                else -> R.color.on_spark
+                else -> R.color.on_accent
             }))
-            button.background = if (action.plain) null else Slant(
-                context.getColor(if (next.error) R.color.on_danger else R.color.spark),
-                context.dp(BUTTON_CUT).toFloat(), context.dp(BUTTON_CUT).toFloat(),
-                context.dp(BUTTON_INSET))
-            button.foreground = context.pressSlant(
-                context.dp(BUTTON_CUT).toFloat(), context.dp(BUTTON_CUT).toFloat(),
-                context.dp(BUTTON_INSET))
+            button.background = if (action.plain) null else context.insetRounded(
+                if (next.error) R.color.on_danger else R.color.accent, Radius.PILL,
+                0, context.dp(BUTTON_INSET))
+            button.foreground = context.pressRounded(Radius.PILL, 0, context.dp(BUTTON_INSET))
             // After the background, whose own padding would replace it.
             button.setPadding(context.dp(Space.EDGE), 0, context.dp(Space.EDGE), 0)
             button.setOnClickListener { of(shown)?.run?.invoke() }
@@ -225,7 +219,7 @@ class MessageView(private val activity: Activity) : FrameLayout(activity) {
             buttons.gravity = Gravity.END
             buttons.measure(MeasureSpec.UNSPECIFIED, MeasureSpec.UNSPECIFIED)
             // Two that don't fit side by side stand one over the other.
-            if (shown?.other != null && buttons.measuredWidth > betweenSlants(buttons.measuredHeight)) {
+            if (shown?.other != null && buttons.measuredWidth > across()) {
                 buttons.orientation = LinearLayout.VERTICAL
                 buttons.measure(MeasureSpec.UNSPECIFIED, MeasureSpec.UNSPECIFIED)
             }
@@ -258,42 +252,27 @@ class MessageView(private val activity: Activity) : FrameLayout(activity) {
         }
     }
 
-    /** The room across a bar that has two lines of words over buttons [high] high. */
-    private fun betweenSlants(high: Int): Int {
+    /** The room across the bar, inside its sides. */
+    private fun across(): Int {
         val margins = (layoutParams as? android.view.ViewGroup.MarginLayoutParams)?.let { it.leftMargin + it.rightMargin }
         val bar = if (width > 0) width else context.listWidth() - (margins ?: 0)
-        val tall = high + words.lineHeight * 2 + context.dp(Space.MID + Space.TIGHT)
-        // What the two slants take adds up to the same at every depth.
-        return bar - Frame.rightIn(tall.toFloat()).toInt() - context.dp(Space.SMALL) * 2
+        return bar - context.dp(Space.SMALL) * 2
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        arrangeSides()
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
-        // What stands clear of the slants depends on the height, which wrapping depends on.
-        var again = 2
-        while (again-- > 0 && clearSlants(measuredHeight)) {
-            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
-        }
     }
 
-    /** Sets the side margins for a bar [height] high. True if any changed. */
-    private fun clearSlants(height: Int): Boolean {
-        val high = height.toFloat()
-        val gap = context.dp(Space.SMALL)
+    /** Sets the side margins of the icon, the words and the buttons. */
+    private fun arrangeSides() {
         val side = context.dp(ICON_SIDE)
-        val iconTop = if (under) (icon.layoutParams as LayoutParams).topMargin else (height - side) / 2
-        val iconStart = maxOf(context.dp(Space.EDGE), Frame.leftIn(iconTop.toFloat(), high).toInt() + gap)
-        // A button's fill leans as the slant does, so its top says how close they come; of two
-        // stacked, the lower one's, where the bar has come in further.
-        val buttonEnd = Frame.buttonEnd(height, buttons.measuredHeight, button.measuredHeight,
-            under, context.dp(BUTTON_INSET), gap)
-        val foot = (column.layoutParams as LayoutParams).bottomMargin
-        val wordsEnd = if (beside > 0) buttonEnd + beside
-        else maxOf(context.dp(Space.EDGE), Frame.rightIn(high - foot).toInt() + gap)
-        var changed = margins(icon, iconStart, 0)
-        changed = margins(column, iconStart + side + context.dp(Space.MID), wordsEnd) || changed
-        if (buttons.visibility != GONE) changed = margins(buttons, 0, buttonEnd) || changed
-        return changed
+        val iconStart = context.dp(Space.EDGE)
+        val buttonEnd = context.dp(Space.SMALL)
+        val wordsEnd = if (beside > 0) buttonEnd + beside else context.dp(Space.EDGE)
+        margins(icon, iconStart, 0)
+        margins(column, iconStart + side + context.dp(Space.MID), wordsEnd)
+        if (buttons.visibility != GONE) margins(buttons, 0, buttonEnd)
     }
 
     private fun margins(view: View, start: Int, end: Int): Boolean {
@@ -354,8 +333,6 @@ class MessageView(private val activity: Activity) : FrameLayout(activity) {
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-        val cut = Frame.leftIn(0f, h.toFloat())
-        shape.slanted(0f, 0f, w.toFloat(), h.toFloat(), cut, cut)
         onCovers(h + context.dp(Space.SMALL))
     }
 
@@ -366,8 +343,6 @@ class MessageView(private val activity: Activity) : FrameLayout(activity) {
             onCovers(height + context.dp(Space.SMALL))
         }
     }
-
-    override fun onDraw(canvas: Canvas) = canvas.drawPath(shape, fill)
 
     private fun drags(event: MotionEvent) =
         shown?.dismissible == true && abs(event.rawX - downX) > slop
@@ -405,8 +380,8 @@ class MessageView(private val activity: Activity) : FrameLayout(activity) {
     }
 
     private inner class Progress : View(activity) {
-        private val track = Paint().apply { color = context.getColor(R.color.message_track) }
-        private val done = Paint().apply { color = context.getColor(R.color.message_progress) }
+        private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = context.getColor(R.color.outline) }
+        private val done = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = context.getColor(R.color.accent) }
         var fraction = 0f
             set(value) {
                 field = value.coerceIn(0f, 1f)
@@ -415,8 +390,9 @@ class MessageView(private val activity: Activity) : FrameLayout(activity) {
             }
 
         override fun onDraw(canvas: Canvas) {
-            canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), track)
-            canvas.drawRect(0f, 0f, width * fraction, height.toFloat(), done)
+            val round = height / 2f
+            canvas.drawRoundRect(0f, 0f, width.toFloat(), height.toFloat(), round, round, track)
+            canvas.drawRoundRect(0f, 0f, width * fraction, height.toFloat(), round, round, done)
         }
     }
 }

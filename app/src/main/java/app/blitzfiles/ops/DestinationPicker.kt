@@ -1,9 +1,8 @@
 package app.blitzfiles.ops
 
-import app.blitzfiles.design.style
-import app.blitzfiles.design.TextStyle
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.graphics.drawable.GradientDrawable
 import android.view.MotionEvent
 import android.view.View
 import android.widget.Button
@@ -22,12 +21,15 @@ import app.blitzfiles.core.nameIn
 import app.blitzfiles.core.packList
 import app.blitzfiles.core.parentPath
 import app.blitzfiles.design.Frame
-import app.blitzfiles.design.Slant
+import app.blitzfiles.design.Look
+import app.blitzfiles.design.Radius
 import app.blitzfiles.design.Space
-import app.blitzfiles.design.Style
+import app.blitzfiles.design.TextStyle
 import app.blitzfiles.design.dp
 import app.blitzfiles.design.iconButton
-import app.blitzfiles.design.slantFill
+import app.blitzfiles.design.rounded
+import app.blitzfiles.design.style
+import app.blitzfiles.design.textButton
 import app.blitzfiles.external.Modes
 import app.blitzfiles.volumes.choosePlace
 
@@ -148,11 +150,12 @@ class DestinationPicker(
     }
 
     private fun showUsable(usable: Boolean) {
-        if (pickButton.isEnabled == usable && pickButton.background is Slant) return
+        if (pickButton.isEnabled == usable && pickButton.background is GradientDrawable) return
         pickButton.isEnabled = usable
         pickButton.setTextColor(activity.getColor(
-            if (usable) R.color.on_strong else R.color.ink_soft))
-        pickButton.slantFill(if (usable) R.color.strong else R.color.off, Style.FIELD_CUT)
+            if (usable) R.color.on_accent else R.color.ink_soft))
+        pickButton.background = activity.rounded(
+            if (usable) R.color.accent else R.color.surface_high, Radius.PILL)
     }
 
     private fun makeBar(): LinearLayout = LinearLayout(activity).also { bar ->

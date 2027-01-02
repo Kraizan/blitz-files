@@ -2,13 +2,9 @@ package app.blitzfiles.collections
 
 import android.content.Context
 import app.blitzfiles.R
-import app.blitzfiles.design.CutChip
+import app.blitzfiles.design.ChipCard
 import app.blitzfiles.design.SidewaysRow
-import app.blitzfiles.design.icon
-import java.text.NumberFormat
-
-/** The longest a collection's name is before its middle is left out, dp. */
-private const val LONGEST_NAME = 160
+import app.blitzfiles.design.accentIcon
 
 /** Home's row of collections, scrolling sideways. Holding one gives what can be done with it. */
 class CollectionsRow(
@@ -30,15 +26,12 @@ class CollectionsRow(
         all = next
         view.row.removeAllViews()
         for (collection in next) {
-            val after = if (collection.saved) ""
-                else "  " + NumberFormat.getIntegerInstance().format(collection.count)
+            val detail = if (collection.saved) context.getString(R.string.saved_search)
+                else context.resources.getQuantityString(
+                    R.plurals.items, collection.count, collection.count)
             val id = if (collection.saved) R.drawable.ic_search else R.drawable.ic_collection
-            val chip = CutChip(context, collection.name, after, LONGEST_NAME,
-                context.getString(R.string.more)) { canvas, left, top, side ->
-                context.icon(id, R.color.ink_soft).apply {
-                    setBounds(left, top, left + side, top + side)
-                }.draw(canvas)
-            }
+            val chip = ChipCard(context, collection.name, detail, context.getString(R.string.more),
+                context.accentIcon(id))
             chip.contentDescription = if (collection.saved) {
                 context.getString(R.string.saved_search_named, collection.name)
             } else {

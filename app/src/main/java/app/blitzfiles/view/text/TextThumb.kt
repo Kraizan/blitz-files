@@ -17,7 +17,7 @@ class TextThumb(private val host: View) {
     private val bar = host.context.dp(Style.THUMB_WIDE).toFloat()
     private val inset = host.context.dp(Style.THUMB_INSET).toFloat()
     private val idle = host.context.getColor(R.color.ink_soft)
-    private val active = host.context.getColor(R.color.strong)
+    private val active = host.context.getColor(R.color.accent)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val area = Rect()
     private val exclusion = listOf(area)
@@ -85,6 +85,6 @@ class TextThumb(private val host: View) {
         if (!shown) return
         val at = if (host.layoutDirection == View.LAYOUT_DIRECTION_RTL) inset else host.width - bar - inset
         paint.color = if (held) active else idle
-        canvas.drawRect(at, y, at + bar, y + size, paint)
+        canvas.drawRoundRect(at, y, at + bar, y + size, bar / 2, bar / 2, paint)
     }
 }

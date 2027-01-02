@@ -2,13 +2,9 @@ package app.blitzfiles.collections
 
 import android.content.Context
 import app.blitzfiles.R
-import app.blitzfiles.design.CutChip
+import app.blitzfiles.design.ChipCard
 import app.blitzfiles.design.SidewaysRow
-import app.blitzfiles.design.icon
-import java.text.NumberFormat
-
-/** The longest a suggestion's name is before its middle is left out, dp. */
-private const val LONGEST_NAME = 160
+import app.blitzfiles.design.accentIcon
 
 /** Home's row of suggested collections. Each opens with its files, to accept or turn down. */
 class SuggestionsRow(private val context: Context, private val onOpen: (Suggestion) -> Unit) {
@@ -33,13 +29,9 @@ class SuggestionsRow(private val context: Context, private val onOpen: (Suggesti
                 Source.SEARCH -> R.drawable.ic_search
             }
             val name = context.titleOf(suggestion)
-            val chip = CutChip(context, name,
-                "  " + NumberFormat.getIntegerInstance().format(suggestion.files.size),
-                LONGEST_NAME, context.getString(R.string.more)) { canvas, left, top, side ->
-                context.icon(icon, R.color.ink_soft).apply {
-                    setBounds(left, top, left + side, top + side)
-                }.draw(canvas)
-            }
+            val chip = ChipCard(context, name, context.resources.getQuantityString(
+                R.plurals.items, suggestion.files.size, suggestion.files.size),
+                context.getString(R.string.more), context.accentIcon(icon))
             chip.contentDescription = name + ", " + context.resources.getQuantityString(
                 R.plurals.items, suggestion.files.size, suggestion.files.size)
             chip.setOnClickListener { onOpen(suggestion) }

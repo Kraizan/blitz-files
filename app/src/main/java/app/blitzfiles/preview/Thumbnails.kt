@@ -1,10 +1,8 @@
 package app.blitzfiles.preview
 
-import android.content.Context
-import app.blitzfiles.R
-import app.blitzfiles.view.pdf.PdfPreviews
 import android.content.ContentResolver
 import android.content.ContentUris
+import android.content.Context
 import android.content.res.Resources
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -23,10 +21,12 @@ import android.provider.MediaStore
 import android.util.LruCache
 import android.util.Size
 import androidx.annotation.ColorInt
-import app.blitzfiles.core.StorageFolders
+import app.blitzfiles.R
 import app.blitzfiles.core.Perf
+import app.blitzfiles.core.StorageFolders
 import app.blitzfiles.core.Work
 import app.blitzfiles.view.Orientation
+import app.blitzfiles.view.pdf.PdfPreviews
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
@@ -359,7 +359,7 @@ object Thumbnails {
         val page = PdfPreviews.make(app, want.path.toByteArray(), want.width,
             want.width * PAGE_TALL, signal)
         if (signal.isCanceled) return
-        val bitmap = page?.let { made -> attempt { fit(made, want, app.getColor(R.color.pdf_edge)) } }
+        val bitmap = page?.let { made -> attempt { fit(made, want, app.getColor(R.color.paper_edge)) } }
         val thumb = Thumb(bitmap, modified, false, ThumbSource.ORIGINAL)
         cache.put(want.key, thumb)
         deliver(want, thumb)

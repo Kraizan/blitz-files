@@ -1,21 +1,20 @@
 package app.blitzfiles.browse
 
-import app.blitzfiles.core.Volumes
 import android.app.Activity
 import app.blitzfiles.R
+import app.blitzfiles.collections.Collections
 import app.blitzfiles.core.PackedList
 import app.blitzfiles.core.Prefs
 import app.blitzfiles.core.SearchIndex
+import app.blitzfiles.core.Volumes
 import app.blitzfiles.design.chipOverDock
 import app.blitzfiles.design.filterChip
-import app.blitzfiles.design.title
-import app.blitzfiles.collections.Collections
 import app.blitzfiles.home.Category
 import app.blitzfiles.home.collectionId
 import app.blitzfiles.home.isCollectionsScreen
 import app.blitzfiles.ops.Actions
-import app.blitzfiles.search.matchCount
 import app.blitzfiles.search.Search
+import app.blitzfiles.search.matchCount
 import app.blitzfiles.similar.AlikeList
 import app.blitzfiles.similar.Titles
 
@@ -68,7 +67,7 @@ class TopBar(
                     listed != null && browser.folder?.archive == null && (0 until listed.count).any {
                         listed.type(it) != PackedList.DIRECTORY
                     })
-                views.title.title(nameOf(place))
+                views.title.text = nameOf(place)
                 updateLine()
                 updateTools()
             }
@@ -111,8 +110,8 @@ class TopBar(
         views.showHeader(true)
         views.showTools(false, null)
         views.showPath(root, null, false)
-        views.title.title(activity.resources.getQuantityString(
-            if (first) R.plurals.first_matches else R.plurals.matches, count, count))
+        views.title.text = activity.resources.getQuantityString(
+            if (first) R.plurals.first_matches else R.plurals.matches, count, count)
         views.line.text =
             if (search.filters.placed) "" else activity.getString(R.string.in_all_folders)
     }

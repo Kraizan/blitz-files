@@ -1,9 +1,5 @@
 package app.blitzfiles.browse
 
-import app.blitzfiles.design.textPaint
-import app.blitzfiles.design.statusStyle
-import app.blitzfiles.design.style
-import app.blitzfiles.design.TextStyle
 import android.app.Activity
 import android.content.Context
 import android.graphics.Canvas
@@ -35,6 +31,7 @@ import app.blitzfiles.design.CountingFrame
 import app.blitzfiles.design.Fill
 import app.blitzfiles.design.Frame
 import app.blitzfiles.design.Group
+import app.blitzfiles.design.MATCH
 import app.blitzfiles.design.MessageView
 import app.blitzfiles.design.Motion
 import app.blitzfiles.design.PartView
@@ -43,20 +40,22 @@ import app.blitzfiles.design.SheetItem
 import app.blitzfiles.design.Sheets
 import app.blitzfiles.design.Space
 import app.blitzfiles.design.Style
+import app.blitzfiles.design.TextStyle
+import app.blitzfiles.design.WRAP
 import app.blitzfiles.design.dp
 import app.blitzfiles.design.gapUnder
+import app.blitzfiles.design.icon
 import app.blitzfiles.design.iconButton
 import app.blitzfiles.design.listWidth
 import app.blitzfiles.design.showItems
-import app.blitzfiles.design.tintedIcon
-import app.blitzfiles.design.title
+import app.blitzfiles.design.statusStyle
+import app.blitzfiles.design.style
+import app.blitzfiles.design.textPaint
 import app.blitzfiles.ops.NameField
 import app.blitzfiles.search.SearchBar
 import kotlin.math.ceil
 
 
-private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
-private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
 /** With the keyboard open, under this many dp the header goes, and under [CHIPS_GO] the chips. */
 private const val HEADER_GOES = 420
 private const val CHIPS_GO = 300
@@ -150,7 +149,7 @@ class BrowserViews(
         val icon = if (grid) R.drawable.ic_list else R.drawable.ic_grid
         if (icon != gridIcon) {
             gridIcon = icon
-            button.setImageDrawable(activity.tintedIcon(icon))
+            button.setImageDrawable(activity.icon(icon))
             button.contentDescription =
                 activity.getString(if (grid) R.string.view_list else R.string.view_grid)
         }
@@ -927,7 +926,7 @@ class BrowserViews(
             column.addView(ScreenHeader(activity).apply {
                 titleOnly()
                 this.title.id = View.NO_ID
-                this.title.title(activity.getString(title))
+                this.title.text = activity.getString(title)
             }, LinearLayout.LayoutParams(MATCH, WRAP))
             repeat(2) {
                 column.addView(LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL },
@@ -959,7 +958,7 @@ class BrowserViews(
             into.addView(PartsRow(activity).apply {
                 group.items.forEach { item ->
                     val on = item.checked == true
-                    addView(PartView(activity, item.label, if (on) Fill.FILLED else Fill.QUIET, on,
+                    addView(PartView(activity, item.label, if (on) Fill.FILLED else Fill.CHOICE, on,
                         TextStyle.BUTTON) { item.action?.invoke() })
                 }
             }, LinearLayout.LayoutParams(MATCH, WRAP).apply {

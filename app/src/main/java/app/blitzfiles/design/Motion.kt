@@ -98,7 +98,6 @@ object Motion {
         }
     }
 
-    val isHeld get() = held
 
     /** [view] is on its way out, and a new touch is not to stop it. */
     fun forget(view: View) {

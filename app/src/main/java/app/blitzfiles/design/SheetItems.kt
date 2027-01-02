@@ -1,13 +1,7 @@
 package app.blitzfiles.design
 
 import android.content.Context
-import android.graphics.Canvas
-import android.graphics.ColorFilter
-import android.graphics.Paint
-import android.graphics.PixelFormat
-import android.graphics.RectF
 import android.graphics.drawable.ColorDrawable
-import android.graphics.drawable.Drawable
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
@@ -22,10 +16,8 @@ import android.widget.TextView
 import androidx.annotation.DrawableRes
 import app.blitzfiles.R
 
-/** The least height of an entry, and the switch's line and knob, dp. */
+/** The least height of an entry, dp. */
 private const val ENTRY_HIGH = 56
-private const val SWITCH_LINE = 2
-private const val SWITCH_KNOB = 14
 
 /** How far the info button stands from the row's end, and the room kept for it, dp. */
 private const val INFO_END = Space.EDGE + 44 + Space.SMALL
@@ -121,10 +113,11 @@ private fun bind(context: Context, view: TextView, item: SheetItem) {
         item.value != null -> null
         checked == null -> null
         !item.single -> Switch(context, checked)
-        checked -> context.tintedIcon(R.drawable.ic_check)
+        checked -> context.icon(R.drawable.ic_check, R.color.accent)
         // The tick's room is kept, so that choosing moves nothing.
         else -> ColorDrawable(0)
-    }?.apply { setBounds(0, 0, context.dp(if (this is Switch) 44 else 20), context.dp(if (this is Switch) 24 else 20)) }
+    }?.apply { setBounds(0, 0, context.dp(if (this is Switch) Style.SWITCH_WIDE else Style.ICON_SMALL),
+        context.dp(if (this is Switch) Style.SWITCH_HIGH else Style.ICON_SMALL)) }
     view.setCompoundDrawablesRelative(null, null, end, null)
     item.value?.let { view.text = context.getString(R.string.problem_line, item.label, it) }
     view.accessibilityDelegate = object : View.AccessibilityDelegate() {
@@ -140,34 +133,4 @@ private fun bind(context: Context, view: TextView, item: SheetItem) {
             info.isChecked = checked
         }
     }
-}
-
-/** A square switch: filled with the knob at the far end when on. */
-class Switch(context: Context, private val on: Boolean) : Drawable() {
-    private val line = context.dp(SWITCH_LINE).toFloat()
-    private val knob = context.dp(SWITCH_KNOB).toFloat()
-    private val paint = Paint().apply {
-        color = context.getColor(if (on) R.color.strong else R.color.ink_soft)
-        strokeWidth = line
-    }
-    private val over = Paint().apply { color = context.getColor(R.color.sheet) }
-
-    override fun draw(canvas: Canvas) {
-        val box = RectF(bounds)
-        paint.style = if (on) Paint.Style.FILL else Paint.Style.STROKE
-        if (!on) box.inset(line / 2, line / 2)
-        canvas.drawRect(box, paint)
-        paint.style = Paint.Style.FILL
-        val margin = (bounds.height() - knob) / 2
-        val x = bounds.left + if (on) bounds.width() - margin - knob else margin
-        canvas.drawRect(x, bounds.top + margin, x + knob, bounds.top + margin + knob,
-            if (on) over else paint)
-    }
-
-    override fun setAlpha(alpha: Int) {}
-
-    override fun setColorFilter(filter: ColorFilter?) {}
-
-    @Deprecated("Deprecated in Java")
-    override fun getOpacity() = PixelFormat.TRANSLUCENT
 }

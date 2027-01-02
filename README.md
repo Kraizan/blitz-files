@@ -4,7 +4,7 @@ Blitz Files is a file manager for Android, built to be faster than the one on yo
 tracking, no internet access, and only about 2.5 MB.
 
 <p align="center">
-  <img src="docs/images/home-dark.png" width="24%" alt="Home screen in the dark theme: a map of what fills the phone, recent files and file types">
+  <img src="docs/images/home-dark.png" width="24%" alt="Home screen in the dark theme: what fills the phone, recent files and file types">
   <img src="docs/images/home-light.png" width="24%" alt="The same home screen in the light theme">
   <img src="docs/images/search.png" width="24%" alt="Search results appearing while typing, with the matching letters highlighted">
   <img src="docs/images/pdf.png" width="24%" alt="The built-in PDF viewer">
@@ -56,7 +56,7 @@ Our first version needed 424 ms for the 10,000-file folder. It now takes 39 ms.
 
 ## What you get
 
-- **A map of your storage:** the more space something takes, the bigger its block.
+- **What fills your phone:** one bar shows how much each kind of file takes.
 - **Search as you type,** with filters you can combine, such as PDFs and photos. Misspelled names are found
   too: "hdfc bnak statment" finds "HDFC Bank-Statement 2026.pdf".
 - **ZIP, RAR and 7z files that open like folders.** Extract all or some of the files, with passwords.
@@ -98,6 +98,5 @@ It raises the version and pushes a tag. GitHub tests, builds, signs and publishe
 
 ## License
 
-[MIT](LICENSE). The Dela Gothic One font is under the
-[SIL Open Font License](app/src/main/res/raw/ofl_dela.txt), and some archive test files are
+[MIT](LICENSE). Some archive test files are
 [libarchive's](native/ops/src/archive/testdata/COPYING.libarchive).

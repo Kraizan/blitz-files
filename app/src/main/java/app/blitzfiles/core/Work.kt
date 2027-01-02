@@ -7,7 +7,6 @@ import android.os.Looper
 import android.os.Process
 import android.os.SystemClock
 import android.util.Log
-import app.blitzfiles.NativeCore
 import app.blitzfiles.design.Frame
 import java.io.File
 import java.util.concurrent.ExecutorService

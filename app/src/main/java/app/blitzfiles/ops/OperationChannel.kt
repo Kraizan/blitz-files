@@ -27,6 +27,6 @@ fun operationNotification(context: Context): Notification.Builder {
     operationChannel(context)
     return Notification.Builder(context, CHANNEL)
         .setSmallIcon(R.drawable.ic_notification)
-        .setColor(context.getColor(R.color.spark))
+        .setColor(context.getColor(R.color.accent))
         .setOnlyAlertOnce(true)
 }

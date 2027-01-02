@@ -1,7 +1,5 @@
 package app.blitzfiles.browse
 
-import app.blitzfiles.design.style
-import app.blitzfiles.design.TextStyle
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
@@ -28,10 +26,13 @@ import app.blitzfiles.core.SORT_DATE
 import app.blitzfiles.core.SORT_SIZE
 import app.blitzfiles.core.SORT_TYPE
 import app.blitzfiles.core.extensionOf
-import app.blitzfiles.design.Slant
+import app.blitzfiles.design.Radius
 import app.blitzfiles.design.Space
 import app.blitzfiles.design.Style
+import app.blitzfiles.design.TextStyle
 import app.blitzfiles.design.dp
+import app.blitzfiles.design.rounded
+import app.blitzfiles.design.style
 
 /** Screens a list must be longer than before it gets a thumb. */
 private const val SCREENS = 4
@@ -57,9 +58,8 @@ class FastScroll(
     private val hideLater = Runnable { if (!accessibility.isEnabled) thumb.visibility = View.GONE }
 
     private val bubble = TextView(activity).apply {
-        style(TextStyle.ENTRY, R.color.on_strong)
-        background = Slant(activity.getColor(R.color.strong), 0f,
-            activity.dp(Style.BUBBLE_CUT).toFloat())
+        style(TextStyle.ENTRY, R.color.on_accent)
+        background = activity.rounded(R.color.accent, Radius.PILL)
         gravity = Gravity.CENTER
         minWidth = size
         minHeight = size
@@ -174,7 +174,7 @@ class FastScroll(
     @SuppressLint("ViewConstructor")
     private inner class Thumb(context: Context) : View(context) {
         private val idle = context.getColor(R.color.ink_soft)
-        private val held = context.getColor(R.color.strong)
+        private val held = context.getColor(R.color.accent)
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val slop = ViewConfiguration.get(context).scaledTouchSlop
         private val touchArea = Rect()
@@ -195,7 +195,7 @@ class FastScroll(
             val left = if (layoutDirection == LAYOUT_DIRECTION_RTL) inset.toFloat()
                 else width - bar - inset
             paint.color = if (adapter.dragging) held else idle
-            canvas.drawRect(left, 0f, left + bar, height.toFloat(), paint)
+            canvas.drawRoundRect(left, 0f, left + bar, height.toFloat(), bar / 2, bar / 2, paint)
         }
 
         override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {

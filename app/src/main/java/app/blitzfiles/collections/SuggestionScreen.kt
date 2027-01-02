@@ -9,7 +9,6 @@ import android.text.TextUtils
 import android.text.format.Formatter
 import android.view.Gravity
 import android.view.View
-import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -21,18 +20,20 @@ import app.blitzfiles.core.Dates
 import app.blitzfiles.core.Work
 import app.blitzfiles.core.nameIn
 import app.blitzfiles.design.Fill
-import app.blitzfiles.design.Frame
+import app.blitzfiles.design.MATCH
 import app.blitzfiles.design.MessageAction
 import app.blitzfiles.design.PartView
 import app.blitzfiles.design.PartsRow
+import app.blitzfiles.design.Radius
+import app.blitzfiles.design.SelectionMark
 import app.blitzfiles.design.Space
+import app.blitzfiles.design.Style
 import app.blitzfiles.design.TextStyle
 import app.blitzfiles.design.TypeArt
+import app.blitzfiles.design.WRAP
 import app.blitzfiles.design.dp
 import app.blitzfiles.design.pressTint
 import app.blitzfiles.design.sheetText
-import app.blitzfiles.design.title
-import app.blitzfiles.ops.SelectionMark
 import app.blitzfiles.preview.FilePicture
 import app.blitzfiles.similar.Titles
 
@@ -42,8 +43,6 @@ private const val PEEK_SIDE = 64
 private const val TICK_SIDE = 24
 private const val TICK_MARK = 18
 
-private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
-private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
 
 /** What a suggestion is called: a series with no name is said to be what it is. */
 fun Context.titleOf(suggestion: Suggestion) = when {
@@ -64,7 +63,7 @@ private class Tick(context: Context, label: String, private val changed: () -> U
     private val mark = SelectionMark(context, TICK_SIDE, TICK_MARK)
     private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = context.dp(2).toFloat()
+        strokeWidth = context.dp(Style.WIRE).toFloat()
         color = context.getColor(R.color.ink_soft)
     }
 
@@ -85,7 +84,9 @@ private class Tick(context: Context, label: String, private val changed: () -> U
         val top = (height - side) / 2
         if (on) return mark.draw(canvas, this, left, top, 1f)
         val half = edge.strokeWidth / 2
-        canvas.drawRect(left + half, top + half, left + side - half, top + side - half, edge)
+        val round = context.dp(Radius.MARK).toFloat()
+        canvas.drawRoundRect(left + half, top + half, left + side - half, top + side - half,
+            round, round, edge)
     }
 
     override fun getAccessibilityClassName(): CharSequence = "android.widget.CheckBox"
@@ -172,7 +173,7 @@ class SuggestionScreen(
     }
 
     private fun show(title: String, buttons: View?) {
-        head.title.title(title)
+        head.title.text = title
         content.removeAllViews()
         scroll.scrollTo(0, 0)
         bar = buttons

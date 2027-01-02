@@ -1,7 +1,5 @@
 package app.blitzfiles.view
 
-import app.blitzfiles.design.style
-import app.blitzfiles.design.TextStyle
 import android.app.Activity
 import android.content.res.Configuration
 import android.graphics.Insets
@@ -9,7 +7,6 @@ import android.os.Debug
 import android.text.format.Formatter
 import android.view.Gravity
 import android.view.View
-import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.widget.FrameLayout
@@ -33,11 +30,15 @@ import app.blitzfiles.core.keyOf
 import app.blitzfiles.core.nameIn
 import app.blitzfiles.core.parentPath
 import app.blitzfiles.design.About
+import app.blitzfiles.design.MATCH
+import app.blitzfiles.design.Radius
 import app.blitzfiles.design.Space
-import app.blitzfiles.design.Style
+import app.blitzfiles.design.TextStyle
 import app.blitzfiles.design.TypeArt
+import app.blitzfiles.design.WRAP
 import app.blitzfiles.design.dp
-import app.blitzfiles.design.slantFill
+import app.blitzfiles.design.style
+import app.blitzfiles.design.surface
 import app.blitzfiles.external.Modes
 import app.blitzfiles.external.isIncomingCopy
 import app.blitzfiles.ops.Actions
@@ -51,8 +52,6 @@ import app.blitzfiles.similar.Titles
 import app.blitzfiles.view.media.VideoControls
 import app.blitzfiles.view.media.VideoPane
 
-private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
-private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
 /** The button under "can't be shown", dp. */
 private const val OPEN_WITH_WIDE = 200
 private const val STREAM_OR_SOURCE = "ts"
@@ -130,11 +129,10 @@ class Viewer(
         cantShow.addView(cantText, LinearLayout.LayoutParams(WRAP, WRAP))
         cantShow.addView(TextView(activity).apply {
             setText(R.string.open_with)
-            style(TextStyle.BUTTON, R.color.on_spark)
+            style(TextStyle.BUTTON, R.color.on_accent)
             gravity = Gravity.CENTER
             minHeight = activity.dp(Space.TOUCH)
-            // The slant of the player's play button.
-            slantFill(R.color.spark, Style.CORNER)
+            surface(R.color.accent, Radius.PILL)
             isFocusable = true
             setOnClickListener { openWith() }
         }, LinearLayout.LayoutParams(activity.dp(OPEN_WITH_WIDE), WRAP))

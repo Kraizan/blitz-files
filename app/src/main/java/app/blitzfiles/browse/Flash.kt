@@ -14,7 +14,7 @@ private const val FLASH_ALPHA = 72
 /** The highlight of a search's matches, over the whole row or cell of one file. */
 class Flash(context: Context, private val path: ByteArray) : RecyclerView.ItemDecoration() {
     private val paint = Paint().apply {
-        color = context.getColor(R.color.match)
+        color = context.getColor(R.color.accent)
         alpha = FLASH_ALPHA
     }
 

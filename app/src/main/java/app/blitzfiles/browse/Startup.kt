@@ -1,6 +1,5 @@
 package app.blitzfiles.browse
 
-import app.blitzfiles.core.Volumes
 import android.app.Activity
 import android.os.Looper
 import android.os.Process
@@ -9,12 +8,11 @@ import app.blitzfiles.core.Listing
 import app.blitzfiles.core.Perf
 import app.blitzfiles.core.Prefs
 import app.blitzfiles.core.SearchIndex
+import app.blitzfiles.core.Volumes
 import app.blitzfiles.core.Work
 import app.blitzfiles.core.indexFile
-import app.blitzfiles.design.Fonts
 import app.blitzfiles.external.Modes
 import app.blitzfiles.home.HomeScreen
-import app.blitzfiles.home.MapModel
 import app.blitzfiles.ops.Actions
 import app.blitzfiles.search.Origins
 import app.blitzfiles.search.Search
@@ -42,7 +40,7 @@ class Startup(
 
     /** Runs after home is the first screen drawn, or the first one after a folder. */
     fun homeDrawn(committedAt: Long) {
-        coldStartDone(committedAt, "screen=home map ${MapModel.timing()}")
+        coldStartDone(committedAt, "screen=home")
         home.loadThumbnails()
         // If the user has moved on, it is done on the way back.
         home.refresh()
@@ -85,7 +83,7 @@ class Startup(
         started = true
         if (Perf.takeColdStart()) {
             val ms = committedAt / 1_000_000 - Process.getStartElapsedRealtime()
-            Perf.log("coldStart ms=$ms $fields font ms=${Fonts.loadMs}")
+            Perf.log("coldStart ms=$ms $fields")
             activity.reportFullyDrawn()
         }
         if (!indexRequested) {

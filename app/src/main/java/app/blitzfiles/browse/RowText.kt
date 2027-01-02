@@ -40,9 +40,6 @@ import app.blitzfiles.similar.joined
 import app.blitzfiles.similar.titleLine
 import kotlin.math.ceil
 
-/** A selected or pressed row's fill, held in from the sides and from top and bottom, dp. */
-private const val FILL_INSET = 8
-private const val FILL_INSET_Y = 2
 /** How far apart the two strikes of a bold letter are, dp. */
 private const val BOLD_SHIFT = 0.5f
 /** In text sizes: a line's room, how far down its baseline is, and a cell's two lines. */
@@ -90,10 +87,10 @@ class RowMetrics(private val context: Context) {
 
     val nameSize = sp(Style.BODY)
     val detailSize = sp(Style.DETAIL)
-    /** A selected or pressed row is a rounded fill held in from the edges. */
-    val inset = context.dp(FILL_INSET)
-    val insetY = context.dp(FILL_INSET_Y)
-        val side = context.dp(Space.EDGE)
+    val side = context.dp(Space.EDGE)
+    /** The thread through the marks, and the line between two rows. */
+    val wire = context.dp(Style.WIRE)
+    val line = maxOf(1, context.dp(Style.LINE))
     val cell = context.dp(Space.PICTURE)
     val gap = context.dp(Space.PICTURE_GAP)
     val textLeft = side + cell + gap
@@ -167,22 +164,18 @@ private val WARM = arrayOf(
 )
 
 class RowFactory(
-    private val context: Context, private val root: ByteArray, private val art: TypeArt,
+    private val context: Context, private val root: ByteArray, val art: TypeArt,
 ) {
     val metrics = RowMetrics(context)
     private val namePaint = TextPaint(TextPaint.ANTI_ALIAS_FLAG).apply {
         textSize = metrics.nameSize
-        typeface = Style.MEDIUM
+        typeface = Style.REGULAR
         color = context.getColor(R.color.ink)
     }
     private val detailPaint = TextPaint(TextPaint.ANTI_ALIAS_FLAG).apply {
         textSize = metrics.detailSize
         fontFeatureSettings = "tnum"
         color = context.getColor(R.color.ink_soft)
-    }
-    /** Search results are regular, so that the bold matches stand out. */
-    private val resultPaint by lazy(LazyThreadSafetyMode.NONE) {
-        TextPaint(namePaint).apply { typeface = Style.REGULAR }
     }
     private val cellPaint by lazy(LazyThreadSafetyMode.NONE) {
         TextPaint(namePaint).apply { textSize = metrics.cellNameSize }
@@ -245,8 +238,7 @@ class RowFactory(
         val icon = same?.icon ?: if (listing.list.type(i) == PackedList.DIRECTORY) ICON_FOLDER
             else iconFor(name)
         val textWidth = if (grid) metrics.cellSide(width) else metrics.textWidth(width)
-        val paint = if (grid) cellPaint
-            else if (listing.words.isNotEmpty()) resultPaint else namePaint
+        val paint = if (grid) cellPaint else namePaint
         var from = Perf.now()
         val nameLayout = same?.nameLayout?.takeIf { it.paint === paint }
             ?: if (grid) cellLayout(oneLine(name), textWidth)

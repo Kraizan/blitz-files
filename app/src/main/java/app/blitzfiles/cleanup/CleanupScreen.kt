@@ -1,15 +1,11 @@
 package app.blitzfiles.cleanup
 
-import app.blitzfiles.design.statusStyle
-import app.blitzfiles.design.style
-import app.blitzfiles.design.TextStyle
 import android.app.Activity
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.text.format.Formatter
 import android.view.Gravity
 import android.view.View
-import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -22,19 +18,22 @@ import app.blitzfiles.browse.Shape
 import app.blitzfiles.core.DOT
 import app.blitzfiles.core.ICON_APK
 import app.blitzfiles.design.Frame
+import app.blitzfiles.design.GroupCard
+import app.blitzfiles.design.MATCH
 import app.blitzfiles.design.Space
 import app.blitzfiles.design.Style
+import app.blitzfiles.design.TextStyle
 import app.blitzfiles.design.TypeArt
+import app.blitzfiles.design.WRAP
 import app.blitzfiles.design.asButton
 import app.blitzfiles.design.dp
+import app.blitzfiles.design.icon
 import app.blitzfiles.design.pressTint
-import app.blitzfiles.design.tintedIcon
-import app.blitzfiles.design.title
+import app.blitzfiles.design.statusStyle
+import app.blitzfiles.design.style
 import app.blitzfiles.design.twoLines
 import app.blitzfiles.home.Category
 
-private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
-private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
 
 /** The sections of "Free up space", biggest first, each with what deleting it would give back. */
 class CleanupScreen(
@@ -44,7 +43,7 @@ class CleanupScreen(
 ) {
     private val header = ScreenHeader(activity).apply {
         title.id = View.NO_ID
-        title.title(activity.getString(R.string.free_up_space))
+        title.text = activity.getString(R.string.free_up_space)
     }
 
     private fun words() = TextView(activity).apply {
@@ -56,7 +55,7 @@ class CleanupScreen(
         style(TextStyle.DETAIL)
         setText(R.string.cleanup_note)
     }
-    private val rows = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+    private val rows = GroupCard(activity)
     private val looking = words().apply {
         statusStyle()
         setPadding(paddingLeft, activity.dp(Space.EDGE), paddingRight, activity.dp(Space.EDGE))
@@ -73,7 +72,10 @@ class CleanupScreen(
         addView(LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             addView(note)
-            addView(rows)
+            addView(rows, LinearLayout.LayoutParams(MATCH, WRAP).apply {
+                marginStart = activity.dp(Space.EDGE)
+                marginEnd = activity.dp(Space.EDGE)
+            })
             addView(looking)
             // The message lies over the foot.
             addView(View(activity), MATCH, activity.dp(Frame.MESSAGE + Space.EDGE))
@@ -101,7 +103,7 @@ class CleanupScreen(
 
     private fun entries(findings: Findings, bin: Long, comparing: Boolean): List<Entry> {
         fun files(count: Int) = activity.resources.getQuantityString(R.plurals.files, count, count)
-        fun icon(id: Int): () -> Drawable = { activity.tintedIcon(id) }
+        fun icon(id: Int): () -> Drawable = { activity.icon(id, R.color.accent) }
         fun section(
             section: Section, category: Category, line: String?,
             /** Said even of no files yet, while they are still looked for. */

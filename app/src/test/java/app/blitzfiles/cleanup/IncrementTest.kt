@@ -1,6 +1,5 @@
 package app.blitzfiles.cleanup
 
-import java.io.File
 import java.io.RandomAccessFile
 import kotlin.random.Random
 import org.junit.Assert.assertEquals

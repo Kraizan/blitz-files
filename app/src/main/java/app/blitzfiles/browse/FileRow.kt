@@ -1,8 +1,8 @@
 package app.blitzfiles.browse
 
-import app.blitzfiles.view.Box
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
@@ -12,16 +12,18 @@ import android.view.accessibility.AccessibilityNodeInfo
 import app.blitzfiles.R
 import app.blitzfiles.core.Listing
 import app.blitzfiles.core.Perf
-import app.blitzfiles.design.Style
+import app.blitzfiles.design.Radius
+import app.blitzfiles.design.SelectionMark
 import app.blitzfiles.design.TapView
+import app.blitzfiles.design.TypeArt
 import app.blitzfiles.design.dp
-import app.blitzfiles.design.pressShape
-import app.blitzfiles.design.slanted
-import app.blitzfiles.ops.SelectionMark
+import app.blitzfiles.design.pressRounded
+import app.blitzfiles.design.pressTint
+import app.blitzfiles.preview.PictureHolder
 import app.blitzfiles.preview.PlayMark
 import app.blitzfiles.preview.ScrollStats
-import app.blitzfiles.preview.PictureHolder
 import app.blitzfiles.preview.Thumbnails
+import app.blitzfiles.view.Box
 
 /** The tick on a picked cell's corner, and its mark, dp. */
 private const val BADGE = 24
@@ -30,12 +32,16 @@ private const val BADGE_TICK = 18
 /**
  * One row, drawn whole. It has one size whatever it shows, so showing something else never asks
  * for a layout.
+ *
+ * In a folder's list a thread runs down through the marks, which is where a finger slides to pick
+ * a range; a picked row's fill and thread are the accent.
  */
 @SuppressLint("ViewConstructor")
 class FileRow(
     context: Context,
     private val metrics: RowMetrics,
     private val typeNames: Array<String>,
+    private val art: TypeArt,
     val grid: Boolean,
 ) : TapView(context), PictureHolder {
     var text: RowText? = null
@@ -57,15 +63,14 @@ class FileRow(
     private val selectedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = context.getColor(R.color.selected)
     }
-    private val matchPaint = Paint().apply { color = context.getColor(R.color.match) }
-    private val matchInk = context.getColor(R.color.on_match)
-    private val selectedInk = context.getColor(R.color.on_selected)
+    private val matchPaint = Paint().apply { color = context.getColor(R.color.accent) }
+    private val linePaint = Paint().apply { color = context.getColor(R.color.line) }
     private val tilePaint = Paint()
-    /** The page's own colour, behind a picked cell's picture or tile. */
-    private val groundPaint by lazy(LazyThreadSafetyMode.NONE) {
-        Paint().apply { color = context.getColor(R.color.background) }
-    }
-    private val selectedShape = Path()
+    /** A picked row's mark, made when it is picked. */
+    private var pickedTile: Bitmap? = null
+    /** Where a thumbnail's corners are clipped to, at the origin, and for which side. */
+    private val corners = Path()
+    private var cornersFor = 0
     private val accessibility = context.getSystemService(AccessibilityManager::class.java)
 
     private var picked = false
@@ -78,18 +83,14 @@ class FileRow(
     }
 
     init {
-        // A picked row's press has its fill's shape; see drawSelected.
-        val pad = if (grid) metrics.cellPad.toFloat() else 0f
-        foreground = context.pressShape { w, h ->
-            if (picked) {
-                val edge = context.dp(Style.SELECTED_INSET).toFloat()
-                if (grid) slanted(edge, edge, w - edge, h - edge, 0f, 0f)
-                else slanted(0f, edge, w, h - edge, 0f, (h - edge * 2) * Style.TAN)
-            } else {
-                slanted(pad, pad, w - pad, h - pad, 0f, 0f)
-            }
-        }
+        foreground = if (grid) context.pressRounded(Radius.TILE, metrics.cellPad, metrics.cellPad)
+            else context.pressTint()
     }
+
+    /** Whether a finger at [x] is on the mark, and may slide from it to pick a range. */
+    fun onMark(x: Float) = !grid &&
+        if (layoutDirection == LAYOUT_DIRECTION_RTL) x > width - metrics.textLeft
+        else x < metrics.textLeft
 
     /** Selection state, set after [show]. Long press does nothing while [picking]. */
     fun mark(next: Boolean, inSelection: Boolean, picking: Boolean) {
@@ -102,6 +103,7 @@ class FileRow(
         markSince = if (next && !picked && same) Perf.now() else 0L
         picked = next
         selecting = inSelection
+        if (next) pickedTile = art.of(shown.icon, shown.name, grid, picked = true)
         invalidate()
         if (accessibility.isEnabled) {
             parent?.notifySubtreeAccessibilityStateChanged(this, this, 0)
@@ -133,6 +135,7 @@ class FileRow(
         val old = text
         if (next === old) return
         text = next
+        if (picked) pickedTile = art.of(next.icon, next.name, grid, picked = true)
         val side = pictureSide(next)
         if (next.thumbPath != old?.thumbPath || old != null && pictureSide(old) != side) {
             thumb = null
@@ -180,8 +183,20 @@ class FileRow(
     private fun drawPicture(canvas: Canvas, shown: Thumbnails.Thumb, left: Float, top: Float,
         paint: Paint?) {
         val picture = shown.bitmap ?: return
-        canvas.drawBitmap(picture, left, top, paint)
-        if (shown.video) PlayMark.draw(canvas, left, top, picture.width, picture.height)
+        val side = picture.width
+        if (side != cornersFor) {
+            cornersFor = side
+            val round = context.dp(if (grid) Radius.TILE else Radius.MARK).toFloat()
+            corners.rewind()
+            corners.addRoundRect(0f, 0f, side.toFloat(), picture.height.toFloat(), round, round,
+                Path.Direction.CW)
+        }
+        canvas.save()
+        canvas.translate(left, top)
+        canvas.clipPath(corners)
+        canvas.drawBitmap(picture, 0f, 0f, paint)
+        if (shown.video) PlayMark.draw(canvas, 0f, 0f, side, picture.height)
+        canvas.restore()
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -205,21 +220,31 @@ class FileRow(
             return
         }
 
-        if (picked) drawSelected(canvas)
+        val w = width.toFloat()
+        val h = height.toFloat()
         val cellTop = ((height - metrics.cell) / 2).toFloat()
         val left = metrics.side.toFloat()
-        // The icon or picture gives way to the mark as it slides in.
-        val progress = if (picked) SelectionMark.progress(markSince) else 0f
-        if (progress < 1f) {
-            tilePaint.alpha = (255 * (1 - progress)).toInt()
-            val picture = thumb
-            if (picture != null) {
-                drawPicture(canvas, picture, left, cellTop, tilePaint)
-            } else if (!picked) {
-                canvas.drawBitmap(shown.tile, left, cellTop, tilePaint)
-            }
+        if (picked) canvas.drawRect(0f, 0f, w, h, selectedPaint)
+        if (listing?.dir != null && listing?.isResults == false) {
+            val x = left + (metrics.cell - metrics.wire) / 2f
+            canvas.drawRect(x, 0f, x + metrics.wire, h, if (picked) matchPaint else linePaint)
         }
-        if (picked) drawMark(canvas, left, cellTop)
+        if (position > 0 && !picked) {
+            canvas.drawRect(metrics.textLeft.toFloat(), 0f, w, metrics.line.toFloat(), linePaint)
+        }
+        val progress = if (picked) SelectionMark.progress(markSince) else 0f
+        val picture = thumb
+        if (picture != null) {
+            // The picture gives way to the tick as it slides in.
+            if (progress < 1f) {
+                tilePaint.alpha = (255 * (1 - progress)).toInt()
+                drawPicture(canvas, picture, left, cellTop, tilePaint)
+            }
+            if (picked) drawMark(canvas, left, cellTop)
+        } else {
+            if (progress < 1f) canvas.drawBitmap(shown.tile, left, cellTop, null)
+            if (picked) drawPickedTile(canvas, left, cellTop, progress)
+        }
 
         val name = shown.nameLayout
         // Right-to-left names are laid out against the right edge; line them up with the rest.
@@ -236,45 +261,35 @@ class FileRow(
         Perf.frame.drawNs += Perf.now() - start
     }
 
-    /** Spark across the row, its far end cut at the lightning's angle. */
-    private fun drawSelected(canvas: Canvas) {
-        val edge = context.dp(Style.SELECTED_INSET).toFloat()
-        selectedShape.slanted(0f, edge, width.toFloat(), height - edge, 0f,
-            (height - edge * 2) * Style.TAN)
-        canvas.drawPath(selectedShape, selectedPaint)
-    }
-
-    /** Text over spark is in its own ink. Only the colour changes, which layout doesn't use. */
-    private inline fun inked(paint: android.text.TextPaint, draw: () -> Unit) {
-        if (!picked) return draw()
-        val color = paint.color
-        paint.color = selectedInk
-        draw()
-        paint.color = color
+    /** The mark's tile fills with the accent, keeping its letters. */
+    private fun drawPickedTile(canvas: Canvas, left: Float, top: Float, progress: Float) {
+        val tile = pickedTile ?: return
+        tilePaint.alpha = (255 * progress).toInt()
+        canvas.drawBitmap(tile, left, top, tilePaint)
+        if (progress < 1f) postInvalidateOnAnimation() else markSince = 0L
     }
 
     private fun drawCell(canvas: Canvas, shown: RowText) {
         val side = metrics.cellSide(shown.width)
         val left = (width - side) / 2
         val top = metrics.cellPad
-        // A straight tile behind the whole cell, so that no slant crosses the name. It shows
-        // round the picture as a frame; the picture keeps its size and place.
         if (picked) {
-            val edge = context.dp(Style.SELECTED_INSET).toFloat()
-            canvas.drawRect(edge, edge, width - edge, height - edge, selectedPaint)
-            canvas.drawRect(left.toFloat(), top.toFloat(), (left + side).toFloat(),
-                (top + side).toFloat(), groundPaint)
+            val edge = metrics.cellPad / 2f
+            val round = context.dp(Radius.CARD).toFloat()
+            canvas.drawRoundRect(edge, edge, width - edge, height - edge, round, round,
+                selectedPaint)
         }
         val picture = thumb
         if (picture != null) {
             drawPicture(canvas, picture, left.toFloat(), top.toFloat(), null)
         } else {
-            canvas.drawBitmap(shown.tile, left + (side - shown.tile.width) / 2f,
-                top + (side - shown.tile.height) / 2f, null)
+            val tile = (if (picked) pickedTile else null) ?: shown.tile
+            canvas.drawBitmap(tile, left + (side - tile.width) / 2f,
+                top + (side - tile.height) / 2f, null)
         }
         // The layout centres its lines in the cell's side.
         drawName(canvas, shown, left.toFloat(), metrics.cellBaseline(shown.width))
-        if (picked) drawMark(canvas, left.toFloat(), top.toFloat())
+        if (picked && picture != null) drawMark(canvas, left.toFloat(), top.toFloat())
     }
 
     private fun drawName(canvas: Canvas, shown: RowText, x: Float, y: Float) {
@@ -285,28 +300,24 @@ class FileRow(
         canvas.restore()
     }
 
-    /** [text] with the letters under [mark] highlighted. */
+    /** [text] with the letters under [mark] bold and underlined. */
     private fun drawMarked(canvas: Canvas, text: Layout, mark: Path?) {
-        if (mark == null) {
-            inked(text.paint) { text.draw(canvas) }
-            return
-        }
-        canvas.drawPath(mark, matchPaint)
+        if (mark == null) return text.draw(canvas)
         canvas.save()
         canvas.clipOutPath(mark)
-        inked(text.paint) { text.draw(canvas) }
+        text.draw(canvas)
         canvas.restore()
-        // The matched letters again, in the highlight's ink and struck twice to be bold.
-        // Only the colour changes, which text being laid out elsewhere doesn't depend on.
+        // The matched letters struck twice to be bold.
         canvas.save()
         canvas.clipPath(mark)
-        val paint = text.paint
-        val ink = paint.color
-        paint.color = matchInk
         text.draw(canvas)
         canvas.translate(metrics.bold, 0f)
         text.draw(canvas)
-        paint.color = ink
+        canvas.translate(-metrics.bold, 0f)
+        for (i in 0 until text.lineCount) {
+            val under = text.getLineBaseline(i) + metrics.wire.toFloat()
+            canvas.drawRect(0f, under, text.width.toFloat(), under + metrics.wire, matchPaint)
+        }
         canvas.restore()
     }
 

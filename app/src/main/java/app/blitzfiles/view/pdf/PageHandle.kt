@@ -22,8 +22,8 @@ internal class PageHandle(
     private val dragged: (Float) -> Unit,
     private val released: () -> Unit,
 ) : View(context) {
-    private val idle = context.getColor(R.color.pdf_handle)
-    private val held = context.getColor(R.color.pdf_handle_held)
+    private val idle = context.getColor(R.color.viewer_ink_soft)
+    private val held = context.getColor(R.color.viewer_accent)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val wide = context.dp(Style.THUMB_WIDE).toFloat()
     private val inset = context.dp(Style.THUMB_INSET).toFloat()
@@ -44,7 +44,7 @@ internal class PageHandle(
     override fun onDraw(canvas: Canvas) {
         val left = width - wide - inset
         paint.color = if (dragging) held else idle
-        canvas.drawRect(left, 0f, left + wide, height.toFloat(), paint)
+        canvas.drawRoundRect(left, 0f, left + wide, height.toFloat(), wide / 2, wide / 2, paint)
     }
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {

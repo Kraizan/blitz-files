@@ -19,6 +19,7 @@
         <item quantity="other">Keep files deletes only the collections. Or move their %1$s to the recycle bin too.</item>
     </plurals>
     <string name="folders_go_whole">A folder goes with everything in it.</string>
+    <string name="file_search_found">It is what a saved search finds now, by name and filters.</string>
     <plurals name="search_found">
         <item quantity="one">%1$,d of them is what a saved search finds now, by name and filters.</item>
         <item quantity="other">%1$,d of them are what a saved search finds now, by name and filters.</item>
