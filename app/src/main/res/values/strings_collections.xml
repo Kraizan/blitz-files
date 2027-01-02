@@ -7,8 +7,34 @@
     <string name="new_collection">New collection</string>
     <string name="collection_name">Name</string>
     <string name="rename_collection">Rename collection</string>
-    <string name="delete_collection">Delete collection, keep files</string>
+    <string name="delete_collection">Delete collection</string>
     <string name="collection_deleted">Deleted %1$s. Its files are kept.</string>
+    <string name="delete_named">Delete %1$s?</string>
+    <plurals name="delete_collections">
+        <item quantity="one">Delete %1$,d collection?</item>
+        <item quantity="other">Delete %1$,d collections?</item>
+    </plurals>
+    <plurals name="delete_files_message">
+        <item quantity="one">Keep files deletes only the collection. Or move its %1$s to the recycle bin too.</item>
+        <item quantity="other">Keep files deletes only the collections. Or move their %1$s to the recycle bin too.</item>
+    </plurals>
+    <string name="folders_go_whole">A folder goes with everything in it.</string>
+    <plurals name="search_found">
+        <item quantity="one">%1$,d of them is what a saved search finds now, by name and filters.</item>
+        <item quantity="other">%1$,d of them are what a saved search finds now, by name and filters.</item>
+    </plurals>
+    <string name="files_unlisted">The files of a saved search can\'t be listed now, so only Keep files is offered.</string>
+    <string name="file_also_elsewhere">It is also in another collection.</string>
+    <plurals name="files_also_elsewhere">
+        <item quantity="one">%1$d of them is also in another collection.</item>
+        <item quantity="other">%1$d of them are also in another collection.</item>
+    </plurals>
+    <string name="keep_files">Keep files</string>
+    <string name="delete_files_too">Delete %1$s too</string>
+    <plurals name="collections_deleted">
+        <item quantity="one">Deleted %1$,d collection. Its files are kept.</item>
+        <item quantity="other">Deleted %1$,d collections. Their files are kept.</item>
+    </plurals>
     <string name="pin_to_home">Pin to home</string>
     <string name="take_off_home">Take off home</string>
     <string name="pinned">Pinned to home</string>

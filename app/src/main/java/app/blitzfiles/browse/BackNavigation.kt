@@ -8,6 +8,7 @@ import android.window.OnBackAnimationCallback
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import app.blitzfiles.ops.Actions
+import app.blitzfiles.ops.Session
 import app.blitzfiles.search.Search
 
 /** What Back closes or leaves, and telling the system whether the app takes it. */
@@ -56,7 +57,7 @@ class BackNavigation(
     fun sync() {
         if (Build.VERSION.SDK_INT < 33) return
         val callback = backCallback as OnBackInvokedCallback? ?: return
-        val wanted = opener.showing || views.sheetShown || actions.naming.naming || actions.selection.selecting || actions.bin.inBin ||
+        val wanted = collectionsPicked || opener.showing || views.sheetShown || actions.naming.naming || actions.selection.selecting || actions.bin.inBin ||
             actions.selection.picking || actions.review?.showing == true || actions.openCleanup?.handlesBack == true || views.pageShown || search.searching || browser.target.isNotEmpty()
         if (wanted == takesBack) return
         takesBack = wanted
@@ -68,9 +69,12 @@ class BackNavigation(
         }
     }
 
+    private val collectionsPicked
+        get() = browser.showingCollections && Session.collectionsPicked.isNotEmpty()
+
     /** Whether back now leaves a folder. */
     private fun goesUp() = browser.target.isNotEmpty() && actions.review?.showing != true && !views.sheetShown && !opener.showing &&
-        !actions.naming.naming && !actions.selection.selecting && !actions.bin.inBin && !views.pageShown && !search.searching &&
+        !actions.naming.naming && !actions.selection.selecting && !actions.bin.inBin && !collectionsPicked && !views.pageShown && !search.searching &&
         !browser.canReturn &&
         actions.openCleanup?.showing != true
 
@@ -82,6 +86,7 @@ class BackNavigation(
             actions.naming.naming -> actions.naming.cancelNaming()
             actions.selection.selecting -> actions.selection.dismiss()
             actions.bin.inBin -> actions.bin.backInBin()
+            collectionsPicked -> browser.home.collectionsScreen.clearSelection()
             actions.selection.picking ->
                 if (browser.target.isNotEmpty()) browser.goBack()
                 else actions.picker.cancelPick()

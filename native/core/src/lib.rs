@@ -4,6 +4,7 @@ pub mod docs;
 pub mod index;
 mod list;
 pub mod packed;
+mod pool;
 pub mod text;
 mod sort;
 mod totals;

@@ -2,6 +2,7 @@
 //! accents, spaces, dashes and underscores, and words found in where a file came from.
 
 use super::{lock, Filter, Index, Top, MAX_WORDS, PARALLEL_MIN, ROOT, SEP};
+use crate::pool;
 use crate::packed::{self, Reader};
 use crate::sort::fold_into;
 use memchr::memmem::{self, Finder};
@@ -395,34 +396,19 @@ impl Index {
         let count = words.len();
         // The distance of every word from every name, on a few threads.
         let mut own = vec![NONE; self.len() * count];
-        let threads = if self.len() < PARALLEL_MIN {
-            1
-        } else {
-            std::thread::available_parallelism().map_or(1, |n| n.get()).min(4)
-        };
-        let chunk = self.len().div_ceil(threads);
-        let measure = |start: usize, part: &mut [u8]| {
+        let chunk = self.len().div_ceil(if self.len() < PARALLEL_MIN { 1 } else { pool::PARTS });
+        let measure = |(c, part): (usize, &mut [u8])| {
             for (k, slots) in part.chunks_mut(count).enumerate() {
                 if k % CANCEL_EVERY == 0 && cancel.load(Ordering::Relaxed) {
                     return;
                 }
-                let i = start + k;
+                let i = c * chunk + k;
                 for (word, slot) in words.iter().zip(slots) {
                     *slot = word.distance(loose.name(i), loose.kinds[i]);
                 }
             }
         };
-        std::thread::scope(|scope| {
-            let measure = &measure;
-            let mut parts = own.chunks_mut(chunk * count).enumerate();
-            let first = parts.next();
-            for (c, part) in parts {
-                scope.spawn(move || measure(c * chunk, part));
-            }
-            if let Some((_, part)) = first {
-                measure(0, part);
-            }
-        });
+        pool::fold(own.chunks_mut(chunk * count).enumerate(), || (), |_, part| measure(part));
         if cancel.load(Ordering::Relaxed) {
             return Vec::new();
         }

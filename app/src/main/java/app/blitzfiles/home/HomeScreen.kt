@@ -92,7 +92,10 @@ class HomeScreen(
         if (Modes.active || Session.pick != null) emptyList() else Suggestions.home()
 
     val collectionsScreen by lazy {
-        CollectionsScreen(activity, collections, { suggestions.open() }) {
+        CollectionsScreen(activity, collections, { suggestions.open() }, {
+            actions.renderDock()
+            browser.back.sync()
+        }) {
             if (it.search != null) search.openSaved(it.id)
             else browser.openFolder(collectionPlace(it.id))
         }

@@ -89,6 +89,8 @@ class Actions(
             Session.binOpen && bin.idle -> views.noBar
             Session.binOpen -> bin.bar()
             openCleanup?.showing == true -> views.noBar
+            browser.showingCollections && Session.collectionsPicked.isNotEmpty() ->
+                browser.home.collectionsScreen.bar
             selection.selectionShown -> selection.bar()
             else -> null
         })

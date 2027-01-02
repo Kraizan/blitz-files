@@ -131,7 +131,7 @@ class OperationMessages(
         }
         // Keep both: undo never replaces what has taken a name since.
         run(Plan(OpKind.RESTORE, ids, done.map { plan.names[it] }, done.map { plan.folders[it] },
-            conflict = Conflict.KEEP_BOTH))
+            conflict = Conflict.KEEP_BOTH).also { it.followed = plan.undone })
     }
 
     // Progress and results

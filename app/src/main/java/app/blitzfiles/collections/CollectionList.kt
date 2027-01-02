@@ -135,6 +135,12 @@ class CollectionList {
         all.add(minOf(at, all.size), collection)
     }
 
+    /** Deletes those of [ids] there are, and returns each with where it was then. */
+    fun delete(ids: Collection<String>): List<IndexedValue<FileCollection>> = ids.mapNotNull(::delete)
+
+    /** Undoes deleting several: the last one first, so that each finds its place. */
+    fun restore(deleted: List<IndexedValue<FileCollection>>) = deleted.asReversed().forEach(::restore)
+
     fun rename(id: String, name: String) {
         get(id)?.name = name
     }

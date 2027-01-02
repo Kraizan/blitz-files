@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pick_show">Show list</string>
+    <string name="pick_leave_out">Leave out %1$s</string>
+    <string name="pick_folder">Folder</string>
+    <string name="pick_from_app">From another app</string>
+    <string name="pick_place_unknown">Original folder unknown</string>
+    <plurals name="extracting_items">
+        <item quantity="one">Extracting %d item</item>
+        <item quantity="other">Extracting %d items</item>
+    </plurals>
+</resources>

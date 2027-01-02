@@ -8,16 +8,23 @@ import app.blitzfiles.browse.BrowserViews
 import app.blitzfiles.core.DOT
 import app.blitzfiles.core.ICON_FILE
 import app.blitzfiles.core.ICON_FOLDER
+import app.blitzfiles.core.SearchIndex
 import app.blitzfiles.core.Work
 import app.blitzfiles.core.iconFor
 import app.blitzfiles.core.keyOf
 import app.blitzfiles.core.nameIn
 import app.blitzfiles.design.About
+import app.blitzfiles.design.Choice
 import app.blitzfiles.design.MessageAction
 import app.blitzfiles.design.SheetItem
 import app.blitzfiles.home.collectionPlace
 import app.blitzfiles.ops.FileActions
+import app.blitzfiles.ops.OpKind
+import app.blitzfiles.ops.Outcome
+import app.blitzfiles.ops.Plan
 import app.blitzfiles.ops.SHARE_LIMIT
+import app.blitzfiles.ops.counted
+import app.blitzfiles.search.savedMatches
 import java.util.UUID
 
 /** A collection that the sheet offers to add to. */
@@ -187,7 +194,7 @@ class CollectionActions(
             add(views.sheetItem(R.string.move_down, R.drawable.ic_move_down) { change({ it.shift(id, 1) }) })
         }
         if (!brief.saved) add(views.sheetItem(R.string.share_all, R.drawable.ic_share) { shareAll(id) })
-        add(views.sheetItem(R.string.delete_collection, R.drawable.ic_delete) { delete(id, brief.name) })
+        add(views.sheetItem(R.string.delete_collection, R.drawable.ic_delete) { delete(listOf(id)) })
     }
 
     fun menu(id: String, ordering: Boolean = false) {
@@ -219,12 +226,105 @@ class CollectionActions(
         }
     }
 
-    private fun delete(id: String, name: String) = change({ it.delete(id) }) { deleted ->
-        if (deleted == null) return@change
-        if (browser.folder?.place?.contentEquals(collectionPlace(id)) == true) browser.goBack()
-        say(activity.getString(R.string.collection_deleted, name)) {
-            change({ it.restore(deleted) })
+    /** Something is being looked up before it is asked about. */
+    private var preparing = false
+
+    /**
+     * Deletes the collections of [ids]. Where they have files, asks whether those go to the
+     * recycle bin too. [done] is told once deleting has begun.
+     */
+    fun delete(ids: List<String>, done: () -> Unit = {}) {
+        if (ids.isEmpty() || preparing || views.sheetShown) return
+        preparing = true
+        val ready = SearchIndex.state == SearchIndex.State.READY
+        work({ context ->
+            val found = Collections.deletionOf(context, ids) {
+                if (ready) savedMatches(context, it) else null
+            }
+            found to ids.mapNotNull { Collections.brief(it)?.name }
+        }) { (found, names) ->
+            preparing = false
+            if (views.sheetShown || names.isEmpty()) return@work
+            if (found.files.isEmpty() && !found.unlisted) keepFiles(ids, names, done)
+            else ask(ids, names, found, done)
         }
+    }
+
+    private fun ask(ids: List<String>, names: List<String>, found: Deletion, done: () -> Unit) {
+        val words = activity.resources
+        val title = names.singleOrNull()?.let { activity.getString(R.string.delete_named, it) }
+            ?: words.getQuantityString(R.plurals.delete_collections, names.size, names.size)
+        val keep = Choice(activity.getString(R.string.keep_files), filled = true) {
+            keepFiles(ids, names, done)
+        }
+        if (found.unlisted) {
+            return views.sheets.ask(title, null, activity.getString(R.string.files_unlisted), keep)
+        }
+        val folders = found.files.map { it.folder }
+        val what = words.counted(folders)
+        val message = listOfNotNull(
+            words.getQuantityString(R.plurals.delete_files_message, names.size, what),
+            activity.getString(R.string.folders_go_whole).takeIf { true in folders },
+            if (found.searched == 0) null else words.getQuantityString(
+                R.plurals.search_found, found.searched, found.searched),
+            when {
+                found.shared == 0 -> null
+                found.files.size == 1 -> activity.getString(R.string.file_also_elsewhere)
+                else -> words.getQuantityString(
+                    R.plurals.files_also_elsewhere, found.shared, found.shared)
+            },
+        ).joinToString(" ")
+        views.sheets.ask(title, null, message, keep,
+            Choice(activity.getString(R.string.delete_files_too, what), danger = true) {
+                withFiles(ids, found.files, done)
+            })
+    }
+
+    /** Back from a collection that is going. */
+    private fun leave(ids: List<String>) {
+        val place = browser.folder?.place ?: return
+        if (ids.any { place.contentEquals(collectionPlace(it)) }) browser.goBack()
+    }
+
+    private fun keepFiles(ids: List<String>, names: List<String>, done: () -> Unit) {
+        done()
+        change({ it.delete(ids) }) { deleted ->
+            if (deleted.isEmpty()) return@change
+            leave(ids)
+            say(names.singleOrNull()?.let { activity.getString(R.string.collection_deleted, it) }
+                ?: activity.resources.getQuantityString(
+                    R.plurals.collections_deleted, deleted.size, deleted.size)) {
+                change({ it.restore(deleted) })
+            }
+        }
+    }
+
+    /**
+     * Moves [files] to the recycle bin as any delete does, and deletes the collections once all
+     * of them are there: with any left behind, the collections stay. Undo brings back both.
+     */
+    private fun withFiles(ids: List<String>, files: List<Doomed>, done: () -> Unit) {
+        val plan = Plan(OpKind.TRASH, files.map { it.path }, files.map { nameIn(it.path) },
+            files.map { it.folder })
+        // Nothing of the activity is held: it may be another by the end.
+        val app = activity.applicationContext
+        var deleted = emptyList<IndexedValue<FileCollection>>()
+        plan.followed = { outcomes ->
+            if (outcomes.all { it is Outcome.Done }) {
+                deleted = Collections.change(app) { it.delete(ids) }
+            }
+        }
+        plan.undone = {
+            if (deleted.isNotEmpty()) {
+                Collections.change(app) { it.restore(deleted) }
+                // Its files were marked as in the bin when it went.
+                Collections.look(app, ids)
+            }
+        }
+        // Refused while something else is running: then everything stays as it is.
+        if (!browser.actions.results.run(plan)) return
+        done()
+        leave(ids)
     }
 
     /** Takes [paths] out of [id]. Its files stay where they are. */

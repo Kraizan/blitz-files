@@ -150,7 +150,9 @@ createDir, listTrash and listLeftovers. Operations return a report with a result
 - Only the user makes them. Blitz once found groups by itself; most said nothing, so that is gone.
   Searches saved in it are taken over once, and its files removed.
 - A collection is a list of paths, or a saved search that fills itself. Files stay where they are.
-  Taking one out, or deleting a collection, never touches a file, and both can be undone.
+  Taking one out never touches a file. Deleting a collection keeps its files unless the user
+  chooses to move them to the recycle bin too; a saved search's are its matches by name and
+  filters only. Both can be undone.
 - Members follow a rename, move, delete or restore made in Blitz (`ops/Follow.kt`). One that has
   gone is kept but not shown, so it is back if the file is.
 - `filesDir/collections.bin` is backed up and written whole or not at all; a damaged one is set
@@ -193,6 +195,9 @@ createDir, listTrash and listLeftovers. Operations return a report with a result
 
 ## Filters and sorting
 
+- A search of a large index is split into 64 parts, taken in turn by the caller and up to seven
+  threads that are kept for it (`core/src/pool.rs`), so that none are started for a keystroke. They
+  sleep when idle and take the caller's priority; a background caller searches alone.
 - With filters and no word, results are files; folders only when Folders is chosen.
 
 - A search is narrowed by types, folders, and bounds on time and size, and ordered by best match,

@@ -53,6 +53,10 @@ class Plan(
     val folders = folders.toList()
     val toDest = toDest.toList()
     var started = false
+    /** Told on the operations' thread, once favourites and collections have followed. */
+    var followed: ((List<Outcome>) -> Unit)? = null
+    /** What [followed] is to be for the operation that undoes this one. */
+    var undone: ((List<Outcome>) -> Unit)? = null
     /** For a move to the bin from "Free up space": the bytes of each source. */
     var freeable: List<Long>? = null
 }
@@ -260,6 +264,7 @@ object Operations {
             markChanged(plan, all)
             Favourites.follow(app, plan, all)
             Collections.follow(app, plan, all)
+            plan.followed?.invoke(all)
             val lost = used.firstOrNull { !Volumes.isThere(it) }?.label
             Volumes.refresh()
             Work.main.post {

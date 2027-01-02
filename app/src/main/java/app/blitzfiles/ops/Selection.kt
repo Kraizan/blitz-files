@@ -141,8 +141,10 @@ class Pick(
 
 /** The folder picker used for files that are not yet on storage. */
 class SaveTarget(
-    /** For the line under the title. */
-    val line: String,
+    /** The size of each file, or -1 where the other app doesn't say. */
+    val sizes: List<Long>,
+    /** Leaves out the file at an index, and asks for the folder again. */
+    val remove: (Int) -> Unit,
     val save: (dest: ByteArray) -> Unit,
     val cancelled: () -> Unit,
 )
@@ -154,6 +156,8 @@ object Session {
     var binOpen = false
     /** The search text, across a change of theme or font size. */
     var query = ""
+    /** The collections selected on the screen of them, by id. */
+    val collectionsPicked = LinkedHashSet<String>()
     /** The selected items in the recycle bin, by id. */
     val binSelected = LinkedHashSet<String>()
 
@@ -174,6 +178,7 @@ object Session {
         pick = null
         binOpen = false
         binSelected.clear()
+        collectionsPicked.clear()
         query = ""
     }
 }

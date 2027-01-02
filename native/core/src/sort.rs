@@ -53,17 +53,22 @@ pub fn sort_listing(listing: &[u8], by: i32, descending: bool, flags: i32, stats
     }
     // A listing in name order is folders, then files: mixed, or unsorted, they need their keys.
     let unsorted = flags & UNSORTED != 0;
-    let mut keys = Vec::new();
-    if !first || unsorted {
+    // One buffer for all the keys, and where each ends: an allocation for each would cost more
+    // than making it.
+    let keyed = !first || unsorted;
+    let (mut keys, mut ends) = (Vec::new(), Vec::new());
+    if keyed {
         let mut folded = Vec::new();
-        keys.extend((0..count).map(|i| {
-            let mut key = Vec::new();
-            key_into(0, base(i), &mut folded, &mut key);
-            key
-        }));
+        ends.reserve(count + 1);
+        ends.push(0);
+        for i in 0..count {
+            key_into(0, base(i), &mut folded, &mut keys);
+            ends.push(keys.len());
+        }
     }
+    let key = |i: usize| &keys[ends[i]..ends[i + 1]];
     let name = |a: usize, b: usize| {
-        let by_key = if keys.is_empty() { Ordering::Equal } else { keys[a].cmp(&keys[b]) };
+        let by_key = if keyed { key(a).cmp(key(b)) } else { Ordering::Equal };
         by_key.then(a.cmp(&b))
     };
     let mut order: Vec<usize> = (0..count).collect();

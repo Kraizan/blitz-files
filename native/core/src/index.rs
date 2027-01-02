@@ -9,6 +9,7 @@ pub use stated::{count_stated, search_stated, Bounds, Order, Part, Search, StatC
 
 use crate::list::{scan_dir, Entries, SCAN_BUFFER};
 use crate::packed::{self, EntryType, Reader};
+use crate::pool;
 use crate::sort::fold_into;
 use memchr::memmem::Finder;
 use std::collections::{BinaryHeap, HashMap};
@@ -24,7 +25,7 @@ const ROOT: u32 = u32::MAX;
 /// match across two names.
 const SEP: u8 = b'/';
 const MAX_WORDS: usize = 16;
-/// Below this many entries a single thread is faster than starting more.
+/// Below this many entries a single thread is faster than waking more.
 const PARALLEL_MIN: usize = 60_000;
 
 /// Flat arrays, one slot per entry. A folder's children are contiguous and follow the folder.
@@ -364,42 +365,38 @@ impl Index {
 
         // Bit w of own[i] is set when word w occurs in entry i's own name.
         let mut own = vec![0u16; self.len()];
-        let threads = if self.len() < PARALLEL_MIN {
-            1
-        } else {
-            std::thread::available_parallelism().map_or(1, |n| n.get()).min(4)
-        };
-        let chunk = self.len().div_ceil(threads);
+        let chunk = self.len().div_ceil(if self.len() < PARALLEL_MIN { 1 } else { pool::PARTS });
         let parts = own.chunks_mut(chunk).enumerate();
-        let mut top = in_parallel(limit, parts, |(c, part): (usize, &mut [u16])| {
+        let mut top = in_parallel(limit, parts, |top, (c, part): (usize, &mut [u16])| {
+            if cancel.load(Ordering::Relaxed) {
+                return;
+            }
             self.mark(c * chunk, part, &finders, cancel);
             // With one word, nothing depends on other chunks, so rank here as well.
-            let mut top = Top::new(limit);
             if words.len() == 1 && !cancel.load(Ordering::Relaxed) {
-                self.rank(&mut top, c * chunk, part, part, full, &words, &allow);
+                self.rank(top, c * chunk, part, &[], full, &words, &allow);
             }
-            top
         });
         if cancel.load(Ordering::Relaxed) {
             return Vec::new();
         }
 
         if words.len() > 1 {
-            // Parents come first, so one forward pass carries folder matches down to files.
-            let mut all = own.clone();
-            for i in 0..all.len() {
-                if self.parent[i] != ROOT {
-                    all[i] |= all[self.parent[i] as usize];
-                }
+            // Parents are folders and come first, so one forward pass over the folders carries
+            // their words down.
+            let mut folders = vec![0u16; self.len()];
+            for i in memchr::memchr_iter(EntryType::Directory as u8, &self.kind) {
+                let parent = self.parent[i];
+                folders[i] = own[i] | if parent == ROOT { 0 } else { folders[parent as usize] };
             }
             if cancel.load(Ordering::Relaxed) {
                 return Vec::new();
             }
-            let parts = own.chunks(chunk).zip(all.chunks(chunk)).enumerate();
-            top = in_parallel(limit, parts, |(c, (own, all)): (usize, (&[u16], &[u16]))| {
-                let mut top = Top::new(limit);
-                self.rank(&mut top, c * chunk, own, all, full, &words, &allow);
-                top
+            let parts = own.chunks(chunk).enumerate();
+            top = in_parallel(limit, parts, |top, (c, own): (usize, &[u16])| {
+                if !cancel.load(Ordering::Relaxed) {
+                    self.rank(top, c * chunk, own, &folders, full, &words, &allow);
+                }
             });
             if cancel.load(Ordering::Relaxed) {
                 return Vec::new();
@@ -409,15 +406,30 @@ impl Index {
         top.heap.into_sorted_vec()
     }
 
-    /// Offers the matches among the entries from `start`. `all` adds the folders' words to `own`.
+    /// Offers the matches among the entries from `start`. With several words, `folders` has each
+    /// folder's words and those of the folders above it.
     #[allow(clippy::too_many_arguments)]
     fn rank(
-        &self, top: &mut Top, start: usize, own: &[u16], all: &[u16], full: u16, words: &[&[u8]],
-        allow: &impl Fn(usize) -> bool,
+        &self, top: &mut Top, start: usize, own: &[u16], folders: &[u16], full: u16,
+        words: &[&[u8]], allow: &impl Fn(usize) -> bool,
     ) {
-        for (k, (&own, &all)) in own.iter().zip(all).enumerate() {
-            if own != 0 && all == full && allow(start + k) {
-                self.offer(top, start + k, own, words);
+        for (chunk, own) in own.chunks(16).enumerate() {
+            // Most entries match nothing: sixteen are passed over at once.
+            if own.iter().fold(0, |any, &bits| any | bits) == 0 {
+                continue;
+            }
+            for (k, &own) in own.iter().enumerate() {
+                if own == 0 {
+                    continue;
+                }
+                let i = start + chunk * 16 + k;
+                let all_there = words.len() == 1 || {
+                    let parent = self.parent[i];
+                    own | if parent == ROOT { 0 } else { folders[parent as usize] } == full
+                };
+                if all_there && allow(i) {
+                    self.offer(top, i, own, words);
+                }
             }
         }
     }
@@ -568,24 +580,15 @@ impl Top {
     }
 }
 
-/// Runs `run` on every part, the first on this thread, and merges what they found.
-fn in_parallel<T: Send>(limit: usize, mut parts: impl Iterator<Item = T>, run: impl Fn(T) -> Top + Sync) -> Top {
-    let mut top = Top::new(limit);
-    std::thread::scope(|scope| {
-        let run = &run;
-        let first = parts.next();
-        let handles: Vec<_> = parts.map(|part| scope.spawn(move || run(part))).collect();
-        if let Some(part) = first {
-            top.merge(run(part));
-        }
-        for handle in handles {
-            match handle.join() {
-                Ok(other) => top.merge(other),
-                // Better an error than results with a chunk missing.
-                Err(panic) => std::panic::resume_unwind(panic),
-            }
-        }
-    });
+/// Runs `run` on every part, spread over the search threads, and merges what they found.
+fn in_parallel<P: Send>(
+    limit: usize, parts: impl Iterator<Item = P>, run: impl Fn(&mut Top, P) + Sync,
+) -> Top {
+    let mut all = pool::fold(parts, || Top::new(limit), run).into_iter();
+    let mut top = all.next().unwrap_or_else(|| Top::new(limit));
+    for other in all {
+        top.merge(other);
+    }
     top
 }
 
@@ -596,9 +599,19 @@ fn placement(name: &[u8], word: &[u8]) -> u8 {
         let whole = rest.is_empty() || (rest[0] == b'.' && !rest[1..].contains(&b'.'));
         return if whole { 0 } else { 1 };
     }
-    let starts_word = memchr::memmem::find_iter(name, word)
-        .any(|at| at > 0 && name[at - 1].is_ascii() && !name[at - 1].is_ascii_alphanumeric());
-    if starts_word { 2 } else { 3 }
+    // Matches are taken from the left without overlaps. A plain loop: a searcher made for each
+    // name would cost more than the search of one.
+    let Some(&first) = word.first() else { return 3 };
+    let mut next = 0;
+    for at in 0..(name.len() + 1).saturating_sub(word.len()) {
+        if name[at] == first && at >= next && name[at..at + word.len()] == *word {
+            if at > 0 && name[at - 1].is_ascii() && !name[at - 1].is_ascii_alphanumeric() {
+                return 2;
+            }
+            next = at + word.len();
+        }
+    }
+    3
 }
 
 fn is_expected_error(err: i32) -> bool {
@@ -873,6 +886,86 @@ mod tests {
                 let found = index.search(words.join(" ").as_bytes(), limit, &live);
                 assert!(found == reference(&index, words, limit), "{words:?} limit={limit}");
             }
+        }
+    }
+
+    #[test]
+    fn placement_matches_the_searcher_it_replaced() {
+        fn searched(name: &[u8], word: &[u8]) -> u8 {
+            if name.starts_with(word) {
+                return placement(name, word);
+            }
+            let starts_word = memchr::memmem::find_iter(name, word).any(|at| {
+                at > 0 && name[at - 1].is_ascii() && !name[at - 1].is_ascii_alphanumeric()
+            });
+            if starts_word { 2 } else { 3 }
+        }
+        // Every name of up to eight of these, so that overlapping matches are all met.
+        let letters = [b'a', b'-', b'.', 0xC3];
+        let all = |most: u32| (1..=most).flat_map(move |len| {
+            (0..4usize.pow(len)).map(move |n| {
+                (0..len).map(|i| letters[n / 4usize.pow(i) % 4]).collect::<Vec<u8>>()
+            })
+        });
+        let words: Vec<Vec<u8>> = all(4).collect();
+        for name in all(8) {
+            for word in &words {
+                assert_eq!(placement(&name, word), searched(&name, word), "{name:?} {word:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn one_word_filtered_and_unreadable_names_match_reference() {
+        let mut index = synthetic(PARALLEL_MIN + 500);
+        let folder = index.len() as u32;
+        index.push(b"odd \xff folder", EntryType::Directory as u8, ROOT);
+        for name in [&b"IMG\xff\xfe.jpg"[..], b"report-\xc3.pdf", "Caf\u{e9} IMG.pdf".as_bytes()] {
+            index.push(name, EntryType::File as u8, folder);
+        }
+        let live = AtomicBool::new(false);
+        let queries: [&[&str]; 7] = [
+            &["img"], &["a"], &["caf\u{e9}"], &["report"], &["odd", "jpg"], &["odd", "pdf"],
+            &["folder", "img", "odd"],
+        ];
+        for words in queries {
+            let query = words.join(" ");
+            for limit in [1, 200, usize::MAX] {
+                let found = index.search(query.as_bytes(), limit, &live);
+                assert!(found == reference(&index, words, limit), "{words:?} limit={limit}");
+            }
+            let pdfs = Filter { types: TYPE_PDF, ..Filter::default() };
+            let all = reference(&index, words, usize::MAX);
+            let all = Reader::new(&all).unwrap();
+            let kept = (0..all.count())
+                .filter_map(|i| Some((all.name(i)?, all.kind(i)?)))
+                .filter(|(path, _)| path.ends_with(b".pdf"))
+                .take(200)
+                .collect::<Vec<_>>();
+            let found = index.search_filtered(query.as_bytes(), 200, &pdfs, &live);
+            assert!(found == packed::pack(kept.iter().copied()), "{words:?} filtered");
+        }
+        // A name that isn't UTF-8 is found by the bytes that are.
+        let found = index.search(b"odd img", 10, &live);
+        assert_eq!(Reader::new(&found).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn a_cancelled_search_finds_nothing_and_the_next_one_everything() {
+        let index = synthetic(PARALLEL_MIN * 2);
+        let (cancelled, live) = (AtomicBool::new(true), AtomicBool::new(false));
+        for query in [&b"img"[..], b"img jpg"] {
+            let whole = index.search(query, 200, &live);
+            assert_eq!(index.search(query, 200, &cancelled), packed::empty());
+            let stop = AtomicBool::new(false);
+            std::thread::scope(|scope| {
+                let running = scope.spawn(|| index.search(query, 200, &stop));
+                stop.store(true, Ordering::Relaxed);
+                let found = running.join().unwrap();
+                // Cancelled in time or not, never a part of the results.
+                assert!(found == whole || found == packed::empty());
+            });
+            assert_eq!(index.search(query, 200, &live), whole);
         }
     }
 }

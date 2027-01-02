@@ -3,10 +3,8 @@ package app.blitzfiles.collections
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
-import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
-import android.graphics.RectF
 import android.text.TextUtils
 import android.text.format.Formatter
 import android.view.Gravity
@@ -20,9 +18,7 @@ import app.blitzfiles.browse.BrowserViews
 import app.blitzfiles.browse.ScreenHeader
 import app.blitzfiles.core.DOT
 import app.blitzfiles.core.Dates
-import app.blitzfiles.core.ICON_VIDEO
 import app.blitzfiles.core.Work
-import app.blitzfiles.core.iconFor
 import app.blitzfiles.core.nameIn
 import app.blitzfiles.design.Fill
 import app.blitzfiles.design.Frame
@@ -37,9 +33,7 @@ import app.blitzfiles.design.pressTint
 import app.blitzfiles.design.sheetText
 import app.blitzfiles.design.title
 import app.blitzfiles.ops.SelectionMark
-import app.blitzfiles.preview.PictureHolder
-import app.blitzfiles.preview.PlayMark
-import app.blitzfiles.preview.Thumbnails
+import app.blitzfiles.preview.FilePicture
 import app.blitzfiles.similar.Titles
 
 /** The most pictures shown for a suggestion in the list of them all. */
@@ -60,47 +54,6 @@ fun Context.titleOf(suggestion: Suggestion) = when {
 
 /** A file as it is shown, with the title its document has, if its name says nothing. */
 private class Shown(val file: SuggestedFile, val title: String?)
-
-/** A file's thumbnail, or until there is one, and if there can't be, the mark of its kind. */
-@SuppressLint("ViewConstructor")
-private class Picture(context: Context, path: ByteArray, art: TypeArt, side: Int) :
-    View(context), PictureHolder {
-    override var held: Thumbnails.Thumb? = null
-        private set
-    private val mark: Bitmap
-    private val room = RectF()
-
-    init {
-        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
-        val text = String(path, Charsets.UTF_8)
-        val name = text.substringAfterLast('/')
-        val kind = iconFor(name)
-        mark = art.of(kind, name, false)
-        val take = { thumb: Thumbnails.Thumb ->
-            if (thumb.bitmap != null) {
-                held = thumb
-                invalidate()
-            }
-        }
-        val known = Thumbnails.cached(text, -1, side)
-        if (known != null) take(known)
-        if (known == null || known.soft) {
-            Thumbnails.load(text, kind == ICON_VIDEO, side, side, take)
-        }
-    }
-
-    override fun onDraw(canvas: Canvas) {
-        val thumb = held
-        val image = thumb?.bitmap
-        val shown = image ?: mark
-        // A picture fills the square; a mark stands in its middle.
-        val wide = if (image != null) width.toFloat() else shown.width.toFloat()
-        val high = if (image != null) height.toFloat() else shown.height.toFloat()
-        room.set((width - wide) / 2, (height - high) / 2, (width + wide) / 2, (height + high) / 2)
-        canvas.drawBitmap(shown, null, room, null)
-        if (thumb?.video == true) PlayMark.draw(canvas, 0f, 0f, width, height)
-    }
-}
 
 /** Whether a file goes in: the selection's mark, or its empty box. */
 @SuppressLint("ViewConstructor")
@@ -254,6 +207,11 @@ class SuggestionScreen(
         }
     }
 
+    private fun picture(path: ByteArray, side: Int) = FilePicture(activity, art, side).apply {
+        val text = String(path, Charsets.UTF_8)
+        show(text.substringAfterLast('/'), text)
+    }
+
     private fun card(suggestion: Suggestion) = column().apply {
         setPadding(0, activity.dp(Space.SMALL), 0, activity.dp(Space.MID))
         foreground = activity.pressTint()
@@ -269,7 +227,7 @@ class SuggestionScreen(
         addView(LinearLayout(activity).apply {
             gravity = Gravity.CENTER_VERTICAL
             suggestion.files.take(PEEK).forEach {
-                addView(Picture(activity, it.path, art, side),
+                addView(picture(it.path, side),
                     LinearLayout.LayoutParams(side, side).apply {
                         marginEnd = activity.dp(Space.SMALL)
                     })
@@ -337,9 +295,9 @@ class SuggestionScreen(
                 addView(text(whereAndWhen(shown.file), TextStyle.DETAIL, 2))
                 setOnClickListener { onOpenFile(path) }
             }
-            val picture = Picture(activity, path, art, side)
-            picture.setOnClickListener { onOpenFile(path) }
-            addView(picture, LinearLayout.LayoutParams(side, side).apply {
+            val image = picture(path, side)
+            image.setOnClickListener { onOpenFile(path) }
+            addView(image, LinearLayout.LayoutParams(side, side).apply {
                 marginEnd = activity.dp(Space.PICTURE_GAP)
             })
             addView(words, LinearLayout.LayoutParams(0, WRAP, 1f))

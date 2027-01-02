@@ -5,6 +5,11 @@ version and a date.
 
 ## Unreleased
 
+- While choosing where to copy, move, extract, restore or save, a bar above the buttons says what you are placing. Tap it to see each item with its picture, folder and size, and leave out the ones you don't want.
+- Collections: hold one to select several (or all) and delete them. Deleting a collection that has files asks whether to keep them, as before, or move them to the recycle bin too, and says when some are also in another collection.
+- Faster search, especially with very many files: finding the matches is about 3 times as fast with 100,000 files and 2.5 times with a million. Results and their order are unchanged.
+- Sorting large lists of files by name or date is a little faster.
+
 ## 0.6.0 - 2026-12-31
 
 - Suggested collections on the home screen: documents that look alike, more files like those in a collection, and searches you make often. Each shows its files with their pictures: open one to check it, or untick it. Nothing is made until you say so, and what you dismiss is not suggested again. Searches are remembered on the phone only.

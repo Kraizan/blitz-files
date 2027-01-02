@@ -5,6 +5,7 @@
 use super::segment::Segment;
 use super::{words, Doc, View};
 use crate::index::{kinds, typos, Word};
+use crate::pool;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -92,31 +93,17 @@ fn matches(segments: &[&Segment], typed: &str, cancel: &AtomicBool) -> Matches {
         near
     };
     let total: usize = segments.iter().map(|s| s.len()).sum();
-    let threads = if total < PARALLEL_MIN {
-        1
-    } else {
-        std::thread::available_parallelism().map_or(1, |n| n.get()).min(4)
-    };
-    let step = total.div_ceil(threads).max(1);
-    let parts: Vec<(usize, usize, usize)> = segments.iter().enumerate()
-        .flat_map(|(s, segment)| {
-            (0..segment.len()).step_by(step)
-                .map(move |from| (s, from, (from + step).min(segment.len())))
-        })
-        .collect();
-    std::thread::scope(|scope| {
-        let similar = &similar;
-        let mut parts = parts.into_iter();
-        let first = parts.next();
-        let others: Vec<_> =
-            parts.map(|(s, from, to)| scope.spawn(move || similar(s, from, to))).collect();
-        if let Some((s, from, to)) = first {
-            found.extend(similar(s, from, to));
-        }
-        for other in others {
-            found.extend(other.join().unwrap_or_default());
-        }
+    let step = total.div_ceil(if total < PARALLEL_MIN { 1 } else { pool::PARTS }).max(1);
+    let parts = segments.iter().enumerate().flat_map(|(s, segment)| {
+        (0..segment.len()).step_by(step).map(move |from| (s, from, (from + step).min(segment.len())))
     });
+    let near = pool::fold(parts.enumerate(), Vec::new, |near, (n, (s, from, to))| {
+        near.push((n, similar(s, from, to)));
+    });
+    let mut near: Vec<(usize, Matches)> = near.into_iter().flatten().collect();
+    // In the order of the parts, as one thread would find them.
+    near.sort_unstable_by_key(|&(n, _)| n);
+    found.extend(near.into_iter().flat_map(|(_, matches)| matches));
     found
 }
 

@@ -31,9 +31,6 @@ import app.blitzfiles.design.slantFill
 import app.blitzfiles.external.Modes
 import app.blitzfiles.volumes.choosePlace
 
-/** The longest name the line under the title gives whole. */
-private const val LINE_NAME = 18
-
 /** What the storage was found to hold where the items are to go. */
 private class Destined(
     /** The names taken there, or null if it can't be read. */
@@ -84,34 +81,10 @@ class DestinationPicker(
         actions.render()
     }
 
-    /** What is being placed, for the line under the title, or null while nothing is. */
-    fun pickLine(): String? {
-        val pick = Session.pick ?: return Modes.choose?.title
-        pick.saving?.let { return it.line }
-        if (pick.sources.size > 1) {
-            return activity.resources.getQuantityString(when (pick.kind) {
-                OpKind.MOVE -> R.plurals.moving_items
-                OpKind.EXTRACT -> R.plurals.zip_files
-                OpKind.RESTORE -> R.plurals.restoring_items
-                else -> R.plurals.copying_items
-            }, pick.sources.size, pick.sources.size)
-        }
-        var name = String(pick.names[0], Charsets.UTF_8)
-        // The line shares its row with the path.
-        if (name.length > LINE_NAME) {
-            var head = LINE_NAME / 2 - 1
-            var tail = name.length - LINE_NAME / 2
-            if (Character.isLowSurrogate(name[head])) head--
-            if (Character.isLowSurrogate(name[tail])) tail++
-            name = name.substring(0, head) + "\u2026" + name.substring(tail)
-        }
-        return activity.getString(when (pick.kind) {
-            OpKind.MOVE -> R.string.moving_item
-            OpKind.RESTORE -> R.string.restoring_item
-            OpKind.EXTRACT -> R.string.extracting_item
-            else -> R.string.copying_item
-        }, name)
-    }
+    /** For the line under the title while another app asks for a file. A pick has its own. */
+    fun pickLine(): String? = if (Session.pick == null) Modes.choose?.title else null
+
+    private val pickSheet = PickSheet(activity, views, root, { actions.render() }, ::cancelPick)
 
     fun cancelPick() {
         val pick = Session.pick ?: return
@@ -149,6 +122,7 @@ class DestinationPicker(
 
     private var pickBar: LinearLayout? = null
     private lateinit var pickReason: TextView
+    private lateinit var pickSummary: PickSummary
     private lateinit var pickButton: Button
     private lateinit var places: View
     private var pressedDest: ByteArray? = null
@@ -165,6 +139,7 @@ class DestinationPicker(
             else -> R.string.copy_here
         })
         if (pickButton.text.toString() != label) pickButton.text = label
+        pickSummary.say(activity.pickWords(pick))
         places.visibility = if (Volumes.list.isEmpty()) View.GONE else View.VISIBLE
         showUsable(why == null)
         pickReason.visibility = if (why == null) View.GONE else View.VISIBLE
@@ -193,6 +168,14 @@ class DestinationPicker(
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
         bar.addView(pickReason)
+        pickSummary = PickSummary(activity) {
+            if (!preparing && !dialogs.showing) pickSheet.open()
+        }
+        bar.addView(pickSummary, LinearLayout.LayoutParams(-1, -2).apply {
+            // The bar starts before the page's edge, for its icons.
+            marginStart = activity.dp(Frame.DOCK_START - Space.BUTTON_EDGE)
+            bottomMargin = activity.dp(Space.TIGHT)
+        })
         val row = LinearLayout(activity)
         row.gravity = android.view.Gravity.CENTER_VERTICAL
         val size = activity.dp(Space.TOUCH)

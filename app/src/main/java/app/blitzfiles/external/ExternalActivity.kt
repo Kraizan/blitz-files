@@ -157,11 +157,12 @@ class ExternalActivity : MainActivity() {
     private fun askFolder() {
         val items = visit.items ?: return
         val there = Session.pick != null
-        val line = if (items.size == 1) getString(R.string.saving_item, items[0].name)
-            else resources.getQuantityString(R.plurals.saving_items, items.size, items.size)
         Session.pick = Pick(OpKind.COPY, items.map { ByteArray(0) },
             items.map { it.name.toByteArray() }, items.map { false },
-            saving = SaveTarget(line, ::save, ::cancelled))
+            saving = SaveTarget(items.map { it.size }, { at ->
+                visit.items = items.filterIndexed { i, _ -> i != at }
+                askFolder()
+            }, ::save, ::cancelled))
         if (!there) {
             val root = storageRootPath().toByteArray()
             val downloads = childPath(root, StorageFolders.DOWNLOAD.toByteArray())

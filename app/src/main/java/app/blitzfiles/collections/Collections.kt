@@ -192,6 +192,37 @@ object Collections {
     fun stored(context: Context, id: String): List<Member> =
         read(context) { list -> list.get(id)?.let(::shown)?.asReversed().orEmpty() }
 
+    /**
+     * What deleting [ids] with their files would take, as storage has it now. [searched] runs a
+     * saved search, or gives null if it can't. Blocking.
+     */
+    fun deletionOf(
+        context: Context, ids: Collection<String>, searched: (SavedSearch) -> List<Doomed>?,
+    ): Deletion {
+        look(context, ids)
+        val (members, searches) = read(context) { list ->
+            val chosen = ids.mapNotNull(list::get)
+            chosen.flatMap(::shown).map { Doomed(it.path, it.folder) } to chosen.mapNotNull { it.search }
+        }
+        // Outside the lock: a search takes its time. Only what is on storage now counts.
+        fun matches(search: SavedSearch) =
+            searched(search)?.filter { allowed(it.path) }?.let(::there)
+        return deletion(members, searches.map(::matches)) {
+            val (kept, saved) = read(context) { list ->
+                val others = list.all.filter { it.id !in ids }
+                others.flatMap(::shown).map { Doomed(it.path, it.folder) } to
+                    others.mapNotNull { it.search }
+            }
+            // One whose search can't be run says nothing of what it has.
+            kept + saved.flatMap { matches(it).orEmpty() }
+        }
+    }
+
+    private fun there(found: List<Doomed>): List<Doomed>? {
+        val values = statPaths(found.map { it.path }) ?: return null
+        return found.filterIndexed { i, _ -> values.found(i) }
+    }
+
     /** Looks at storage for the members of [ids], and keeps what it finds. Blocking. */
     fun look(context: Context, ids: Collection<String>): Boolean {
         val members = read(context) { list ->

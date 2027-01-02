@@ -278,6 +278,7 @@ class Browser(
         if (trip?.isAt(dir) == false) trip = null
         AlikeList.cancel()
         views.hideSheet()
+        Session.collectionsPicked.clear()
         actions.naming.cancelNaming()
         actions.selection.clearSelection()
         saveScroll()
