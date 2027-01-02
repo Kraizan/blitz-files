@@ -124,29 +124,35 @@ accessibility clock and an earlier test set in `BlitzBench` (with a `.nomedia`, 
 files from the other apps) and in `BlitzSearchTest` at the top of shared storage. Their search times
 cannot be compared with new ones.
 
-## The published Blitz Files runs
+## The published runs
 
-Blitz Files 0.7.0, 2 January 2027: the APK of the GitHub release as installed.
+All with the screen at 120 Hz. Blitz Files is 0.7.0, the APK of the GitHub release as installed.
 
-| run | tests | rounds | screen |
+| run | apps | tests | rounds |
 |---|---|---|---|
-| `*-20270102-181012` | folders and scrolling | 5 | 60 Hz |
-| `*-20270102-190530` | app start | 10 | 120 Hz |
-| `*-20270102-190553` | search | 5 | 120 Hz |
+| `*-20270102-192109` | Blitz Files | folders and scrolling | 5 |
+| `*-20270102-193101` | Samsung My Files, Files by Google | folders and scrolling | 5 |
+| `*-20270102-190530` | Blitz Files | app start | 10 |
+| `*-20270102-190553` | Blitz Files | search | 5 |
+| `*-20261230-235607` | Samsung My Files, Files by Google | app start | 10 |
+| `*-20261230-234304` | Samsung My Files, Files by Google | search | 5 |
 
-Only Blitz Files was run (`-a blitz`). Its app start now ends at an "Internal storage" row below the fold.
-For start and search the phone's motion smoothness was set to adaptive and `min_refresh_rate` to 120 for
-the run, then both were put back: the pin alone does nothing while the phone is set to 60 Hz. The
-`BlitzBench` folder and scrolling files were not on the phone during these two runs; the search test set
-was.
+**Screen.** The phone's motion smoothness was set to adaptive and `min_refresh_rate` to 120 for the runs of
+2 January, then both were put back: the pin alone does nothing while the phone is set to 60 Hz.
 
-## The published runs of the other apps
+**Folders and scrolling.** Samsung and Google were run together, interleaved; Blitz Files alone, about ten
+minutes before. All used a reduced `BlitzBench`: `flat10k` in full, and of `tree` only the 50 files of
+`group_0/set_0/invoice_0`, with the folders beside them and above them present but empty
+(`make_fixtures.sh` makes the full set). Files by Google (1.13615) had just been installed again, so it was
+compiled first (`cmd package compile -m speed-profile`), as Android does by itself after some days.
+Samsung My Files 15.6.03.3: one scroll round failed (the list's rows were gone afterwards), so its
+scrolling figure is from 4.
 
-Folders and scrolling: `*-053843`, with the screen at 60 Hz.
+**App start and search.** Only Blitz Files was run on 2 January (`-a blitz`). Its app start now ends at an
+"Internal storage" row below the fold. The `BlitzBench` folder and scrolling files were not on the phone
+for these two; the search test set was. On 30 December, Files by Google was newly installed and compiled
+the same way, and My Files listed the file out of view in 3 of 5 searches: twice below other results, once
+behind the keyboard.
 
-Search: `*-20261230-234304`, 5 rounds, screen held at 120 Hz (`min_refresh_rate`; the scripts don't
-change it). Files by Google was newly installed, so it was compiled first
-(`cmd package compile -m speed-profile`), as Android does by itself after some days. My Files listed the
-file out of view in 3 of 5 searches: twice below other results, once behind the keyboard.
-
-App start: `*-20261230-235607`, 10 rounds with the accessibility clock, screen held at 120 Hz.
+`*-20270102-181012` is an earlier run of Blitz Files 0.7.0 at 60 Hz on the full set (43, 45 and 42 ms for
+the three folder rows, 0 % janky frames).
